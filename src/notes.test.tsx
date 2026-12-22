@@ -129,6 +129,25 @@ function storeWithGateway(overrides: Partial<NotesGatewayLike> = {}) {
   });
 }
 
+it("keeps Markdown editing and local transfers available without desktop actions in isolation", async () => {
+  const store = createNotesStore({
+    isolated: true,
+    gateway: gatewayStub(),
+    getTarget: () => ({ sceneId: "programming", workspaceId: "isolated" }),
+  });
+  await store.getState().load();
+  await store.getState().selectNote(SNAPSHOT.notes[0]);
+  store.getState().setPreview(false);
+  const { container } = render(<><NotesNav store={store} /><NotesContent store={store} /></>);
+  expect(container.querySelector(".notes-content-input")).toBeTruthy();
+  expect(container.querySelector(".notes-format-bar")).toBeTruthy();
+  expect(container.querySelector(".notes-attach, .notes-use-in-chat, .notes-notebook-capture")).toBeNull();
+  const buttons = Array.from(container.querySelectorAll("button"), button => button.textContent?.trim());
+  expect(buttons).toContain(t("Export note as Markdown"));
+  expect(buttons).toContain(t("Import Markdown into this notebook"));
+  expect(buttons).not.toContain(t("Notes cloud sync"));
+});
+
 it("shows repair only for the affected notebook and keeps website building out of data management", async () => {
   const store = storeWithGateway();
   await store.getState().load();

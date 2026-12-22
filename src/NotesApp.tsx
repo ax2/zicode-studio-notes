@@ -356,6 +356,7 @@ function NotebookBranch({
 }
 
 function NotebookActions({ store, notebook }: { store: NotesStore; notebook: Notebook }) {
+  const isolated = store(state => state.isolated);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -402,12 +403,12 @@ function NotebookActions({ store, notebook }: { store: NotesStore; notebook: Not
           className="notes-notebook-new-sub"
           onClick={() => void store.getState().startNewNotebook(notebook.id)}
         />
-        <IconAction
+        {!isolated && <IconAction
           label={t("Capture URL into this notebook")}
           icon={ICONS.globe}
           className="notes-notebook-capture"
           onClick={() => void store.getState().startCapture(notebook.id)}
-        />
+        />}
         <IconAction
           label={t("Edit notebook")}
           icon={ICONS.pencil}
@@ -739,13 +740,14 @@ function TagsSection({ store }: { store: NotesStore }) {
 }
 
 function DataManagementSection({ store }: { store: NotesStore }) {
+  const isolated = store(state => state.isolated);
   const trashCount = store((state) => state.trash.length);
   useEffect(() => {
     void store.getState().loadTrash();
   }, [store]);
   return (
     <NavSection title={t("Data management")} store={store}>
-      <NavAction label={t("Notes cloud sync")} onClick={() => void store.getState().openSyncSettings()} />
+      {!isolated && <NavAction label={t("Notes cloud sync")} onClick={() => void store.getState().openSyncSettings()} />}
       <NoteTransferActions store={store} />
 
       <NoteDraftRecovery store={store} />
@@ -1197,6 +1199,7 @@ function FilterResultsView({ store }: { store: NotesStore }) {
 }
 
 function EmptyLibrary({ store }: { store: NotesStore }) {
+  const isolated = store(state => state.isolated);
   const snapshot = store((state) => state.snapshot);
   const sourceOnly = store((state) => state.sourceOnly);
   const selectedTag = store((state) => state.selectedTag);
@@ -1208,9 +1211,9 @@ function EmptyLibrary({ store }: { store: NotesStore }) {
     return (
       <Panel title={t("Web clips")} description={t("No web clips yet. Capture a public page to collect it here.")}>
         <div className="notes-empty-actions">
-          <button type="button" className="ui-button ui-button--primary" onClick={() => void startCapture()}>
+          {!isolated && <button type="button" className="ui-button ui-button--primary" onClick={() => void startCapture()}>
             {t("Capture URL")}
-          </button>
+          </button>}
           <button type="button" className="ui-button ui-button--ghost" onClick={() => void applyFilter({})}>
             {t("Show all notes")}
           </button>
@@ -1234,7 +1237,7 @@ function EmptyLibrary({ store }: { store: NotesStore }) {
   }
   return (
     <>
-      <FirstRunGuide
+      {!isolated && <FirstRunGuide
         storageKey="notes"
         title={t("Your local Markdown library")}
         steps={[
@@ -1247,7 +1250,7 @@ function EmptyLibrary({ store }: { store: NotesStore }) {
           if (snapshot.notebooks.length) void newNote();
           else void startNewNotebook();
         }}
-      />
+      />}
     <section className="notes-state-panel notes-empty-library ui-card">
       <div className="notes-empty-hero">
         <span className="notes-empty-hero-icon" aria-hidden="true">
@@ -1255,7 +1258,7 @@ function EmptyLibrary({ store }: { store: NotesStore }) {
         </span>
         <h1>{snapshot.notebooks.length ? t("No note selected") : t("Your local Notes library")}</h1>
         <p>
-          {snapshot.notebooks.length
+          {isolated && !snapshot.notebooks.length ? t("Create notebook") : snapshot.notebooks.length
             ? t("Choose a note from the function area or create a new one.")
             : t(
                 "Create a notebook to start your local-first Markdown library: write notes, capture web pages, organize with tags, bring notes into a conversation, or publish them as a blog.",
@@ -1272,9 +1275,9 @@ function EmptyLibrary({ store }: { store: NotesStore }) {
               >
                 {t("New note")}
               </button>
-              <button type="button" className="ui-button ui-button--secondary" onClick={() => void startCapture()}>
+              {!isolated && <button type="button" className="ui-button ui-button--secondary" onClick={() => void startCapture()}>
                 {t("Capture URL")}
-              </button>
+              </button>}
             </>
           ) : (
             <button type="button" className="ui-button ui-button--primary" onClick={() => void startNewNotebook()}>
@@ -1283,7 +1286,7 @@ function EmptyLibrary({ store }: { store: NotesStore }) {
           )}
         </div>
       </div>
-      {!snapshot.notebooks.length ? (
+      {!isolated && !snapshot.notebooks.length ? (
         <aside className="notes-empty-quickstart" aria-label={t("Quick start")}>
           <h2>{t("Quick start")}</h2>
           <ul>
@@ -1320,6 +1323,7 @@ function backlinkKindLabel(kind: string): string {
 }
 
 function NoteEditor({ store }: { store: NotesStore }) {
+  const isolated = store(state => state.isolated);
   const workflowBusy = store((state) => state.workflowBusy);
   const attachmentBusy = store((state) => state.attachmentTarget !== null);
   const editorLocked = store((state) => state.editorLocked);
@@ -1636,7 +1640,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
       />
       <NoteSourceDetails source={note.source} openSource={openSource} />
       <div className="notes-document-toolbar">
-        <div className="notes-document-tools">
+        {!isolated && <div className="notes-document-tools">
           <ToolbarButton
             label={attachmentBusy ? t("Adding attachment…") : t("Attach")}
             disabled={attachmentBusy}
@@ -1664,7 +1668,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
               );
             }}
           />
-        </div>
+        </div>}
         {!preview && (
         <div className="notes-format-bar" role="toolbar" aria-label={t("Markdown formatting")}>
             <button
@@ -1714,7 +1718,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
                 <option value="#9162c4">{t("Purple")}</option>
               </select>
             </label>
-            <button
+            {!isolated && <button
               type="button"
               className="notes-format-btn"
               title={t("Insert image")}
@@ -1736,7 +1740,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
               }}
             >
               <Icon svg={ICONS.image} />
-            </button>
+            </button>}
             <button
               type="button"
               className="notes-format-btn"
@@ -1868,7 +1872,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
               applyMarkdownEdit(pasted.markdown.includes("\n")
                 ? insertMarkdownBlock(value, start, end, { next: pasted.markdown, cursor: pasted.markdown.length })
                 : replaceSelection(value, start, end, pasted.markdown));
-            } else if (image && !clipboardData.getData("text/plain").trim()) {
+            } else if (!isolated && image && !clipboardData.getData("text/plain").trim()) {
               event.preventDefault();
               if (!attachmentBusy) void store.getState().attachFile(image);
               else setPasteNotice({ noteKey, message: t("Wait for the current attachment before pasting an image.") });

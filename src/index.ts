@@ -185,7 +185,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
       void store.getState().openTrash();
       return;
     }
-    if (key === "enter" && !event.shiftKey) {
+    if (!options.isolated && key === "enter" && !event.shiftKey) {
       const note = store.getState().selectedNote;
       if (!note) return;
       if (!store.getState().draftContent.trim()) return;

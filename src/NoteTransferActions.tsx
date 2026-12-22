@@ -14,6 +14,10 @@ export function NoteTransferActions({ store }: { store: NotesStore }) {
     </button>
   );
   const state = store.getState();
+  if (state.isolated) return <div aria-busy={busy}>
+    {action(t("Import Markdown into this notebook"), state.importMarkdown, !book)}
+    {action(t("Export note as Markdown"), state.downloadNote, !note)}
+  </div>;
   return (
     <div aria-busy={busy}>
       <details>

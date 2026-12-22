@@ -155,6 +155,7 @@ export interface SimilarNote {
 }
 
 export interface NotesStoreOptions {
+  isolated?: boolean;
   shortcutRepository?: ShortcutRepository;
   draftRepository?: NoteDraftRepository;
   gateway: NotesGatewayLike;
@@ -181,6 +182,7 @@ export interface ProjectInfo {
 }
 
 export interface NotesState extends NoteRecoveryState, NoteShortcutState {
+  readonly isolated: boolean;
   workflowBusy: NoteWorkflow | null;
   canDeactivate(): Promise<boolean>;
   openSource?: (url: string) => Promise<void>;
@@ -386,6 +388,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     const editorSave = createNoteEditorSave({ get, set, gateway, capture: operationScope.capture, notify, localize: localizeNotesHostError });
     shortcuts = createNoteShortcuts({ get, set, capture: operationScope.capture, gateway, repository: options.shortcutRepository ?? createShortcutRepository(), notify });
     return {
+    isolated: options.isolated === true,
     ...recovery.actions,
     ...shortcuts.actions,
     ...createWebCapture({ get, set, gateway, capture: operationScope.capture, guard, notify, localize: localizeNotesHostError }),

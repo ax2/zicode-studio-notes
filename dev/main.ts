@@ -17,6 +17,7 @@ document.querySelector("#shell")!.appendChild(status);
 let timer = 0;
 const app = setupNotesApp({
   gateway: createGateway(native),
+  isolated: true,
   getTarget: () => ({ sceneId: "programming", workspaceId: native ? "dev-native" : "dev-memory" }),
   notify(message) {
     status.textContent = message;
