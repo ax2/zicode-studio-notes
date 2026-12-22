@@ -1,0 +1,57 @@
+:root {
+  color-scheme: light dark;
+  --accent: light-dark(#175ccc, #7bb4ff); --accent-text: var(--accent);
+  --accent-subtle: light-dark(#e2efff, #223b5b); --bg-glass: light-dark(#f7f9fc, #1c2634);
+  --bg-solid: light-dark(#fff, #141d28); --border: light-dark(#d3dce8, #39495a);
+  --text-primary: light-dark(#192938, #e5ecfa); --text-secondary: light-dark(#526579, #a8bbd2);
+  --modal-backdrop: #131e30a1; --warning: light-dark(#a04d08, #ffca73);
+  --sidebar-width: 272px; --chat-content-max-width: 960px;
+  --radius-xs: 4px; --radius-md: 8px; --focus-ring-width: 2px;
+  --control-height-sm: 30px; --control-height-md: 36px;
+  --font-size-sm: 13px; --font-size-md: 14px; --font-size-lg: 18px; --font-size-2xl: 24px;
+  --space-0-5: 2px; --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-8: 32px;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { color: var(--text-primary); background: var(--bg-solid); margin: 0; height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+#shell { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+#shell > strong { font-size: 18px; }
+#mode { color: var(--text-secondary); font-size: 13px; }
+#language { margin-inline-start: auto; color: var(--accent-text); }
+#workspace { display: flex; min-height: 0; }
+#directory { width: min(36%, var(--sidebar-width)); overflow: auto; position: relative; padding-block: 12px; background: var(--bg-glass); border-right: 1px solid var(--border); }
+#app { flex: 1; min-width: 0; }
+.plugin-app-mount { height: 100%; }
+.ui-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+button, input, textarea, select { font: inherit; color: inherit; border: 1px solid var(--border); background: var(--bg-solid); border-radius: 6px; padding: 5px 9px; }
+button:enabled { cursor: pointer; }
+button:disabled { opacity: .55; }
+button:enabled:hover, button[aria-pressed=true] { background: var(--accent-subtle); color: var(--accent-text); }
+.ui-button--primary { background: var(--accent); color: var(--bg-solid); }
+.ui-icon-button { display: inline-grid; place-items: center; }
+.ui-icon-button svg { width: 18px; height: 18px; }
+h2, h3 { margin: 0; }
+@media (max-width: 620px) {
+  #workspace { flex-direction: column; }
+  #directory { width: 100%; max-height: 24vh; }
+  #shell { gap: 6px; }
+  #app { min-height: 0; }
+}
+:root {
+  --app-content-max-width: 980px; --bg: var(--bg-solid); --bg-glass-hover: var(--accent-subtle);
+  --bg-glass-strong: var(--bg-solid); --border-hover: var(--accent); --control-height-lg: 42px;
+  --control-height-xs: 24px; --danger: light-dark(#b12c20, #ff948c); --duration: 150ms; --ease: ease-out;
+  --font-mono: Consolas, monospace; --font-size-xl: 21px; --font-size-xs: 12px;
+  --radius-lg: 10px; --radius-pill: 999px; --radius-sm: 5px; --space-1-5: 6px; --space-6: 24px;
+  --space-10: 40px; --space-12: 48px; --success: light-dark(#157049, #88dcb5); --text-dim: var(--text-secondary);
+  --surface-hover: var(--accent-subtle); --surface-muted: var(--bg-glass); --z-popover: 25;
+  --shadow-md: 0 4px 20px #0002; --shadow-lg: 0 10px 38px #0003;
+}
+#app { overflow: auto; }
+#directory { padding-inline: 10px; flex-shrink: 0; }
+#shell output:empty { display: none; }
+#shell output { color: var(--text-secondary); font-size: 13px; }
+.page-header-content { display:flex; gap:8px; }
+button svg { width: 16px; height:16px; }
+a { color: var(--accent); }

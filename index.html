@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+  <title>Studio Notes · Development</title>
+  <link href="/dev/shell.css" rel="stylesheet">
+  <link href="/notes-app.css" rel="stylesheet">
+  <link href="/notes-list-layout.css" rel="stylesheet">
+</head>
+<body>
+  <header id="shell"><strong>Studio Notes</strong><span id="mode"></span><a id="language"></a><div id="page-header-actions"></div></header>
+  <div id="workspace"><aside id="directory" class="sidebar"></aside><main id="app" class="plugin-main-view"></main></div>
+  <script type="module" src="/dev/main.ts"></script>
+</body>
+</html>

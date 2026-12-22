@@ -1,0 +1,7 @@
+{
+  "name": "@zicode/studio-sdk",
+  "version": "1.0.0",
+  "private": true,
+  "exports": "./index.ts",
+  "peerDependencies": { "react": "^19", "react-dom": "^19" }
+}

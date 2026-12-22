@@ -1,0 +1,20 @@
+[package]
+name = "studio-notes-dev"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+incremental = false
+debug = 1

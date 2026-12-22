@@ -1,0 +1,112 @@
+import { t } from "@zicode/studio-sdk";
+import { conversationNoteTitle, DEFAULT_NOTE_ICON, parseTags } from "./notesLogic";
+import type { NotesGatewayLike, NotesState } from "./notesStore";
+import type { NotesOperationScope } from "./operation-scope";
+
+export function editorFingerprint(state: NotesState): string {
+  return JSON.stringify([
+    state.selectedNote?.notebookId,
+    state.selectedNote?.id,
+    state.draftTitle,
+    state.draftIcon,
+    state.draftContent,
+    state.draftTags,
+  ]);
+}
+
+export function createNoteEditorSave({
+  get,
+  set,
+  gateway,
+  capture,
+  notify,
+  localize,
+}: {
+  get(): NotesState;
+  set(patch: Partial<NotesState>): void;
+  gateway: NotesGatewayLike;
+  capture(): NotesOperationScope;
+  notify(message: string): void;
+  localize(error: unknown): Error;
+}) {
+  // Writes to the same workspace stay ordered, even if the user leaves and returns.
+  const pending = new Map<string, Promise<void>>();
+  const scopeKey = (scope: NotesOperationScope) => JSON.stringify([scope.sceneId, scope.workspaceId]);
+  async function perform(silent: boolean, scope: NotesOperationScope) {
+    if (!scope.isCurrent()) return;
+    const draft = get();
+    const note = draft.selectedNote;
+    if (!note || !draft.dirty) return;
+    draft.cancelAutosave();
+    const fingerprint = editorFingerprint(draft);
+    const title =
+      draft.draftTitle.trim() && draft.draftTitle.trim() !== t("Untitled note")
+        ? draft.draftTitle.trim()
+        : draft.draftContent.trim()
+          ? conversationNoteTitle(draft.draftContent)
+          : t("Untitled note");
+    const sameEditor = () =>
+      scope.isCurrent() &&
+      get().selectedNote?.id === note.id &&
+      get().selectedNote?.notebookId === note.notebookId;
+    set({ saveDisabled: true, saveState: "saving", ...(draft.saveState === "failed" ? { error: null } : {}) });
+    try {
+      const response = await gateway.save(scope.sceneId, scope.workspaceId, {
+        ...note,
+        title,
+        content: draft.draftContent,
+        icon: draft.draftIcon.trim() || DEFAULT_NOTE_ICON,
+        tags: parseTags(draft.draftTags.join(", ")),
+      });
+      if (!sameEditor()) return;
+      const changed = editorFingerprint(get()) !== fingerprint;
+      set({
+        selectedNote: response.note,
+        ...(changed ? {} : { draftTitle: title }),
+        dirty: changed,
+        saveState: changed ? "dirty" : "saved",
+        editorConflict: null,
+      });
+      if (changed) get().scheduleAutosave();
+      if (!silent && !changed) notify(t("Note saved"));
+      setTimeout(() => {
+        if (sameEditor() && !get().dirty && get().saveState === "saved") set({ saveState: "idle" });
+      }, 2000);
+      // Serialize writes only. A slow library refresh must not block opening another note.
+      void get().load();
+      if (sameEditor() && !get().dirty) void get().loadBacklinks(response.note);
+    } catch (error) {
+      if (sameEditor()) {
+        const failure = localize(error);
+        const conflict = (failure as Error & { code?: string }).code === "version_conflict";
+        set({
+          ...(conflict ? { editorConflict: failure, error: null } : { error: failure }),
+          dirty: true,
+          saveState: "failed",
+        });
+      }
+    } finally {
+      if (sameEditor()) set({ saveDisabled: !get().dirty });
+    }
+  }
+  async function waitForPending() {
+    const scope = capture();
+    const key = scopeKey(scope);
+    while (scope.isCurrent() && pending.has(key)) await pending.get(key);
+  }
+  async function saveEditor(silent = false) {
+    const scope = capture();
+    const key = scopeKey(scope);
+    // Wait for writes to this workspace, not unrelated workspaces.
+    while (scope.isCurrent() && pending.has(key)) await pending.get(key);
+    if (!scope.isCurrent() || get().editorLocked) return;
+    const operation = perform(silent, scope);
+    pending.set(key, operation);
+    try {
+      await operation;
+    } finally {
+      if (pending.get(key) === operation) pending.delete(key);
+    }
+  }
+  return { saveEditor, waitForPending };
+}
