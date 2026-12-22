@@ -15,6 +15,14 @@ const paths = [
 const files = Object.fromEntries(paths.map(path => [path, read(path)]));
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const artifact = JSON.stringify({ format: 1, id: "com.zicode.notes", version, sdk, revision, files }) + "\n";
+if (Buffer.byteLength(artifact) >= 8 * 1024 * 1024 || paths.length > 500)
+  throw Error("Studio source release exceeds the host limits");
+if (process.env.GITHUB_REF_TYPE === "tag") {
+  if (revision !== process.env.GITHUB_SHA || !/^\d+\.\d+\.\d+$/.test(version))
+    throw Error("Release must match a stable tagged commit");
+  if (execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { encoding: "utf8" }).trim())
+    throw Error("Source release requires a clean working tree");
+}
 mkdirSync("dist", { recursive: true });
 writeFileSync("dist/studio-notes.json", artifact);
 console.log(version, revision, paths.length, "files", createHash("sha256").update(artifact).digest("hex"));
