@@ -60,9 +60,21 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
   function access<T>(write: boolean, fn: (s: State) => T): Promise<T> {
     const run = tail.then(async () => {
       const { revision, state }: Snapshot = native ? await request(send, { kind: "read" }) : { revision: 0, state: memory };
-      const next = structuredClone(state ?? memory);
+      let next = structuredClone(state ?? memory);
+      if (native && !write && state === null) {
+        // Two first-time readers can both see the empty sandbox. Only the
+        // successful seed owns the ids that future reads and edits must use.
+        try {
+          await request(send, { kind: "commit", revision, state: next });
+        } catch (error) {
+          if ((error as { code?: string })?.code !== "version_conflict") throw error;
+          const current = await request<Snapshot>(send, { kind: "read" });
+          if (!current.state) throw error;
+          next = current.state;
+        }
+      }
       const result = fn(next);
-      if (write || !state) {
+      if (write) {
         if (native) await request(send, { kind: "commit", revision, state: next });
         else memory = next;
       }
