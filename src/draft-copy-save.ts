@@ -4,6 +4,15 @@ import { editorFingerprint } from "./editor-save";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
+export function editorMatchesDraft(state: NotesState, draft: NoteDraft) {
+  return state.selectedNote?.id === draft.note.id &&
+    state.selectedNote.notebookId === draft.note.notebookId &&
+    state.draftTitle === draft.title &&
+    state.draftIcon === draft.icon &&
+    state.draftContent === draft.content &&
+    JSON.stringify(state.draftTags) === JSON.stringify(draft.tags);
+}
+
 export function createDraftCopySaver({ get, set, capture, gateway, prepare, forget, retireEditor, notify }: {
   get(): NotesState;
   set(patch: Partial<NotesState>): void;
@@ -25,15 +34,13 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
       return;
     }
     const before = get();
-    const matches =
-      before.selectedNote?.id === draft.note.id &&
-      before.selectedNote?.notebookId === draft.note.notebookId &&
-      before.draftTitle === draft.title &&
-      before.draftIcon === draft.icon &&
-      before.draftContent === draft.content &&
-      JSON.stringify(before.draftTags) === JSON.stringify(draft.tags);
+    const matches = editorMatchesDraft(before, draft);
     const fingerprint = editorFingerprint(before);
-    set({ editorLocked: true, recoveryBusy: true, error: null });
+    // A request to create a copy must never fall back to saving over the
+    // original. Keep unrelated editors on their normal autosave schedule.
+    set({ editorLocked: true, recoveryBusy: true, error: null,
+      ...(before.dirty && matches ? { editorCopyPaused: true } : {}),
+    });
     get().cancelAutosave();
     let attempted = false;
     try {
@@ -58,6 +65,7 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
           mode: "library",
           preview: false,
           dirty: false,
+          editorCopyPaused: false,
           saveDisabled: true,
           saveState: "saved",
           selectedTag: null,
@@ -71,7 +79,8 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
       await get().load();
       if (scope.isCurrent()) notify(t("Recovery copy saved as a new note."));
     } catch {
-      if (scope.isCurrent())
+      // The active editor has a persistent warning with a reload action.
+      if (scope.isCurrent() && !(attempted && before.dirty && matches))
         set({
           error: new Error(
             t(attempted ? "The save result is uncertain. Check the destination notebook before retrying." : "Could not recover this note. Keep the draft, retry, or download it."),
@@ -80,7 +89,7 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
     } finally {
       if (scope.isCurrent()) {
         set({ editorLocked: false, recoveryBusy: false });
-        if (get().dirty) get().scheduleAutosave();
+        if (get().dirty && !get().editorCopyPaused) get().scheduleAutosave();
       }
     }
   };

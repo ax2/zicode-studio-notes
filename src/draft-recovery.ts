@@ -2,7 +2,7 @@ import { t } from "@zicode/studio-sdk";
 import { renderMarkdown } from "@zicode/studio-sdk";
 import { type AttachmentEditor, appendAttachment } from "./attachment-uploads";
 import { draftScope, type NoteDraft, type NoteDraftRepository, replaceDraft } from "./draft-repository";
-import { createDraftCopySaver } from "./draft-copy-save";
+import { createDraftCopySaver, editorMatchesDraft } from "./draft-copy-save";
 import type { EditorTransitionGuard } from "./editor-transition";
 import { matchesNoteReference } from "./note-reference";
 import { noteFrontmatter, safeFileName } from "./notesLogic";
@@ -14,6 +14,7 @@ export interface NoteRecoveryState {
   recoveryError: string | null;
   recoveryPending: boolean;
   recoveryBusy: boolean;
+  editorCopyPaused: boolean;
   draftRowKey(id: string): string;
   refreshDrafts(): Promise<void>;
   recoverDraft(id: string, asCopy?: boolean): Promise<void>;
@@ -75,6 +76,12 @@ export function createNoteDraftRecovery({
   function rememberSource(id: string, draft: NoteDraft) {
     restored.set(id, [...(restored.get(id) ?? []).filter((item) => item.id !== draft.id), draft]);
   }
+  function openedDraft(state: NotesState, id: string) {
+    const source = restored.get(id)?.filter(item => !item.attachmentMarkdown).at(-1);
+    if (!source) return;
+    // Acknowledgement or a save attempt may have changed the revision.
+    return state.recoveryDrafts.find(item => item.id === source.id && item.scope === source.scope);
+  }
   const idFor = (state: NotesState) =>
     JSON.stringify([
       draftScope(owner),
@@ -108,10 +115,15 @@ export function createNoteDraftRecovery({
   function remember(state: NotesState) {
     if (!state.dirty || !state.selectedNote || !owner.workspaceId) return;
     const id = idFor(state);
+    const previous = memory.get(id);
+    const source = previous ? undefined : openedDraft(state, id);
+    // Opening an existing draft alone must not introduce a second, unmarked
+    // way to save the same copy. Fork locally only after a real edit.
+    if (source && source.note.version === state.selectedNote.version && editorMatchesDraft(state, source)) return;
     const draft: NoteDraft = {
       id,
       // Typing and closing the editor cannot confirm an uncertain create request.
-      saveAttemptNotebookId: memory.get(id)?.saveAttemptNotebookId,
+      saveAttemptNotebookId: (previous ?? source)?.saveAttemptNotebookId,
       revision: randomId(),
       scope: draftScope(owner),
       updatedAt: new Date().toISOString(),
@@ -280,6 +292,7 @@ export function createNoteDraftRecovery({
     recoveryError: null,
     recoveryPending: false,
     recoveryBusy: false,
+    editorCopyPaused: false,
     async refreshDrafts() {
       await flush();
       const scope = capture();
@@ -365,6 +378,7 @@ export function createNoteDraftRecovery({
           draftContent: draft.content,
           draftTags: [...draft.tags],
           dirty: true,
+          editorCopyPaused: !!draft.saveAttemptNotebookId,
           saveDisabled: false,
           saveState: "dirty",
         });
@@ -532,27 +546,42 @@ export function createNoteDraftRecovery({
       void flush();
       owner = capture();
       readSequence += 1;
-      set({ recoveryDrafts: [], recoveryBusy: false });
+      set({ recoveryDrafts: [], recoveryBusy: false, editorCopyPaused: false });
       show([]);
     },
     flush,
     async retainEditorCopy(state: NotesState) {
       if (!state.dirty || !state.selectedNote) return;
       const scope = capture();
+      const id = idFor(state);
+      const own = memory.get(id);
+      const source = own ? undefined : openedDraft(state, id);
+      await flush();
+      let refreshed: NoteDraft[] | undefined;
+      if (source && source.note.version === state.selectedNote.version && editorMatchesDraft(state, source)) {
+        const { drafts, unreadable } = await repository.list(source.scope);
+        if (drafts.some(item => item.id === source.id && item.revision === source.revision)) {
+          // Detach it so saving the original later cannot retire the retained copy.
+          if (scope.isCurrent()) restored.delete(id);
+          return;
+        }
+        if (!unreadable) refreshed = drafts;
+      }
       const draft: NoteDraft = {
         id: JSON.stringify([draftScope(scope), writer, "conflict", randomId()]),
+        saveAttemptNotebookId: (own ?? source)?.saveAttemptNotebookId,
         revision: randomId(), scope: draftScope(scope), updatedAt: new Date().toISOString(),
         note: structuredClone(state.selectedNote), title: state.draftTitle,
         icon: state.draftIcon, content: state.draftContent, tags: [...state.draftTags],
       };
-      await flush();
       // The independent copy must be durable before the editor may be replaced.
       // Later successful saves only retire the ordinary editor draft, never this copy.
       await repository.put(draft);
       memory.set(draft.id, draft);
       if (!scope.isCurrent()) return;
-      show();
-      const own = memory.get(idFor(state));
+      if (refreshed && source && memory.get(source.id)?.revision === source.revision)
+        memory.delete(source.id);
+      show(refreshed);
       if (own) await forget(own);
     },
     async retainAttachment(scope: NotesOperationScope, editor: AttachmentEditor, markdown: string) {

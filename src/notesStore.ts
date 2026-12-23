@@ -713,6 +713,7 @@ export function createNotesStore(options: NotesStoreOptions) {
 
     scheduleAutosave() {
       if (autosaveTimer) clearTimeout(autosaveTimer);
+      if (get().editorCopyPaused) return;
       autosaveTimer = setTimeout(() => void get().saveEditor(true), AUTOSAVE_DELAY_MS);
     },
 

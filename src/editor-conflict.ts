@@ -17,7 +17,8 @@ export function createEditorConflict({ get, set, gateway, capture, waitForSave, 
     async reloadConflictedNote() {
       const before = get();
       const note = before.selectedNote;
-      if (!note || !before.dirty || !before.editorConflict || before.editorLocked || before.transferBusy || before.recoveryBusy) return;
+      if (!note || !before.dirty || !(before.editorConflict || before.editorCopyPaused) ||
+          before.editorLocked || before.transferBusy || before.recoveryBusy) return;
       const scope = capture();
       const fingerprint = editorFingerprint(before);
       const current = () => scope.isCurrent() && editorFingerprint(get()) === fingerprint;
@@ -25,7 +26,7 @@ export function createEditorConflict({ get, set, gateway, capture, waitForSave, 
       get().cancelAutosave();
       try {
         await waitForSave();
-        if (!current() || !get().dirty || !get().editorConflict) return;
+        if (!current() || !get().dirty || !(get().editorConflict || get().editorCopyPaused)) return;
         // Read first: failed reads keep the current editor and ordinary recovery draft.
         const response = await gateway.get(scope.sceneId, scope.workspaceId, note.notebookId, note.id);
         if (!current()) return;
@@ -36,7 +37,8 @@ export function createEditorConflict({ get, set, gateway, capture, waitForSave, 
           selectedNote: response.note, selectedNotebookId: response.note.notebookId,
           draftTitle: response.note.title, draftIcon: response.note.icon ?? "",
           draftContent: response.note.content, draftTags: [...response.note.tags],
-          dirty: false, saveDisabled: true, saveState: "idle", editorConflict: null,
+          dirty: false, saveDisabled: true, saveState: "idle", editorConflict: null, editorCopyPaused: false,
+          ...(before.editorCopyPaused ? { error: null } : {}),
         });
         if (response.note.notebookId !== note.notebookId) {
           get().toggleNotebookExpanded(response.note.notebookId, true);

@@ -104,6 +104,8 @@ export default {
   "Manage note": "管理笔记",
   "Notebook unavailable": "笔记本暂不可用",
   "Reload saved version": "加载已保存版本",
+  "Autosave to the original note is paused. Check the destination notebook. Choose Save to update the original.":
+    "已暂停自动保存到原笔记。请核对目标笔记本。要更新原笔记，请手动保存。",
   "Could not identify this note safely. Open it from its current notebook.":
     "无法确定对应的笔记。请从笔记当前所在的笔记本打开。",
   "This note changed elsewhere. Reload the saved version; your edits will stay in local recovery.":

@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-libra
 import { afterEach, expect, it, vi } from "vitest";
 import { t } from "@zicode/studio-sdk";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
+import { NotesContent } from "./NotesApp";
+import { AUTOSAVE_DELAY_MS } from "./notesLogic";
 import { draftScope, type NoteDraft } from "./draft-repository";
 import { createNotesStore, type NotesGatewayLike } from "./notesStore";
 
@@ -28,9 +30,12 @@ async function fixture() {
     if (loseResponse) { loseResponse = false; throw new Error("Response lost after commit"); }
     return { note };
   });
+  const save = vi.fn(async (_scene: string, _workspace: string, note: NoteDraft["note"]) => ({ note: { ...note, version: 2 } }));
   const gateway = {
     create,
-    save: async (_scene: string, _workspace: string, note: NoteDraft["note"]) => ({ note: { ...note, version: 2 } }),
+    save,
+    get: async () => ({ note: structuredClone(draft.note) }),
+    knowledge: async () => ({ snapshot: { links: [] } }),
     list: async () => ({ snapshot: { notebooks: [{ id: "copy-book", title: "Recovery book" }], notes, tags: [] } }),
   } as unknown as NotesGatewayLike;
   async function open() {
@@ -40,8 +45,178 @@ async function fixture() {
     await store.getState().refreshDrafts();
     return store;
   }
-  return { store: await open(), open, draft, records, repository, create, notes, allowSuccess: () => { loseResponse = false; } };
+  return { store: await open(), open, draft, records, repository, create, save, notes, allowSuccess: () => { loseResponse = false; } };
 }
+
+it("never autosaves a failed save-as-new attempt back over the original", async () => {
+  const { store, draft, records, create, save } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  store.getState().setDraft({ content: "Only in the active editor" });
+  store.getState().cancelAutosave();
+  await store.getState().refreshDrafts();
+  const active = store.getState().recoveryDrafts.find(item => item.id !== draft.id)!;
+  vi.useFakeTimers();
+  try {
+    await store.getState().recoverDraft(active.id, true);
+    expect(create).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+    expect(save).not.toHaveBeenCalled();
+    expect(records.get(active.id)?.saveAttemptNotebookId).toBe("copy-book");
+    store.getState().setDraft({ content: "More editing after a lost reply" });
+    await store.getState().saveIfDirty();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+    expect(save).not.toHaveBeenCalled();
+    expect(records.get(active.id)?.content).toBe("More editing after a lost reply");
+    await store.getState().saveEditor();
+    expect(save).toHaveBeenCalledOnce();
+    expect(store.getState()).toMatchObject({ dirty: false, editorCopyPaused: false });
+    store.getState().setDraft({ content: "Another change after explicit save" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+    expect(save).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(["before", "during"])("keeps a copy edited %s an earlier original save protected when its receipt arrives late", async when => {
+  const { store, draft, create, save, records } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  let release!: () => void;
+  save.mockImplementationOnce(async (_scene, _workspace, note) => {
+    await new Promise<void>(resolve => { release = resolve; });
+    return { note: { ...note, version: 2 } };
+  });
+  const edit = () => store.getState().setDraft({ content: "Version selected for the copy" });
+  if (when === "before") edit();
+  const earlier = store.getState().saveEditor(true);
+  if (when === "during") edit();
+  await store.getState().refreshDrafts();
+  const active = store.getState().recoveryDrafts.find(item => item.id !== draft.id)!;
+  await store.getState().recoverDraft(active.id, true);
+  expect(create).toHaveBeenCalledOnce();
+  release();
+  await earlier;
+  await store.getState().saveIfDirty();
+  await store.getState().refreshDrafts();
+  expect(save).toHaveBeenCalledOnce();
+  expect(store.getState()).toMatchObject({ dirty: true, editorCopyPaused: true, draftContent: "Version selected for the copy" });
+  expect(records.get(active.id)?.saveAttemptNotebookId).toBe("copy-book");
+});
+
+it("does not offer a second copy by reopening a draft with an uncertain create", async () => {
+  const { store, draft, open, create, save, records } = await fixture();
+  await store.getState().recoverDraft(draft.id, true);
+  const reopened = await open();
+  await reopened.getState().recoverDraft(draft.id);
+  await reopened.getState().refreshDrafts();
+  expect(reopened.getState().recoveryDrafts).toHaveLength(1);
+  expect(records.size).toBe(1);
+  reopened.getState().setDraft({ content: "Continued from an uncertain copy" });
+  await reopened.getState().refreshDrafts();
+  const active = reopened.getState().recoveryDrafts.find(item => item.id !== draft.id)!;
+  expect(active.saveAttemptNotebookId).toBe("copy-book");
+  await reopened.getState().recoverDraft(active.id, true);
+  await reopened.getState().saveIfDirty();
+  expect(create).toHaveBeenCalledOnce();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("keeps a single recoverable revision when the editor is reopened and left unchanged", async () => {
+  const { store, draft, records, open, save, create } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  await store.getState().refreshDrafts();
+  expect([...records.values()]).toEqual([draft]);
+  await store.getState().recoverDraft(draft.id, true);
+  await store.getState().reloadConflictedNote();
+  expect(store.getState().dirty).toBe(false);
+  expect(store.getState().error).toBeNull();
+  const pending = records.get(draft.id);
+  expect(pending?.saveAttemptNotebookId).toBe("copy-book");
+  expect(records.size).toBe(1);
+  const peer = await open();
+  await peer.getState().recoverDraft(draft.id);
+  await peer.getState().saveIfDirty();
+  await peer.getState().reloadConflictedNote();
+  expect(create).toHaveBeenCalledOnce();
+  expect(save).not.toHaveBeenCalled();
+  expect([...records.values()]).toEqual([pending]);
+  peer.getState().setDraft({ content: "Change to original after reload" });
+  await peer.getState().saveEditor();
+  await peer.getState().refreshDrafts();
+  expect([...records.values()]).toEqual([pending]);
+});
+
+it("keeps the editor open when an uncertain draft disappeared and cannot be retained again", async () => {
+  const { store, draft, records, repository, save, create } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  await store.getState().recoverDraft(draft.id, true);
+  records.delete(draft.id);
+  repository.put.mockRejectedValueOnce(new Error("Disk full"));
+  await store.getState().reloadConflictedNote();
+  expect(store.getState()).toMatchObject({ dirty: true, editorCopyPaused: true, draftContent: draft.content });
+  await store.getState().saveIfDirty();
+  expect(save).not.toHaveBeenCalled();
+  await store.getState().reloadConflictedNote();
+  expect(store.getState()).toMatchObject({ dirty: false, editorCopyPaused: false, draftContent: "Original" });
+  expect([...records.values()]).toEqual([expect.objectContaining({ content: draft.content, saveAttemptNotebookId: "copy-book" })]);
+  expect(store.getState().recoveryDrafts).toEqual([...records.values()]);
+  await store.getState().refreshDrafts();
+  expect(store.getState().recoveryDrafts).toEqual([...records.values()]);
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("does not fall back to the original if storage rejects preparation of its copy", async () => {
+  const { store, draft, repository, records, create, save } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  repository.put.mockRejectedValueOnce(new Error("Storage full"));
+  await store.getState().recoverDraft(draft.id, true);
+  await store.getState().saveIfDirty();
+  expect(save).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  expect(store.getState()).toMatchObject({ dirty: true, editorCopyPaused: true });
+  expect([...records.values()]).toEqual([draft]);
+});
+
+it("lets the user return to the original after a lost copy response and keeps the retry warning", async () => {
+  const { store, draft, save, create, records } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  store.getState().setDraft({ content: "Uncertain copy content" });
+  store.getState().cancelAutosave();
+  await store.getState().refreshDrafts();
+  const active = store.getState().recoveryDrafts.find(item => item.id !== draft.id)!;
+  await store.getState().recoverDraft(active.id, true);
+  const view = render(<NotesContent store={store} />);
+  expect(view.getByText(t("Autosave to the original note is paused. Check the destination notebook. Choose Save to update the original."))).toBeTruthy();
+  fireEvent.blur(window);
+  await act(() => store.getState().load());
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(view.getByRole("button", { name: t("Reload saved version") }));
+  await waitFor(() => expect(store.getState().dirty).toBe(false));
+  expect(store.getState()).toMatchObject({ editorCopyPaused: false, draftContent: "Original", error: null });
+  const retained = [...records.values()].find(item => item.id.includes('"conflict"'))!;
+  expect(retained).toMatchObject({ content: "Uncertain copy content", saveAttemptNotebookId: "copy-book" });
+  await act(() => store.getState().recoverDraft(retained.id, true));
+  expect(create).toHaveBeenCalledOnce();
+  await act(async () => {
+    store.getState().setDraft({ content: "A new edit on the original" });
+    await store.getState().saveIfDirty();
+  });
+  expect(save).toHaveBeenCalledOnce();
+  expect(records.get(retained.id)).toEqual(retained);
+});
+
+it("keeps the unrelated editor on its normal autosave schedule when an incoming copy fails", async () => {
+  const { store, draft, save } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  await store.getState().receiveIncomingDraft({ title: "Incoming", content: "Independent" }, () => true);
+  const incoming = store.getState().recoveryDrafts.find(item => item.incoming)!;
+  vi.useFakeTimers();
+  try {
+    await store.getState().saveIncomingDraft(incoming.id, "copy-book");
+    expect(store.getState().editorCopyPaused).toBe(false);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0][2].content).toBe(draft.content);
+  } finally { vi.useRealTimers(); }
+});
 
 it("does not create another ordinary recovery copy after a lost save response", async () => {
   const { store, draft, create, notes, records } = await fixture();
@@ -164,6 +339,8 @@ it.each(["typing", "closing the editor"])(
 it.each(["typing", "saving the original"])("ignores a late acknowledgement after %s", async action => {
   const { store, draft, repository, records, create } = await fixture();
   await store.getState().recoverDraft(draft.id);
+  store.getState().setDraft({ content: "Edited recovery" });
+  store.getState().cancelAutosave();
   await store.getState().refreshDrafts();
   const active = store.getState().recoveryDrafts.find(item => item.id !== draft.id)!;
   await store.getState().recoverDraft(active.id, true);
