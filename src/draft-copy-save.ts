@@ -9,13 +9,13 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
   set(patch: Partial<NotesState>): void;
   capture(): NotesOperationScope;
   gateway: NotesGatewayLike;
-  prepare(draft: NoteDraft, notebookId: string): Promise<NoteDraft>;
+  prepare(draft: NoteDraft, notebookId: string): Promise<NoteDraft | null>;
   forget(draft: NoteDraft): Promise<void>;
   retireEditor(state: NotesState): Promise<void>;
   notify(message: string): void;
 }) {
-  return async function saveCopy(draft: NoteDraft, destination?: string, alreadyPrepared = false) {
-    if (get().editorLocked || get().transferBusy || (!alreadyPrepared && draft.saveAttemptNotebookId)) return;
+  return async function saveCopy(draft: NoteDraft, destination?: string) {
+    if (get().editorLocked || get().transferBusy || draft.saveAttemptNotebookId) return;
     const scope = capture();
     const notebookId = destination ?? (get().snapshot.notebooks.some((book) => book.id === draft.note.notebookId)
       ? draft.note.notebookId
@@ -36,10 +36,9 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
     set({ editorLocked: true, recoveryBusy: true, error: null });
     get().cancelAutosave();
     let attempted = false;
-    let retained = draft;
     try {
-      if (!alreadyPrepared) retained = await prepare(draft, notebookId);
-      if (!scope.isCurrent()) return;
+      const retained = await prepare(draft, notebookId);
+      if (!retained || !scope.isCurrent()) return;
       attempted = true;
       const response = await gateway.create(scope.sceneId, scope.workspaceId, notebookId, {
         title: draft.title || t("Untitled note"),

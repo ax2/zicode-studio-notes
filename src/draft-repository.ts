@@ -17,7 +17,39 @@ export interface NoteDraft {
 export interface NoteDraftRepository {
   list(scope: string): Promise<{ drafts: NoteDraft[]; unreadable: number; migrationPending?: true }>;
   put(draft: NoteDraft): Promise<void>;
+  replace?(draft: NoteDraft, expectedRevision: string): Promise<boolean>;
   remove(id: string, revision: string): Promise<void>;
+}
+
+const pendingReplacements = new Map<string, Promise<void>>();
+
+// Host adapters without a conditional write use the same-origin Web Lock.
+// Only hold it for the local revision check and write, never a note request.
+export async function replaceDraft(repository: NoteDraftRepository, draft: NoteDraft, expectedRevision: string) {
+  if (repository.replace) return repository.replace(draft, expectedRevision);
+  const update = async () => {
+    const { drafts, unreadable } = await repository.list(draft.scope);
+    const saved = drafts.find(item => item.id === draft.id && item.scope === draft.scope);
+    if (!saved && unreadable) throw new Error("Draft storage unavailable");
+    if (saved?.revision !== expectedRevision) return false;
+    await repository.put(draft);
+    return true;
+  };
+  return withDraftLock(draft.id, update);
+}
+
+export async function withDraftLock<T>(id: string, update: () => Promise<T>) {
+  const name = "studio-note-draft:" + id;
+  if (globalThis.navigator?.locks) return navigator.locks.request(name, update);
+  // Older runtimes can still have multiple views in one page.
+  const operation = (pendingReplacements.get(name) ?? Promise.resolve()).then(update);
+  const pending = operation.then(() => {}, () => {});
+  pendingReplacements.set(name, pending);
+  try {
+    return await operation;
+  } finally {
+    if (pendingReplacements.get(name) === pending) pendingReplacements.delete(name);
+  }
 }
 interface EncryptedDraft {
   id: string;
@@ -147,25 +179,40 @@ export function createNoteDraftRepository(): NoteDraftRepository {
   }
   const aad = (record: Pick<NoteDraft, "id" | "revision" | "scope">) =>
     new TextEncoder().encode(JSON.stringify([record.id, record.revision, record.scope]));
+  async function encrypt(draft: NoteDraft): Promise<EncryptedDraft> {
+    if (!isNoteDraft(draft)) throw new Error("Invalid note draft");
+    const bytes = new TextEncoder().encode(JSON.stringify(draft));
+    if (bytes.length > MAX_NOTE_DRAFT_BYTES) throw new Error("Note draft exceeds 8 MiB");
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const payload = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: aad(draft) },
+      await key(),
+      bytes,
+    );
+    return { id: draft.id, scope: draft.scope, revision: draft.revision, iv, payload };
+  }
   return {
     async put(draft) {
-      if (!isNoteDraft(draft)) throw new Error("Invalid note draft");
-      const bytes = new TextEncoder().encode(JSON.stringify(draft));
-      if (bytes.length > MAX_NOTE_DRAFT_BYTES) throw new Error("Note draft exceeds 8 MiB");
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const payload = await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv, additionalData: aad(draft) },
-        await key(),
-        bytes,
-      );
-      const record: EncryptedDraft = {
-        id: draft.id,
-        scope: draft.scope,
-        revision: draft.revision,
-        iv,
-        payload,
-      };
+      const record = await encrypt(draft);
       await run("drafts", "readwrite", (store) => store.put(record));
+    },
+    async replace(draft, expectedRevision) {
+      // Finish encryption before opening the transaction so the read and write
+      // are atomic across tabs without keeping IndexedDB idle during encryption.
+      const record = await encrypt(draft);
+      const db = await open();
+      const transaction = db.transaction("drafts", "readwrite");
+      const completion = done(transaction);
+      const store = transaction.objectStore("drafts");
+      const request = store.get(draft.id);
+      let replaced = false;
+      request.onsuccess = () => {
+        if (request.result?.scope !== draft.scope || request.result.revision !== expectedRevision) return;
+        store.put(record);
+        replaced = true;
+      };
+      await completion;
+      return replaced;
     },
     async list(scope) {
       const records: EncryptedDraft[] = await run("drafts", "readonly", (store) =>

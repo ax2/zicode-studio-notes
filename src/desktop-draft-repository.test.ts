@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
 import { createDesktopNoteDraftRepository } from "./desktop-draft-repository";
-import { draftScope, MAX_NOTE_DRAFT_BYTES, type NoteDraft } from "./draft-repository";
+import { draftScope, MAX_NOTE_DRAFT_BYTES, type NoteDraft, replaceDraft } from "./draft-repository";
 
 const scope = draftScope({ sceneId: "programming", workspaceId: "work" });
 const other = draftScope({ sceneId: "programming", workspaceId: "other" });
@@ -94,6 +94,36 @@ it("copies legacy drafts before attempting to remove the original revision", asy
 
   const reopened = createDesktopNoteDraftRepository(invoke, records());
   expect((await reopened.list(scope)).drafts).toEqual([migrated]);
+});
+
+it("allows only one window to mark a stored revision and never recreates a removed draft", async () => {
+  const { invoke, native } = desktop();
+  const first = createDesktopNoteDraftRepository(invoke, records());
+  const second = createDesktopNoteDraftRepository(invoke, records());
+  await first.put(draft);
+  const attempts = [first, second].map((repository, index) =>
+    replaceDraft(repository, { ...draft, revision: String(index), saveAttemptNotebookId: "book" }, draft.revision));
+  const results = await Promise.all(attempts);
+  expect(results.filter(Boolean)).toHaveLength(1);
+  const saved = native.data.get(draft.id)!;
+  expect(saved.revision).toBe(String(results.indexOf(true)));
+  await first.remove(draft.id, saved.revision);
+  expect(await replaceDraft(second, draft, saved.revision)).toBe(false);
+  expect(native.data.has(draft.id)).toBe(false);
+});
+
+it("does not use a legacy fallback to authorize a retry when native reads fail", async () => {
+  const { invoke, native } = desktop();
+  const legacy = records([draft]);
+  legacy.remove.mockRejectedValueOnce(new Error("Legacy cleanup unavailable"));
+  const repository = createDesktopNoteDraftRepository(invoke, legacy);
+  const migrated = (await repository.list(scope)).drafts[0];
+  const marked = { ...migrated, saveAttemptNotebookId: "book", revision: "attempt" };
+  await native.put(marked);
+  native.list.mockRejectedValueOnce(new Error("Native store unavailable"));
+  await expect(replaceDraft(repository, { ...migrated, revision: "stale" }, migrated.revision)).rejects.toThrow();
+  expect(native.data.get(marked.id)).toEqual(marked);
+  expect(legacy.data.get(draft.id)).toEqual(draft);
 });
 
 it("keeps a local copy available when migration fails and retries without dropping the original", async () => {

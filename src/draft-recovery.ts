@@ -1,7 +1,7 @@
 import { t } from "@zicode/studio-sdk";
 import { renderMarkdown } from "@zicode/studio-sdk";
 import { type AttachmentEditor, appendAttachment } from "./attachment-uploads";
-import { draftScope, type NoteDraft, type NoteDraftRepository } from "./draft-repository";
+import { draftScope, type NoteDraft, type NoteDraftRepository, replaceDraft } from "./draft-repository";
 import { createDraftCopySaver } from "./draft-copy-save";
 import type { EditorTransitionGuard } from "./editor-transition";
 import { noteFrontmatter, safeFileName } from "./notesLogic";
@@ -181,6 +181,21 @@ export function createNoteDraftRecovery({
       }
     });
   }
+  async function changeAttempt(draft: NoteDraft, next: NoteDraft) {
+    const scope = capture();
+    const changed = await replaceDraft(repository, next, draft.revision);
+    if (!scope.isCurrent()) return false;
+    if (!changed) {
+      // A stale in-memory copy must not mask the newer stored draft on refresh.
+      if (memory.get(draft.id)?.revision === draft.revision) memory.delete(draft.id);
+      readSequence++;
+      set({
+        recoveryDrafts: get().recoveryDrafts.filter(item => item.id !== draft.id || item.revision !== draft.revision),
+        recoveryError: t("This draft changed or was removed in another window. Refresh local recovery and check the destination notebook."),
+      });
+    }
+    return changed;
+  }
   const saveCopy = createDraftCopySaver({ get, set, capture, gateway, notify, forget,
     async retireEditor(state) {
       const own = memory.get(idFor(state));
@@ -192,7 +207,7 @@ export function createNoteDraftRecovery({
       if (get().recoveryPending || live?.revision !== draft.revision || live.saveAttemptNotebookId || live.scope !== draftScope(capture())) throw new Error("Draft changed or storage unavailable");
       const marked = { ...draft, saveAttemptNotebookId: notebookId, revision: randomId() };
       // Store the attempt before creating a note: a lost response must not replay it.
-      await repository.put(marked);
+      if (!await changeAttempt(draft, marked)) return null;
       memory.set(marked.id, marked); show();
       return marked;
     },
@@ -363,21 +378,8 @@ export function createNoteDraftRecovery({
     async saveIncomingDraft(id, notebookId) {
       const scope = capture();
       if (!scope.isCurrent() || get().recoveryBusy || get().editorLocked || get().transferBusy) return;
-      set({ recoveryBusy: true });
-      try {
-        await flush();
-        if (!scope.isCurrent() || get().recoveryPending || !get().snapshot.notebooks.some((book) => book.id === notebookId)) return;
-        const draft = get().recoveryDrafts.find((item) => item.id === id && item.incoming && item.scope === draftScope(scope));
-        if (!draft || draft.saveAttemptNotebookId) return;
-        const marked = { ...draft, saveAttemptNotebookId: notebookId, revision: randomId() };
-        // Persist the attempt before the Host write. A lost response or restart
-        // must not silently issue a second create request.
-        await repository.put(marked);
-        if (!scope.isCurrent()) return;
-        memory.set(id, marked); show();
-        await saveCopy(marked, notebookId, true);
-      } catch { if (scope.isCurrent()) failure(); }
-      finally { if (scope.isCurrent()) set({ recoveryBusy: false }); }
+      const draft = get().recoveryDrafts.find(item => item.id === id && item.incoming && item.scope === draftScope(scope));
+      if (draft && get().snapshot.notebooks.some(book => book.id === notebookId)) await saveCopy(draft, notebookId);
     },
     async acknowledgeDraftSave(id) {
       const scope = capture();
@@ -394,8 +396,7 @@ export function createNoteDraftRecovery({
         await enqueue(async () => {
           const current = () => get().recoveryDrafts.find(item => item.id === id);
           if (!scope.isCurrent() || current()?.revision !== draft.revision) return;
-          await repository.put(cleared);
-          if (!scope.isCurrent()) return;
+          if (!await changeAttempt(draft, cleared) || !scope.isCurrent()) return;
           const live = current();
           if (!live) {
             // An editor save retired the draft while this write was pending.

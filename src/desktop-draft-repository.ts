@@ -4,6 +4,7 @@ import {
   MAX_NOTE_DRAFT_BYTES,
   type NoteDraft,
   type NoteDraftRepository,
+  withDraftLock,
 } from "./draft-repository";
 
 type Invoke = (command: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -160,11 +161,21 @@ export function createDesktopNoteDraftRepository(
     },
   };
   const migratedId = (id: string) => id.startsWith(COMPACT_LEGACY_PREFIX) || legacySource(id) !== null;
+  const write = <T>(id: string, operation: () => Promise<T>) =>
+    migratedId(id) ? withLegacyLock(operation) : withDraftLock(id, operation);
   return {
     list: (scope) => withLegacyLock(() => repository.list(scope)),
-    put: (draft) => migratedId(draft.id) ? withLegacyLock(() => repository.put(draft)) : repository.put(draft),
-    remove: (id, revision) => migratedId(id)
-      ? withLegacyLock(() => repository.remove(id, revision))
-      : repository.remove(id, revision),
+    put: draft => write(draft.id, () => repository.put(draft)),
+    remove: (id, revision) => write(id, () => repository.remove(id, revision)),
+    replace: (draft, expectedRevision) => write(draft.id, async () => {
+      // Only a current native record can authorize a write. A legacy fallback
+      // may still be readable when the native store is unavailable.
+      const { drafts, unreadable } = nativeList(await request({ kind: "list", scope: draft.scope }));
+      const current = drafts.find(item => isNoteDraft(item) && item.id === draft.id && item.scope === draft.scope);
+      if (!current && unreadable) throw new Error("Draft storage unavailable");
+      if (!isNoteDraft(current) || current.revision !== expectedRevision) return false;
+      await repository.put(draft);
+      return true;
+    }),
   };
 }
