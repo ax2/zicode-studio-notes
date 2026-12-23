@@ -3,6 +3,7 @@ import { NoteTagTree } from "./NoteTagTree";
 import { NoteFormatOverflow } from "./NoteFormatOverflow";
 import { NoteEditorToolbar, ToolbarButton } from "./NoteEditorToolbar";
 import { isTreeItemVisible } from "./tree-navigation";
+import { notebookSubtreeIds } from "./notebook-tree";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
@@ -477,19 +478,11 @@ function NotebookEditForm({ store, notebook }: { store: NotesStore; notebook: No
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
-  const childrenByParent = buildChildrenByParent(snapshot.notebooks);
-  const descendants = new Set<string>();
-  const collectDescendants = (id: string) => {
-    for (const child of childrenByParent.get(id) ?? []) {
-      descendants.add(child.id);
-      collectDescendants(child.id);
-    }
-  };
-  collectDescendants(notebook.id);
+  const subtree = notebookSubtreeIds(snapshot.notebooks, notebook.id);
   const parentOptions = [
     { value: "", label: t("Top level") },
     ...snapshot.notebooks
-      .filter((candidate) => candidate.id !== notebook.id && !descendants.has(candidate.id))
+      .filter((candidate) => !subtree.has(candidate.id))
       .map((candidate) => ({ value: candidate.id, label: candidate.title })),
   ];
   return (

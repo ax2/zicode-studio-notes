@@ -42,7 +42,7 @@ const read = {kind:"read"};
 const initial = {kind:"commit", revision:0, state};
 const other = {...note, content:"第二份资料，不随原笔记更改"};
 try {
-  await session("bootstrap", async ({api, peer, call}) => {
+  const branch = await session("bootstrap", async ({api, peer, call}) => {
     const results = await Promise.all([api.list(...scope, {}), peer.list(...scope, {})]);
     assert.deepEqual(results[0], results[1]);
     const {revision, state} = (await call(read)).data;
@@ -52,6 +52,30 @@ try {
     assert.equal(results[0].snapshot.notebooks[0].id, state.books[0].id);
     assert.equal(results[0].snapshot.notes[0].id, state.notes[0].id);
     assert.equal(results[0].snapshot.notes[0].version, state.notes[0].version);
+    const {notebook: parent} = await api.createNotebook(...scope, {title:"临时项目", icon:"📁"});
+    const {notebook: child} = await api.createNotebook(...scope, {title:"冬季", icon:"❄️", parentId:parent.id});
+    const {note: nested} = await api.create(...scope, child.id, {title:"冰湖", content:"笔记本恢复", tags:["冬"]});
+    await api.deleteNotebook(...scope, parent.id);
+    assert.deepEqual((await peer.list(...scope, {})).snapshot, results[0].snapshot);
+    const [entry] = (await peer.listTrash(...scope)).trash;
+    assert.deepEqual(entry.note, nested);
+    return {parent, child, nested, entry};
+  });
+  await session("bootstrap", async ({api, call}) => {
+    const {parent, child, nested, entry} = branch;
+    const before = (await call(read)).data;
+    const invalid = {...before.state, deletedBooks:[{...child, parentId:"bad"}]};
+    assert.equal((await call({kind:"commit", revision:before.revision, state:invalid})).error, "invalid_parameters");
+    assert.deepEqual((await call(read)).data, before);
+    const {note: restored} = await api.restoreTrash(...scope, child.id, nested.id, {
+      version:nested.version, deletedAt:entry.deletedAt, trashToken:entry.trashToken,
+    });
+    assert.notEqual(restored.version, nested.version);
+    assert.deepEqual(restored, {...nested, version:restored.version});
+    const {state} = (await call(read)).data;
+    assert.deepEqual(state.books.slice(-2), [parent, child]);
+    assert.equal(state.deletedBooks, undefined);
+    assert.deepEqual(state.trash, []);
   });
   await session("first", async first => {
     assert.equal(await first.call(read, "https://example.invalid"), 403);
@@ -125,7 +149,7 @@ try {
     assert.deepEqual((await api.get(...scope, book, note.id)).note, other);
     assert.deepEqual((await api.listTrash(...scope)).trash, []);
   });
-  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move and trash recovery");
+  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move and nested trash recovery");
 } finally {
   assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});
