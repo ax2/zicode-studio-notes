@@ -271,7 +271,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   loadTrash(): Promise<void>;
   restoreFromTrash(entry: TrashEntry): Promise<void>;
   purgeFromTrash(entry: TrashEntry): Promise<void>;
-  emptyTrash(): Promise<void>;
+  emptyTrash(confirmedBatch?: string): Promise<void>;
   saveEditor(silent?: boolean): Promise<void>;
   reloadConflictedNote(): Promise<void>;
   saveIfDirty(): Promise<void>;

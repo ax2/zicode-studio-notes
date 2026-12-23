@@ -81,13 +81,17 @@ try {
     const {note:moved} = await api.get(...scope, notebook.id, note.id);
     await api.delete(...scope, moved);
   });
-  const recovered = await session("first", async ({api}) => {
+  const recovered = await session("first", async ({api, call}) => {
     const {trash} = await api.listTrash(...scope);
     assert.equal(trash.length, 1);
     const entry = trash[0];
     const expected = {version:entry.note.version, deletedAt:entry.deletedAt, trashToken:entry.trashToken};
-    await assert.rejects(api.restoreTrash(...scope, entry.notebookId, note.id, {...expected, trashToken:"stale"}),
-      {code:"version_conflict"});
+    const before = await call(read);
+    for (const stale of [undefined, {...expected, trashToken:undefined}, {...expected, trashToken:"stale"}]) {
+      await assert.rejects(api.restoreTrash(...scope, entry.notebookId, note.id, stale), {code:"version_conflict"});
+      await assert.rejects(api.purgeTrash(...scope, entry.notebookId, note.id, stale), {code:"version_conflict"});
+    }
+    assert.deepEqual(await call(read), before);
     const {note:restored} = await api.restoreTrash(...scope, entry.notebookId, note.id, expected);
     assert.equal(restored.content, note.content);
     assert.deepEqual(restored.tags, note.tags);

@@ -50,9 +50,10 @@ function remove(state: State, note: Note) {
     deletedAt: now(), deletionTimeKnown: true, trashToken: id() });
 }
 function take(state: State, notebook: string, key: string, expected?: TrashExpectation) {
-  const entry = state.trash.find(row => row.note.id === key && row.notebookId === notebook);
-  if (!entry || (expected && (expected.version !== entry.note.version || expected.deletedAt !== entry.deletedAt ||
-    (expected.trashToken && expected.trashToken !== entry.trashToken)))) fail("version_conflict");
+  if (!expected || expected.version == null || expected.version === "" || !expected.deletedAt) fail("version_conflict");
+  const entry = state.trash.find(row => row.note.id === key && row.notebookId === notebook &&
+    row.note.version === expected.version && row.deletedAt === expected.deletedAt && row.trashToken === expected.trashToken);
+  if (!entry) fail("version_conflict");
   state.trash.splice(state.trash.indexOf(entry), 1);
   return entry;
 }
