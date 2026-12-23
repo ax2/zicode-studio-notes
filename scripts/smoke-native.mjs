@@ -1,47 +1,98 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createServer } from "vite";
 
-const directory = mkdtempSync(join(tmpdir(), "studio-notes-"));
-process.env.STUDIO_NOTES_DEV_DIR = directory;
-async function session(check) {
+const tempRoot = resolve(tmpdir());
+const directory = mkdtempSync(join(tempRoot, "studio-notes-"));
+async function session(name, check) {
+  // Vite starts a new native host when we create the server. Each process
+  // inherits only its own database location, including when both are live.
+  process.env.STUDIO_NOTES_DEV_DIR = join(directory, name);
   const server = await createServer({ mode: "native", optimizeDeps: { noDiscovery: true, include: [] }, server: { port: 0 } });
   try {
     await server.listen();
-    const origin = server.resolvedUrls.local[0].replace(/\/$/, "");
-    await check(async (request, from = origin) => {
-      const response = await fetch(origin + "/__studio/notes", {
-        method: "POST", headers: { origin: from, "content-type": "application/json" },
-        body: JSON.stringify(request), signal: AbortSignal.timeout(8000),
+    const origin = new URL(server.resolvedUrls.local[0]).origin;
+    const send = (path, init, from = origin) => {
+      assert.equal(path, "/__studio/notes");
+      return fetch(origin + path, {
+        ...init, headers: { ...init.headers, origin: from }, signal: AbortSignal.timeout(8000),
       });
+    };
+    const call = async (request, from = origin) => {
+      const response = await send("/__studio/notes", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
+      }, from);
       if (from !== origin) return response.status;
       assert.equal(response.status, 200);
       return response.json();
-    });
+    };
+    const { createGateway } = await server.ssrLoadModule("/dev/gateway.ts");
+    return await check({ origin, call, api: createGateway(true, send) });
   } finally { await server.close(); }
 }
+
 const book = "5ec5ac76-5f30-4fb6-9e4d-2ef62ec1af20";
 const note = { id: "7cc23ef9-517d-42de-874d-73641e3f2438", notebookId: book, version: "1",
   title: "调试", tags: ["demo"], createdAt: "2026-01-01", updatedAt: "2026-01-01", content: "# 独立笔记\n\n" };
 const state = { books: [{ id: book, title: "示例" }], notes: [note], trash: [], order: null };
+const scope = ["programming", "dev-native"];
+const read = {kind:"read"};
+const initial = {kind:"commit", revision:0, state};
+const other = {...note, content:"第二份资料，不随原笔记更改"};
 try {
-  await session(async call => {
-    assert.equal(await call({kind:"read"}, "https://example.invalid"), 403);
-    assert.equal((await call({kind:"read", path:"other"})).error, "invalid_parameters");
-    assert.equal((await call({kind:"sync"})).error, "invalid_parameters");
-    assert.deepEqual((await call({kind:"read"})).data, {revision:0, state:null});
-    assert.equal((await call({kind:"commit", revision:0, state})).data.revision, 1);
+  await session("first", async first => {
+    assert.equal(await first.call(read, "https://example.invalid"), 403);
+    assert.equal((await first.call({kind:"read", path:"other"})).error, "invalid_parameters");
+    assert.equal((await first.call({kind:"sync"})).error, "invalid_parameters");
+    assert.deepEqual((await first.call(read)).data, {revision:0, state:null});
+    assert.equal((await first.call(initial)).data.revision, 1);
+    await session("second", async second => {
+      assert.notEqual(first.origin, second.origin);
+      assert.equal(await first.call(read, second.origin), 403);
+      assert.equal(await second.call(initial, first.origin), 403);
+      assert.deepEqual((await second.call(read)).data, {revision:0, state:null});
+      assert.equal((await second.call({...initial, state:{...state, notes:[other]}})).data.revision, 1);
+      assert.deepEqual((await second.api.get(...scope, book, note.id)).note, other);
+      assert.deepEqual((await first.api.get(...scope, book, note.id)).note, note);
+    });
   });
-  await session(async call => {
-    assert.deepEqual((await call({kind:"read"})).data, {revision:1, state});
-    assert.equal((await call({kind:"commit", revision:0, state})).error, "version_conflict");
+  await session("first", async ({call, api}) => {
+    assert.deepEqual((await call(read)).data, {revision:1, state});
+    assert.equal((await call(initial)).error, "version_conflict");
     const invalid = { ...state, notes: [{...note, title:" "}] };
     assert.equal((await call({kind:"commit", revision:1, state:invalid})).error, "invalid_parameters");
-    assert.deepEqual((await call({kind:"read"})).data, {revision:1, state});
+    assert.deepEqual((await call(read)).data, {revision:1, state});
+
+    const {notebook} = await api.createNotebook(...scope, {title:"归档"});
+    await api.moveNote(...scope, {notebookId:book, noteId:note.id, expectedVersion:note.version, targetNotebookId:notebook.id});
+    const {note:moved} = await api.get(...scope, notebook.id, note.id);
+    await api.delete(...scope, moved);
   });
-  console.log("Verified persistence across restart, validation, conflict and origin isolation");
+  const recovered = await session("first", async ({api}) => {
+    const {trash} = await api.listTrash(...scope);
+    assert.equal(trash.length, 1);
+    const entry = trash[0];
+    const expected = {version:entry.note.version, deletedAt:entry.deletedAt, trashToken:entry.trashToken};
+    await assert.rejects(api.restoreTrash(...scope, entry.notebookId, note.id, {...expected, trashToken:"stale"}),
+      {code:"version_conflict"});
+    const {note:restored} = await api.restoreTrash(...scope, entry.notebookId, note.id, expected);
+    assert.equal(restored.content, note.content);
+    assert.deepEqual(restored.tags, note.tags);
+    assert.deepEqual(restored.previousNotebookIds, [book]);
+    return restored;
+  });
+  await session("first", async ({api}) => {
+    assert.deepEqual((await api.get(...scope, recovered.notebookId, note.id)).note, recovered);
+    assert.deepEqual((await api.listTrash(...scope)).trash, []);
+  });
+  await session("second", async ({api}) => {
+    assert.deepEqual((await api.get(...scope, book, note.id)).note, other);
+    assert.deepEqual((await api.listTrash(...scope)).trash, []);
+  });
+  console.log("Verified concurrent isolated hosts, restart persistence, conflict protection, move and trash recovery");
 } finally {
+  assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});
 }
