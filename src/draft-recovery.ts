@@ -25,7 +25,8 @@ export interface NoteRecoveryState {
 function attachmentPaths(content: string) {
   // Match the same links and images that Notes preview makes available.
   const attachments = /<(?:a href|img src)="(\/attachments\/[^"]+)"/g;
-  return new Set(Array.from(renderMarkdown(content).matchAll(attachments), match => match[1]));
+  const rendered: string = renderMarkdown(content);
+  return new Set(Array.from(rendered.matchAll(attachments), match => match[1]));
 }
 function hasAttachment(paths: Set<string>, markdown: string): boolean {
   const target = attachmentPaths(markdown).values().next().value;
