@@ -53,6 +53,60 @@ it("does not create another ordinary recovery copy after a lost save response", 
   expect(records.get(draft.id)).toMatchObject({ content: "Keep these edits 中文", saveAttemptNotebookId: "copy-book" });
 });
 
+it.each(["ordinary", "incoming"])("only creates one copy when two windows save the same %s draft", async kind => {
+  const { store, open, create, notes, draft, allowSuccess, records } = await fixture();
+  allowSuccess();
+  if (kind === "incoming") {
+    await store.getState().receiveIncomingDraft({ title: "Shared draft", content: "Shared text" }, () => true);
+  }
+  const id = kind === "ordinary" ? draft.id : store.getState().recoveryDrafts.find(item => item.incoming)!.id;
+  const peer = await open();
+  const save = (view: typeof store) => kind === "ordinary"
+    ? view.getState().recoverDraft(id, true)
+    : view.getState().saveIncomingDraft(id, "copy-book");
+  await Promise.all([save(store), save(peer)]);
+
+  expect(create).toHaveBeenCalledOnce();
+  expect(notes).toHaveLength(1);
+  expect(records.has(id)).toBe(false);
+  const stale = [store, peer].find(view => !view.getState().selectedNote)!;
+  expect(stale.getState().recoveryError).toBeTruthy();
+  await stale.getState().refreshDrafts();
+  expect(stale.getState().recoveryDrafts.some(item => item.id === id)).toBe(false);
+});
+
+it("does not recreate an incoming draft already saved by a peer", async () => {
+  const { store, open, create, allowSuccess, records } = await fixture();
+  allowSuccess();
+  await store.getState().receiveIncomingDraft({ title: "Shared draft", content: "Shared text" }, () => true);
+  const id = store.getState().recoveryDrafts.find(item => item.incoming)!.id;
+  const peer = await open();
+  await peer.getState().saveIncomingDraft(id, "copy-book");
+  await store.getState().saveIncomingDraft(id, "copy-book");
+  expect(create).toHaveBeenCalledOnce();
+  expect(records.has(id)).toBe(false);
+  expect(store.getState().recoveryError).toBeTruthy();
+  await store.getState().refreshDrafts();
+  expect(store.getState().recoveryDrafts.some(item => item.id === id)).toBe(false);
+});
+
+it("does not overwrite a peer's uncertain attempt or acknowledge a newer revision", async () => {
+  const { store, open, draft, records, create } = await fixture();
+  const peer = await open();
+  await store.getState().recoverDraft(draft.id, true);
+  const attempted = records.get(draft.id)!;
+  await peer.getState().recoverDraft(draft.id, true);
+  expect(create).toHaveBeenCalledOnce();
+  expect(records.get(draft.id)).toEqual(attempted);
+  await peer.getState().refreshDrafts();
+  expect(peer.getState().recoveryDrafts).toContainEqual(attempted);
+  const newer = { ...attempted, revision: "peer-edit", content: "Edited in another window" };
+  records.set(draft.id, newer);
+  await peer.getState().acknowledgeDraftSave(draft.id);
+  expect(records.get(draft.id)).toEqual(newer);
+  expect(peer.getState().recoveryError).toBeTruthy();
+});
+
 it.each(["typing", "closing the editor"])(
   "keeps an uncertain copy blocked after %s rewrites the active draft",
   async (action) => {
