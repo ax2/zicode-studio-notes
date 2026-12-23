@@ -1341,6 +1341,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
   const saveState = store((state) => state.saveState);
   const focusTitleOnNextRender = store((state) => state.focusTitleOnNextRender);
   const editorConflict = store((state) => state.editorConflict);
+  const editorCopyPaused = store((state) => state.editorCopyPaused);
   const error = store((state) => state.error);
   const setDraft = store((state) => state.setDraft);
   const setPreview = store((state) => state.setPreview);
@@ -2060,10 +2061,11 @@ function NoteEditor({ store }: { store: NotesStore }) {
         ) : null}
         </>
       )}
-      {editorConflict && dirty ? (
+      {(editorConflict || (editorCopyPaused && !editorLocked)) && dirty ? (
         <div className="notes-error-banner" role="alert">
           <span className="notes-error-inline">
-            {editorConflict.message}
+            {editorConflict && <span>{editorConflict.message}</span>}
+            {editorCopyPaused && t("Autosave to the original note is paused. Check the destination notebook. Choose Save to update the original.")}
             <button
               type="button"
               className="ui-button ui-button--ghost ui-button--sm"

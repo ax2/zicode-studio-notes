@@ -59,11 +59,15 @@ export function createNoteEditorSave({
         tags: parseTags(draft.draftTags.join(", ")),
       });
       if (!sameEditor()) return;
-      const changed = editorFingerprint(get()) !== fingerprint;
+      // A save started before "Save as new note" cannot confirm that copy
+      // or resume automatic writes on its behalf, even for identical text.
+      const copyStarted = !draft.editorCopyPaused && get().editorCopyPaused;
+      const changed = copyStarted || editorFingerprint(get()) !== fingerprint;
       set({
         selectedNote: response.note,
         ...(changed ? {} : { draftTitle: title }),
         dirty: changed,
+        editorCopyPaused: changed && get().editorCopyPaused,
         saveState: changed ? "dirty" : "saved",
         editorConflict: null,
       });
@@ -99,7 +103,7 @@ export function createNoteEditorSave({
     const key = scopeKey(scope);
     // Wait for writes to this workspace, not unrelated workspaces.
     while (scope.isCurrent() && pending.has(key)) await pending.get(key);
-    if (!scope.isCurrent() || get().editorLocked) return;
+    if (!scope.isCurrent() || get().editorLocked || (silent && get().editorCopyPaused)) return;
     const operation = perform(silent, scope);
     pending.set(key, operation);
     try {
