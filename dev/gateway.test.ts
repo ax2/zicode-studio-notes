@@ -11,6 +11,10 @@ it("keeps note content and tags through move, trash and restore, rejecting stale
   const list = await api.list(...scope,{query:"示例",tag:"计划"});
   expect(list.snapshot?.notes.map(n=>n.id)).toEqual([note.id]);
   const target = list.snapshot!.notebooks[0].id;
+  await expect(api.moveNote(...scope, { notebookId: notebook.id, noteId: note.id, targetNotebookId: target }))
+    .rejects.toMatchObject({ code: "version_conflict" });
+  await expect(api.delete(...scope, { ...saved, version: undefined })).rejects.toMatchObject({ code: "version_conflict" });
+  expect((await api.get(...scope, notebook.id, note.id)).note).toEqual(saved);
   await api.moveNote(...scope,{ notebookId:notebook.id, noteId:note.id, targetNotebookId:target, expectedVersion:saved.version });
   const moved = (await api.get(...scope,target,note.id)).note;
   await api.delete(...scope, moved);
