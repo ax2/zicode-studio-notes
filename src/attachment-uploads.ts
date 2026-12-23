@@ -94,15 +94,17 @@ export function createAttachmentUpload({
       const markdown = response.attachment?.markdown;
       if (typeof markdown !== "string" || !markdown.trim())
         throw new Error(t("The attachment response did not contain a usable link."));
-      if (!canInsert()) {
+      const keepLink = async () => {
         if (!(await retain(scope, editor, markdown))) return;
         if (scope.isCurrent())
           notify(t("The attachment link is in Local note recovery for the original note."));
-        return;
-      }
+      };
+      if (!canInsert()) return await keepLink();
       set({ preview: false });
       get().setDraft({ content: appendAttachment(get().draftContent, markdown) });
       await get().saveEditor(true);
+      // The ordinary editor draft can be rewritten before the next successful save.
+      if (sameNote() && get().saveState === "failed") return await keepLink();
       if (sameNote())
         notify(
           get().dirty

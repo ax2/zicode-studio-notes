@@ -46,7 +46,7 @@ export function NoteDraftRecovery({ store }: { store: NotesStore }) {
             {draft.attachmentMarkdown && (
               <p className="ui-muted">
                 {t(
-                  "This upload finished after leaving the note. Insert its link into the original note's current content.",
+                  "The attachment was uploaded. Insert its link into the original note's current content.",
                 )}
               </p>
             )}

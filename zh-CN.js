@@ -78,8 +78,8 @@ export default {
     "附件链接已保留在原笔记的“本地笔记恢复”中。",
   "The attachment link is in the editor. Save the note to finish adding it.":
     "附件链接已插入编辑器，保存笔记后才完成添加。",
-  "This upload finished after leaving the note. Insert its link into the original note's current content.":
-    "附件在离开笔记后完成上传，可将链接插入原笔记的当前正文。",
+  "The attachment was uploaded. Insert its link into the original note's current content.":
+    "附件已上传，可将链接插入原笔记的当前正文。",
   "Insert attachment link": "插入附件链接",
   "Could not read the attachment file. Choose it again and retry.":
     "无法读取附件文件，请重新选择文件后重试。",

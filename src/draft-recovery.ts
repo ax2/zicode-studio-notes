@@ -22,13 +22,14 @@ export interface NoteRecoveryState {
   saveIncomingDraft(id: string, notebookId: string): Promise<void>;
   acknowledgeDraftSave(id: string): Promise<void>;
 }
-function hasAttachment(content: string, markdown: string): boolean {
+function attachmentPaths(content: string) {
   // Match the same links and images that Notes preview makes available.
   const attachments = /<(?:a href|img src)="(\/attachments\/[^"]+)"/g;
-  const target = renderMarkdown(markdown).matchAll(attachments).next().value?.[1];
-  if (!target) return false;
-  const rendered: string = renderMarkdown(content);
-  return Array.from(rendered.matchAll(attachments)).some((match) => match[1] === target);
+  return new Set(Array.from(renderMarkdown(content).matchAll(attachments), match => match[1]));
+}
+function hasAttachment(paths: Set<string>, markdown: string): boolean {
+  const target = attachmentPaths(markdown).values().next().value;
+  return !!target && paths.has(target);
 }
 
 export function createNoteDraftRecovery({
@@ -240,7 +241,7 @@ export function createNoteDraftRecovery({
             (opened.notebookId !== draft.note.notebookId && !opened.previousNotebookIds?.includes(draft.note.notebookId)) ||
             state.selectedNote?.id !== opened.id || state.selectedNote.notebookId !== opened.notebookId)
           return;
-        if (hasAttachment(state.draftContent, draft.attachmentMarkdown)) {
+        if (hasAttachment(attachmentPaths(state.draftContent), draft.attachmentMarkdown)) {
           if (state.dirty) rememberSource(idFor(state), draft);
           else await forget(draft);
           return;
@@ -416,16 +417,25 @@ export function createNoteDraftRecovery({
       ) {
         const id = idFor(previous);
         const draft = memory.get(id);
-        const source = restored.get(id);
-        if (draft) void forget(draft);
-        if (source) {
-          restored.delete(id);
-          for (const draft of source) {
-            // The user may remove a recovered link before saving other edits.
-            if (!draft.attachmentMarkdown || hasAttachment(state.selectedNote?.content ?? "", draft.attachmentMarkdown)) {
-              void forget(draft);
-            }
+        // Reopening an ordinary draft loses the in-memory list of inserted links.
+        // Include pending uploads for this exact note, even on a direct save retry.
+        const sources = new Map((restored.get(id) ?? []).map(item => [item.id, item]));
+        for (const item of state.recoveryDrafts) {
+          if (item.attachmentMarkdown && item.scope === draftScope(owner) &&
+              item.note.id === state.selectedNote?.id && item.note.notebookId === state.selectedNote.notebookId) {
+            sources.set(item.id, item);
           }
+        }
+        if (draft) void forget(draft);
+        restored.delete(id);
+        let paths: Set<string> | undefined;
+        for (const draft of sources.values()) {
+          // The user may remove a recovered link before saving other edits.
+          if (draft.attachmentMarkdown) {
+            paths ??= attachmentPaths(state.selectedNote?.content ?? "");
+            if (!hasAttachment(paths, draft.attachmentMarkdown)) continue;
+          }
+          void forget(draft);
         }
       }
     },
