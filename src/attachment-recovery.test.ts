@@ -223,6 +223,67 @@ it("keeps a recovered attachment until the saved note includes its link", async 
   expect(uploadAttachment).toHaveBeenCalledTimes(1);
 });
 
+it.each(["retry", "reopen and retry", "rewrite and reopen"])(
+  "keeps an uploaded link when saving the open note fails offline: %s",
+  async (action) => {
+    let saved = firstNote;
+    const markdown = "[receipt.txt](/attachments/note-1/00000000-0000-0000-0000-000000000000.txt)";
+    const records = new Map<string, NoteDraft>();
+    const uploadAttachment = vi.fn(async () => ({ attachment: { markdown } }));
+    const save = vi.fn<NotesGatewayLike["save"]>(async (_scene, _workspace, note) => {
+      saved = { ...saved, content: note.content, version: saved.version + 1 };
+      return { note: saved };
+    }).mockRejectedValueOnce(new Error("Offline"));
+    const gateway = {
+      get: async () => ({ note: saved }), save, uploadAttachment,
+      list: async () => ({ snapshot: { notebooks: [], notes: [saved], tags: [] } }),
+      knowledge: async () => ({ snapshot: { links: [] } }),
+    } as unknown as NotesGatewayLike;
+    const open = async () => {
+      const store = createNotesStore({
+        gateway, getTarget: () => ({ sceneId: "programming", workspaceId: "offline-upload" }),
+        fileToBase64: async () => btoa("synthetic"),
+        draftRepository: {
+          list: async () => ({ drafts: [...records.values()], unreadable: 0 }),
+          put: async draft => { records.set(draft.id, structuredClone(draft)); },
+          remove: async (id, revision) => { if (records.get(id)?.revision === revision) records.delete(id); },
+        },
+      });
+      stores.push(store);
+      await store.getState().selectNote(saved);
+      await store.getState().refreshDrafts();
+      return store;
+    };
+    let store = await open();
+    await store.getState().attachFile(new File(["synthetic"], "receipt.txt"));
+    expect(store.getState()).toMatchObject({ dirty: true, saveState: "failed" });
+    expect(saved.content).toBe(firstNote.content);
+    if (action === "reopen and retry") {
+      store.getState().destroy();
+      store = await open();
+      const draft = store.getState().recoveryDrafts.find(item => !item.attachmentMarkdown);
+      expect(draft).toBeDefined();
+      await store.getState().recoverDraft(draft!.id);
+    }
+    if (action === "rewrite and reopen") {
+      store.getState().setDraft({ content: "Rewritten offline" });
+      await store.getState().saveEditor();
+      await store.getState().refreshDrafts();
+      store.getState().destroy();
+      store = await open();
+      const link = store.getState().recoveryDrafts.find(item => item.attachmentMarkdown === markdown);
+      expect(link).toBeDefined();
+      await store.getState().recoverDraft(link!.id);
+    }
+    const base = saved.content;
+    await store.getState().saveEditor();
+    await store.getState().refreshDrafts();
+    expect(saved.content).toBe(base + "\n\n" + markdown + "\n");
+    expect(records.size).toBe(0);
+    expect(uploadAttachment).toHaveBeenCalledOnce();
+  },
+);
+
 it("reports failed durable recovery of a late attachment and permits retry", async () => {
   const other = { ...firstNote, id: "other-note", title: "Other" };
   const markdown = "[receipt.txt](/attachments/note-1/00000000-0000-0000-0000-000000000000.txt)";
