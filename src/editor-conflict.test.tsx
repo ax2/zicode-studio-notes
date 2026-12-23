@@ -181,6 +181,32 @@ it("rejects a mismatched response without replacing the conflicted note", async 
   expect(store.getState()).toMatchObject({ dirty: true, editorLocked: false, draftContent: "My unsaved 中文 edits", selectedNote: { version: 1 } });
 });
 
+it("reloads a note moved from the original notebook after retaining edits at their old location", async () => {
+  const { store, get, saved, records, gateway } = await fixture();
+  const moved = { ...saved(), notebookId: "destination", previousNotebookIds: ["earlier", "conflict-book"] };
+  get.mockResolvedValueOnce({ note: moved });
+  const list = vi.spyOn(gateway, "list").mockResolvedValueOnce({ snapshot: {
+    notebooks: [{ id: moved.notebookId, title: "Destination" }], notes: [moved], tags: [],
+  } });
+  await store.getState().reloadConflictedNote();
+  expect(list).toHaveBeenCalledOnce();
+  expect(store.getState()).toMatchObject({
+    dirty: false, editorConflict: null, selectedNote: moved, selectedNotebookId: "destination", draftContent: moved.content,
+  });
+  expect([...records.values()]).toContainEqual(expect.objectContaining({
+    content: "My unsaved 中文 edits", note: expect.objectContaining({ notebookId: "conflict-book", version: 1 }),
+  }));
+});
+
+it("keeps the conflicted editor when an unrelated copy has the same note id", async () => {
+  const { store, get, saved } = await fixture();
+  get.mockResolvedValueOnce({ note: { ...saved(), notebookId: "copy", previousNotebookIds: ["other"] } });
+  await store.getState().reloadConflictedNote();
+  expect(store.getState()).toMatchObject({
+    dirty: true, editorLocked: false, draftContent: "My unsaved 中文 edits", selectedNotebookId: "conflict-book",
+  });
+});
+
 it("can save retained edits as a separate note without overwriting the saved version", async () => {
   const { store, records, saved, gateway } = await fixture();
   await store.getState().reloadConflictedNote();

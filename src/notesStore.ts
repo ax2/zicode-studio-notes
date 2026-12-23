@@ -14,6 +14,7 @@ import { createNoteEditorSave, editorFingerprint } from "./editor-save";
 import { createEditorTransition } from "./editor-transition";
 import { notesImportError } from "./import-errors";
 import { createNoteRelationships, watchNoteRelationshipSelection } from "./note-relationships";
+import { matchesNoteReference } from "./note-reference";
 import { createNoteShortcuts, type NoteShortcutState } from "./note-shortcuts";
 import { createNoteTransfers } from "./note-transfer";
 import {
@@ -571,6 +572,10 @@ export function createNotesStore(options: NotesStoreOptions) {
           return;
         }
         const note = response.note;
+        if (!matchesNoteReference(note, summary)) {
+          set({ error: ambiguousNoteError() });
+          return;
+        }
         set({
           selectedNote: note,
           selectedNotebookId: note.notebookId,
@@ -901,6 +906,10 @@ function normalizeProject(
   return { id: project.id, path, name };
 }
 
+function ambiguousNoteError() {
+  return new Error(t("Could not identify this note safely. Open it from its current notebook."));
+}
+
 // The host returns stable English messages for API errors; map the
 // user-facing ones to the active locale so the Chinese UI never shows raw
 // English sentences.
@@ -912,6 +921,7 @@ export function localizeNotesHostError(error: unknown): Error {
   const importError = notesImportError(error);
   if (importError) return importError;
   const code = (error as Error & { code?: string }).code;
+  if (code === "reference_ambiguous") return ambiguousNoteError();
   if (code === "notebook_order_changed") return new Error(t("Notebook order changed. Reload the notebooks before trying again."));
   if (code === "version_conflict") return Object.assign(new Error(t("This note changed elsewhere. Reload the saved version; your edits will stay in local recovery.")), { code });
   if (code === "permission_denied" && /network/i.test(error.message)) {

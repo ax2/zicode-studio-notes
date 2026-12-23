@@ -4,6 +4,7 @@ import { type AttachmentEditor, appendAttachment } from "./attachment-uploads";
 import { draftScope, type NoteDraft, type NoteDraftRepository, replaceDraft } from "./draft-repository";
 import { createDraftCopySaver } from "./draft-copy-save";
 import type { EditorTransitionGuard } from "./editor-transition";
+import { matchesNoteReference } from "./note-reference";
 import { noteFrontmatter, safeFileName } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
@@ -325,8 +326,7 @@ export function createNoteDraftRecovery({
           : await get().selectNote(draft.note);
         const state = get();
         if (!scope.isCurrent() || state.editorLocked || state.transferBusy ||
-            !opened || opened.id !== draft.note.id ||
-            (opened.notebookId !== draft.note.notebookId && !opened.previousNotebookIds?.includes(draft.note.notebookId)) ||
+            !opened || !matchesNoteReference(opened, draft.note) ||
             state.selectedNote?.id !== opened.id || state.selectedNote.notebookId !== opened.notebookId)
           return;
         if (hasAttachment(attachmentPaths(state.draftContent), draft.attachmentMarkdown)) {

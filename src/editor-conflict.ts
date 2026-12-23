@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import { editorFingerprint } from "./editor-save";
+import { matchesNoteReference } from "./note-reference";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
@@ -28,7 +29,7 @@ export function createEditorConflict({ get, set, gateway, capture, waitForSave, 
         // Read first: failed reads keep the current editor and ordinary recovery draft.
         const response = await gateway.get(scope.sceneId, scope.workspaceId, note.notebookId, note.id);
         if (!current()) return;
-        if (response.note.id !== note.id || response.note.notebookId !== note.notebookId) throw new Error("Unexpected note identity");
+        if (!matchesNoteReference(response.note, note)) throw new Error("Unexpected note identity");
         await retain(get());
         if (!current()) return;
         set({
@@ -37,6 +38,10 @@ export function createEditorConflict({ get, set, gateway, capture, waitForSave, 
           draftContent: response.note.content, draftTags: [...response.note.tags],
           dirty: false, saveDisabled: true, saveState: "idle", editorConflict: null,
         });
+        if (response.note.notebookId !== note.notebookId) {
+          get().toggleNotebookExpanded(response.note.notebookId, true);
+          void get().load();
+        }
         void get().loadBacklinks(response.note);
         notify(t("Saved version loaded. Your edits are kept in Local note recovery."));
       } catch {

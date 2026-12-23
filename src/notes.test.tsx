@@ -502,10 +502,7 @@ describe("notes store", () => {
     app?.renderNavigation(nav);
     app?.renderContent(content);
     document.body.dataset.activePlugin = "com.zicode.notes";
-    await waitFor(() =>
-      expect(nav.querySelector(".notes-list-item.notes-tree-note")).toBeTruthy(),
-    );
-    (nav.querySelector(".notes-list-item.notes-tree-note") as HTMLElement).click();
+    (await within(nav).findByTitle(NOTE.title)).click();
     await waitFor(() => expect(content.querySelector(".notes-editor")).toBeTruthy());
 
     (content.querySelector(".notes-edit-tab") as HTMLButtonElement).click();
@@ -560,10 +557,7 @@ describe("notes store", () => {
     app?.renderNavigation(nav);
     app?.renderContent(content);
     document.body.dataset.activePlugin = "com.zicode.notes";
-    await waitFor(() =>
-      expect(nav.querySelector(".notes-list-item.notes-tree-note")).toBeTruthy(),
-    );
-    (nav.querySelector(".notes-list-item.notes-tree-note") as HTMLElement).click();
+    (await within(nav).findByTitle(NOTE.title)).click();
     await waitFor(() => expect(content.querySelector(".notes-editor")).toBeTruthy());
     (content.querySelector(".notes-edit-tab") as HTMLButtonElement).click();
     await waitFor(() => expect(content.querySelector(".notes-content-input")).toBeTruthy());

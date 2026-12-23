@@ -7,7 +7,7 @@ import { draftScope, type NoteDraft } from "../src/draft-repository";
 import { createNotesStore } from "../src/notesStore";
 import { createGateway } from "./gateway";
 
-it.each(["stale", "missing"])("protects concurrent edits when an offline draft has a %s version", async (version) => {
+it.each(["stale", "missing", "moved"])("protects concurrent edits when an offline draft is %s", async (version) => {
   const target = { sceneId: "programming", workspaceId: "offline-editor" };
   const scope = [target.sceneId, target.workspaceId] as const;
   const gateway = createGateway(false);
@@ -50,20 +50,33 @@ it.each(["stale", "missing"])("protects concurrent edits when an offline draft h
     await act(() => store.getState().refreshDrafts());
     expect([...records.values()].some(item => item.content === local)).toBe(true);
 
-    const { note: latest } = await gateway.save(...scope, { ...note, content: "Concurrent edit", tags: ["remote"] });
+    let { note: latest } = await gateway.save(...scope, { ...note, content: "Concurrent edit", tags: ["remote"] });
+    if (version === "moved") {
+      const { notebook: destination } = await gateway.createNotebook(...scope, { title: "Destination" });
+      await gateway.moveNote(...scope, {
+        notebookId: note.notebookId, noteId: note.id, expectedVersion: latest.version, targetNotebookId: destination.id,
+      });
+      latest = (await gateway.get(...scope, destination.id, note.id)).note;
+    }
     save();
     const reload = await view.findByRole("button", { name: t("Reload saved version") });
     expect((await gateway.get(...scope, notebook.id, note.id)).note).toEqual(latest);
     expect(editor().value).toBe(local);
     fireEvent.click(reload);
     await waitFor(() => expect(editor().value).toBe(latest.content));
+    expect(store.getState().selectedNotebookId).toBe(latest.notebookId);
+    if (version === "moved") {
+      await waitFor(() => expect(store.getState().snapshot.notes.find(n => n.id === note.id)?.notebookId).toBe(latest.notebookId));
+      expect(store.getState().expandedNotebookIds.has(latest.notebookId)).toBe(true);
+    }
     expect(records.has("upload")).toBe(true);
     insert();
     insert();
+    await waitFor(() => expect(editor().value).toBe(latest.content + "\n\n" + markdown + "\n"));
     save();
     await waitFor(() => expect(store.getState().dirty).toBe(false));
     await act(() => store.getState().refreshDrafts());
-    expect((await gateway.get(...scope, notebook.id, note.id)).note).toMatchObject({
+    expect((await gateway.get(...scope, latest.notebookId, note.id)).note).toMatchObject({
       content: latest.content + "\n\n" + markdown + "\n", tags: latest.tags,
     });
     expect(records.has("upload")).toBe(false);

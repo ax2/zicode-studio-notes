@@ -1,4 +1,5 @@
 import type { Note, Notebook, TrashEntry } from "../src/notesLogic";
+import { matchesNoteReference } from "../src/note-reference";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
 
@@ -30,12 +31,17 @@ function book(state: State, key: string) {
   return state.books.find(b => b.id === key) ?? fail("notebook_not_found");
 }
 function find(state: State, notebook: string, key: string) {
-  return state.notes.find(n => n.id === key && n.notebookId === notebook) ?? fail("note_not_found");
+  const exact = state.notes.find(n => n.id === key && n.notebookId === notebook);
+  if (exact) return exact;
+  const reference = { notebookId: notebook, id: key };
+  const moved = state.notes.filter(n => matchesNoteReference(n, reference));
+  if (moved.length > 1) fail("reference_ambiguous");
+  return moved[0] ?? fail("note_not_found");
 }
 function findForWrite(state: State, notebook: string, key: string, version: Note["version"]) {
   const note = find(state, notebook, key);
   // A recovered draft may lack a base version. Never treat it as an unconditional write.
-  if (version === undefined || note.version !== version) fail("version_conflict");
+  if (note.notebookId !== notebook || version === undefined || note.version !== version) fail("version_conflict");
   return note;
 }
 function remove(state: State, note: Note) {
@@ -138,7 +144,9 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     save: (_, __, input) => access(true, state => {
       validate(input.title);
       const note = findForWrite(state, input.notebookId, input.id, input.version);
-      Object.assign(note, input, { version: id(), updatedAt: now() });
+      // Only a move can change the history used to resolve a recovery link.
+      const { previousNotebookIds: _history, ...fields } = input;
+      Object.assign(note, fields, { version: id(), updatedAt: now() });
       state.notes = [note, ...state.notes.filter(row => row !== note)];
       return { note };
     }),
