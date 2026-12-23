@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,10 +11,13 @@ async function session(name, check) {
   // Vite starts a new native host when we create the server. Each process
   // inherits only its own database location, including when both are live.
   process.env.STUDIO_NOTES_DEV_DIR = join(directory, name);
-  const server = await createServer({ mode: "native", optimizeDeps: { noDiscovery: true, include: [] }, server: { port: 0 } });
+  const server = await createServer({ mode: "native", optimizeDeps: { noDiscovery: true, include: [] }, server: { hmr: false } });
   try {
-    await server.listen();
-    const origin = new URL(server.resolvedUrls.local[0]).origin;
+    // Reserve a loopback socket without competing with interactive dev sessions.
+    const listening = once(server.httpServer, "listening");
+    server.httpServer.listen(0, "127.0.0.1");
+    await listening;
+    const origin = "http://127.0.0.1:" + server.httpServer.address().port;
     const send = (path, init, from = origin) => {
       assert.equal(path, "/__studio/notes");
       return fetch(origin + path, {

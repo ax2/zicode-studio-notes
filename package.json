@@ -5,14 +5,17 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "dev:native": "node dev/native.mjs",
+    "sdk:restore": "node scripts/studio-sdk.mjs restore",
+    "sdk:verify": "node scripts/studio-sdk.mjs verify",
+    "postinstall": "node scripts/studio-sdk.mjs restore",
+    "dev": "bun run sdk:restore && vite --host 127.0.0.1",
+    "dev:native": "bun run sdk:restore && node dev/native.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node ./node_modules/vitest/vitest.mjs run",
     "test:native": "cargo test --locked --manifest-path native/Cargo.toml",
-    "build": "vite build",
+    "build": "bun run sdk:restore && vite build",
     "pack": "node scripts/pack.mjs",
-    "verify": "bun run typecheck && bun run test && bun run build && bun run pack",
+    "verify": "bun run sdk:verify && bun run typecheck && bun run test && bun run build && bun run pack",
     "smoke:native": "cargo build --locked --manifest-path native/Cargo.toml && node scripts/smoke-native.mjs"
   },
   "dependencies": {

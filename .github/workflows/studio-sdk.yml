@@ -1,0 +1,29 @@
+name: Upgrade Studio SDK
+on:
+  schedule:
+    - cron: '31 2,8,14,20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-sdk-main
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ax2/zicode-studio-notes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      checks: read
+      statuses: read
+    steps:
+      - name: Verify the release and merge only the checked SDK lock
+        uses: ax2/zicode-studio-sdk@60893e4a97fa37be52a4a0147737f31dfd94196f # v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}

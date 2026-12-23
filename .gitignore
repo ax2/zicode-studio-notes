@@ -4,3 +4,22 @@ target/
 .cache/
 .env*
 *.local
+
+# Restored from the locked Studio SDK. Only these paths are generated.
+/sdk/FirstRunGuide.tsx
+/sdk/ModelToolPicker.tsx
+/sdk/PageHeaderActions.tsx
+/sdk/Select.tsx
+/sdk/download-file.ts
+/sdk/hostErrors.ts
+/sdk/ime.ts
+/sdk/index.ts
+/sdk/markdownFormatting.ts
+/sdk/markdownTextarea.ts
+/sdk/notes-sync-refresh.ts
+/sdk/package.json
+/sdk/ui/attachment-viewer.js
+/sdk/ui/copy.js
+/sdk/ui/image-lightbox.js
+/sdk/ui/localized-copy-label.js
+/sdk/ui/markdown-literals.js

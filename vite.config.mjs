@@ -5,7 +5,7 @@ import { nativeBridge } from "./dev/bridge.mjs";
 export default defineConfig(({ mode }) => ({
   plugins: mode === "native" ? [nativeBridge()] : [],
   resolve: { alias: { "@zicode/studio-sdk": fileURLToPath(new URL("./sdk/dev.ts", import.meta.url)) } },
-  server: { host: "127.0.0.1", cors: false, fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.cache/**", "**/*.sqlite3*"] } },
+  server: { host: "127.0.0.1", port: mode === "native" ? 5183 : 5193, strictPort: true, cors: false, fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.cache/**", "**/*.sqlite3*"] } },
   build: { sourcemap: true },
   test: {
     environment: "jsdom",
