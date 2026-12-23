@@ -25,6 +25,8 @@ bun run test:native
 bun run smoke:native
 ```
 
+`bun run smoke:native` 会同时启动两份原生调试宿主，使用不同端口和独立的临时目录。脚本用相同的笔记 ID 写入不同正文，验证跨端口读写被拒绝，再重启检查移动历史、回收站恢复和版本冲突。检查结束后自动清理临时目录。
+
 更新 package.json 版本，先推送 main，再单独推送对应的 vX.Y.Z 标签。Windows CI 验证前端、原生模块和重启读写后发布 studio-notes.json。发布包仅含 src 中的应用与测试、两份 CSS、中文词条和四份 Rust 源码。SDK 副本、调试宿主和测试数据均不随快照导入桌面。
 
 桌面端每六小时检查一次新版本，也可在 Actions 运行 Upgrade Studio notes。校验通过后自动创建升级 PR。升级 SDK 时同步 sdk/index.ts、sdk/package.json 与使用的共享界面模块。

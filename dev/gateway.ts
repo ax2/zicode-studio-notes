@@ -16,8 +16,8 @@ function seed(): State {
   }] };
 }
 
-async function request<T>(command: unknown): Promise<T> {
-  const response = await fetch("/__studio/notes", {
+async function request<T>(send: typeof fetch, command: unknown): Promise<T> {
+  const response = await send("/__studio/notes", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command),
   });
   if (!response.ok) fail(response.status === 413 ? "payload_too_large" : "storage_unavailable");
@@ -50,16 +50,16 @@ function validate(title: string) {
   if (!title.trim() || [...title].length > 200) fail("invalid_parameters");
 }
 
-export function createGateway(native: boolean): NotesGatewayLike {
+export function createGateway(native: boolean, send: typeof fetch = fetch): NotesGatewayLike {
   let memory = seed();
   let tail = Promise.resolve();
   function access<T>(write: boolean, fn: (s: State) => T): Promise<T> {
     const run = tail.then(async () => {
-      const { revision, state }: Snapshot = native ? await request({ kind: "read" }) : { revision: 0, state: memory };
+      const { revision, state }: Snapshot = native ? await request(send, { kind: "read" }) : { revision: 0, state: memory };
       const next = structuredClone(state ?? memory);
       const result = fn(next);
       if (write || !state) {
-        if (native) await request({ kind: "commit", revision, state: next });
+        if (native) await request(send, { kind: "commit", revision, state: next });
         else memory = next;
       }
       return structuredClone(result);
