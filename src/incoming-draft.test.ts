@@ -35,14 +35,174 @@ function fixture() {
     })),
   } as unknown as NotesGatewayLike;
   const target = { sceneId: "programming", workspaceId: "workspace" };
-  const store = createNotesStore({ gateway, draftRepository: repository, getTarget: () => target });
-  stores.push(store);
-  store.setState({
-    snapshot: { notebooks: [{ id: "book", title: "Book" }], notes: [], tags: [] },
-    selectedNotebookId: "book",
-  });
-  return { store, records, repository, create, target };
+  const notify = vi.fn();
+  function open() {
+    const store = createNotesStore({ gateway, draftRepository: repository, getTarget: () => target, notify });
+    stores.push(store);
+    store.setState({
+      snapshot: { notebooks: [{ id: "book", title: "Book" }], notes: [], tags: [] },
+      selectedNotebookId: "book",
+    });
+    return store;
+  }
+  return { store: open(), open, records, repository, create, target, notify };
 }
+
+async function sharedDraft() {
+  const f = fixture();
+  await f.store.getState().receiveIncomingDraft({ title: "Report", content: "Base" }, () => true);
+  const id = f.store.getState().recoveryDrafts[0].id;
+  const peer = f.open();
+  await peer.getState().refreshDrafts();
+  return { ...f, peer, id };
+}
+
+it("keeps both incoming edits when two windows write from the same revision", async () => {
+  const { store, peer, id, open, records, create, notify } = await sharedDraft();
+  store.getState().updateIncomingDraft(id, { content: "First edit" });
+  await store.getState().refreshDrafts();
+  peer.getState().updateIncomingDraft(id, { title: "Second title" });
+  peer.getState().updateIncomingDraft(id, { content: "Second edit" });
+  await peer.getState().refreshDrafts();
+  expect(records.get(id)).toMatchObject({ title: "Report", content: "First edit" });
+  expect(records.size).toBe(2);
+  const second = [...records.values()].find(item => item.id !== id)!;
+  expect(second).toMatchObject({ incoming: true, title: "Second title", content: "Second edit", note: { id: second.id } });
+  expect(notify).toHaveBeenCalledOnce();
+  expect(create).not.toHaveBeenCalled();
+  const reopened = open();
+  await reopened.getState().refreshDrafts();
+  expect(reopened.getState().recoveryDrafts).toEqual(expect.arrayContaining([records.get(id), second]));
+  await reopened.getState().saveIncomingDraft(second.id, "book");
+  expect(create).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0][3].content).toBe("Second edit");
+  expect([...records.keys()]).toEqual([id]);
+});
+
+it("refreshes a clean incoming draft from a peer without forking a later edit", async () => {
+  const { store, peer, id, records } = await sharedDraft();
+  peer.getState().updateIncomingDraft(id, { title: "Other title" });
+  await peer.getState().refreshDrafts();
+  await store.getState().refreshDrafts();
+  expect(store.getState().recoveryDrafts[0].title).toBe("Other title");
+  store.getState().updateIncomingDraft(id, { content: "My text" });
+  await store.getState().refreshDrafts();
+  expect([...records.values()]).toEqual([expect.objectContaining({ title: "Other title", content: "My text" })]);
+});
+
+it("discarding an unsaved local edit never deletes a peer's newer revision", async () => {
+  const { store, peer, id, records } = await sharedDraft();
+  store.getState().updateIncomingDraft(id, { content: "Keep this" });
+  await store.getState().refreshDrafts();
+  peer.getState().updateIncomingDraft(id, { content: "Discard this" });
+  await peer.getState().discardDraft(id);
+  await peer.getState().refreshDrafts();
+  expect(records.get(id)?.content).toBe("Keep this");
+  expect(peer.getState().recoveryDrafts).toEqual([records.get(id)]);
+});
+
+it("retains a stale edit for retry when writing the separate copy fails", async () => {
+  const { store, peer, id, records, repository, notify, create } = await sharedDraft();
+  store.getState().updateIncomingDraft(id, { content: "Peer text" });
+  await store.getState().refreshDrafts();
+  repository.put.mockRejectedValueOnce(new Error("Storage unavailable"));
+  peer.getState().updateIncomingDraft(id, { content: "Pending text" });
+  await peer.getState().refreshDrafts();
+  expect(peer.getState().recoveryPending).toBe(true);
+  expect(peer.getState().recoveryError).toBeTruthy();
+  expect(peer.getState().recoveryDrafts.some(row => row.content === "Pending text")).toBe(true);
+  expect(records.get(id)?.content).toBe("Peer text");
+  expect(notify).not.toHaveBeenCalled();
+  await peer.getState().refreshDrafts();
+  expect(peer.getState().recoveryPending).toBe(false);
+  expect([...records.values()].map(row => row.content).sort()).toEqual(["Peer text", "Pending text"]);
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("orders edits made during a pending write without forking the writer's own draft", async () => {
+  const { store, id, records, repository, notify } = await sharedDraft();
+  let finish!: () => void;
+  const started = new Promise<void>(resolve => {
+    repository.put.mockImplementationOnce(async draft => {
+      await new Promise<void>(done => { finish = done; resolve(); });
+      records.set(draft.id, structuredClone(draft));
+    });
+  });
+  store.getState().updateIncomingDraft(id, { content: "First" });
+  const first = store.getState().refreshDrafts();
+  await started;
+  store.getState().updateIncomingDraft(id, { content: "Second" });
+  const second = store.getState().refreshDrafts();
+  finish();
+  await Promise.all([first, second]);
+  expect([...records.values()]).toEqual([expect.objectContaining({ id, content: "Second" })]);
+  expect(store.getState().recoveryPending).toBe(false);
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it.each(["retry", "continue typing"])("does not fork after a successful local edit loses its receipt: %s", async action => {
+  const { store, id, records, repository, notify } = await sharedDraft();
+  repository.put.mockImplementationOnce(async draft => {
+    records.set(draft.id, structuredClone(draft));
+    throw new Error("Lost receipt");
+  });
+  store.getState().updateIncomingDraft(id, { content: "Saved before disconnect" });
+  await store.getState().refreshDrafts();
+  expect(store.getState().recoveryPending).toBe(true);
+  const content = action === "retry" ? "Saved before disconnect" : "Typing after disconnect";
+  if (action === "continue typing") store.getState().updateIncomingDraft(id, { content });
+  await store.getState().refreshDrafts();
+  expect([...records.values()]).toEqual([expect.objectContaining({ id, content })]);
+  expect(store.getState().recoveryPending).toBe(false);
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it("does not lose input typed during a slow refresh or while the separate copy is being saved", async () => {
+  const { store, peer, id, records, repository } = await sharedDraft();
+  store.getState().updateIncomingDraft(id, { content: "Peer text" });
+  await store.getState().refreshDrafts();
+  let returnList!: () => void;
+  const reading = new Promise<void>(start => {
+    repository.list.mockImplementationOnce(async () => {
+      const drafts = [...records.values()];
+      await new Promise<void>(done => { returnList = done; start(); });
+      return { drafts, unreadable: 0 };
+    });
+  });
+  const read = peer.getState().refreshDrafts();
+  await reading;
+  peer.getState().updateIncomingDraft(id, { content: "Local edit" });
+  returnList();
+  await read;
+  expect(peer.getState().recoveryDrafts[0].content).toBe("Local edit");
+  let finish!: () => void;
+  const writing = new Promise<void>(start => {
+    repository.put.mockImplementationOnce(async draft => {
+      await new Promise<void>(done => { finish = done; start(); });
+      records.set(draft.id, structuredClone(draft));
+    });
+  });
+  const save = peer.getState().refreshDrafts();
+  await writing;
+  const local = peer.getState().recoveryDrafts.find(item => item.content === "Local edit")!;
+  peer.getState().updateIncomingDraft(local.id, { content: "More local edits" });
+  finish();
+  await save;
+  await peer.getState().refreshDrafts();
+  expect(records.size).toBe(2);
+  expect(records.get(id)?.content).toBe("Peer text");
+  expect(records.get(local.id)?.content).toBe("More local edits");
+});
+
+it("keeps an edit made after another window already saved the incoming note", async () => {
+  const { store, peer, id, records, create } = await sharedDraft();
+  await store.getState().saveIncomingDraft(id, "book");
+  peer.getState().updateIncomingDraft(id, { content: "Additional edits" });
+  await peer.getState().refreshDrafts();
+  expect(records.has(id)).toBe(false);
+  expect([...records.values()]).toEqual([expect.objectContaining({ content: "Additional edits" })]);
+  expect(create).toHaveBeenCalledOnce();
+});
 
 it("shows the readable legacy draft with a storage warning when migration cannot finish", async () => {
   const { store, repository, target } = fixture();

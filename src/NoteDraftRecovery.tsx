@@ -40,7 +40,7 @@ export function NoteDraftRecovery({ store }: { store: NotesStore }) {
           {t("Refresh")}
         </button>
         {drafts.map((draft) => (
-          <article key={draft.id}>
+          <article key={store.getState().draftRowKey(draft.id)}>
             <h3>{draft.title || t("Untitled note")}</h3>
             {draft.incoming && <IncomingDraftEditor draft={draft} store={store} busy={busy} pending={pending} />}
             {draft.attachmentMarkdown && (

@@ -13,6 +13,7 @@ export interface NoteRecoveryState {
   recoveryError: string | null;
   recoveryPending: boolean;
   recoveryBusy: boolean;
+  draftRowKey(id: string): string;
   refreshDrafts(): Promise<void>;
   recoverDraft(id: string, asCopy?: boolean): Promise<void>;
   discardDraft(id: string): Promise<void>;
@@ -64,6 +65,11 @@ export function createNoteDraftRecovery({
   let queuedWrites = 0;
   const memory = new Map<string, NoteDraft>();
   const pending = new Map<string, NoteDraft>();
+  // Keep the last durable revision across keystrokes and queued writes.
+  // A new local conflict copy has no stored revision until its first write.
+  const incomingEdits = new Map<string, { base: string | null; unconfirmed?: string }>();
+  const rowKeys = new Map<string, string>();
+  const draftRowKey = (id: string) => rowKeys.get(id) ?? id;
   const restored = new Map<string, NoteDraft[]>();
   function rememberSource(id: string, draft: NoteDraft) {
     restored.set(id, [...(restored.get(id) ?? []).filter((item) => item.id !== draft.id), draft]);
@@ -124,6 +130,57 @@ export function createNoteDraftRecovery({
       void flush();
     }, 250);
   }
+  async function persistPending(draft: NoteDraft) {
+    const edit = incomingEdits.get(draft.id);
+    if (!edit) {
+      await repository.put(draft);
+      return true;
+    }
+    const separate = edit.base === null;
+    if (edit.unconfirmed) {
+      // A failed write may have committed. Reconcile its exact revision before
+      // retrying, including when the user has continued typing since the error.
+      const { drafts, unreadable } = await repository.list(draft.scope);
+      const stored = drafts.find(item => item.id === draft.id && item.scope === draft.scope);
+      if (!stored && unreadable) throw new Error("Draft storage unavailable");
+      if (stored?.revision === edit.unconfirmed) edit.base = stored.revision;
+      else if (separate && stored) return false;
+      edit.unconfirmed = undefined;
+    }
+    try {
+      if (edit.base === null) {
+        await repository.put(draft);
+      } else if (edit.base !== draft.revision && !await replaceDraft(repository, draft, edit.base)) {
+        return false;
+      }
+    } catch (error) {
+      edit.unconfirmed = draft.revision;
+      throw error;
+    }
+    const live = memory.get(draft.id);
+    if (live?.revision === draft.revision) incomingEdits.delete(draft.id);
+    else edit.base = draft.revision;
+    if (separate && live && !disposed && draft.scope === draftScope(owner)) {
+      notify(t("Another window changed or removed the draft. Your edits were saved as a separate local draft."));
+    }
+    return true;
+  }
+  function separateIncoming(draft: NoteDraft) {
+    const id = JSON.stringify([draft.scope, writer, "incoming", randomId()]);
+    const copy = { ...draft, id, note: { ...draft.note, id }, revision: randomId() };
+    // Keep the focused textarea mounted when its storage id changes.
+    rowKeys.set(id, draftRowKey(draft.id));
+    rowKeys.set(draft.id, randomId());
+    incomingEdits.delete(draft.id);
+    incomingEdits.set(id, { base: null });
+    memory.delete(draft.id);
+    memory.set(id, copy);
+    if (!disposed && draft.scope === draftScope(owner)) {
+      readSequence++;
+      show(get().recoveryDrafts.filter(item => item.id !== draft.id));
+    }
+    return copy;
+  }
   function flush() {
     if (timer) {
       clearTimeout(timer);
@@ -134,9 +191,12 @@ export function createNoteDraftRecovery({
     queuedWrites += batch.length;
     return enqueue(async () => {
       let failed = false;
-      for (const draft of batch) {
+      for (let draft of batch) {
         try {
-          await repository.put(draft);
+          if (!await persistPending(draft) && memory.get(draft.id)?.revision === draft.revision) {
+            draft = separateIncoming(draft);
+            await persistPending(draft);
+          }
         } catch {
           failed = true;
           if (memory.get(draft.id)?.revision === draft.revision && !pending.has(draft.id))
@@ -167,8 +227,9 @@ export function createNoteDraftRecovery({
       try {
         // A pending edit has a new revision. Persist it before the conditional
         // deletion so the previous stored revision cannot reappear.
-        if (hadPendingWrite) await repository.put(draft);
+        if (hadPendingWrite) await persistPending(draft);
         await repository.remove(draft.id, draft.revision);
+        incomingEdits.delete(draft.id);
       } catch {
         const current = get().recoveryDrafts.find((item) => item.id === draft.id);
         if (!memory.has(draft.id) && (!current || current.revision === draft.revision)) {
@@ -213,6 +274,7 @@ export function createNoteDraftRecovery({
     },
   });
   const actions: NoteRecoveryState = {
+    draftRowKey,
     recoveryDrafts: [],
     recoveryError: null,
     recoveryPending: false,
@@ -221,9 +283,16 @@ export function createNoteDraftRecovery({
       await flush();
       const scope = capture();
       const sequence = ++readSequence;
+      const cached = [...memory.values()].filter(item => item.incoming && item.scope === draftScope(scope));
       try {
         const result = await repository.list(draftScope(scope));
         if (!disposed && scope.isCurrent() && sequence === readSequence) {
+          // A clean cached draft must not hide edits made in another window.
+          if (!result.unreadable) {
+            for (const item of cached) {
+              if (memory.get(item.id) === item && !incomingEdits.has(item.id)) memory.delete(item.id);
+            }
+          }
           show(result.drafts);
           if (result.unreadable)
             set({
@@ -368,6 +437,7 @@ export function createNoteDraftRecovery({
         return;
       }
       const draft = { ...previous, title, content, revision: randomId(), updatedAt: new Date().toISOString() };
+      if (!incomingEdits.has(id)) incomingEdits.set(id, { base: previous.revision });
       memory.set(id, draft);
       pending.set(id, draft);
       set({ recoveryPending: true, recoveryError: null });
