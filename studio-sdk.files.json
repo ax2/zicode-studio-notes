@@ -1,0 +1,19 @@
+{
+  "sdk/FirstRunGuide.tsx": "shared/frontend/src/shared/FirstRunGuide.tsx",
+  "sdk/ModelToolPicker.tsx": "shared/frontend/src/shared/ModelToolPicker.tsx",
+  "sdk/PageHeaderActions.tsx": "shared/frontend/src/shared/PageHeaderActions.tsx",
+  "sdk/Select.tsx": "shared/frontend/src/shared/Select.tsx",
+  "sdk/download-file.ts": "shared/frontend/src/shared/download-file.ts",
+  "sdk/hostErrors.ts": "shared/frontend/src/shared/hostErrors.ts",
+  "sdk/ime.ts": "shared/frontend/src/shared/ime.ts",
+  "sdk/index.ts": "core/index.ts",
+  "sdk/markdownFormatting.ts": "shared/frontend/src/shared/markdownFormatting.ts",
+  "sdk/markdownTextarea.ts": "shared/frontend/src/shared/markdownTextarea.ts",
+  "sdk/notes-sync-refresh.ts": "shared/frontend/src/shared/notes-sync-refresh.ts",
+  "sdk/package.json": "core/package.json",
+  "sdk/ui/attachment-viewer.js": "shared/public/ui/attachment-viewer.js",
+  "sdk/ui/copy.js": "shared/public/ui/copy.js",
+  "sdk/ui/image-lightbox.js": "shared/public/ui/image-lightbox.js",
+  "sdk/ui/localized-copy-label.js": "shared/public/ui/localized-copy-label.js",
+  "sdk/ui/markdown-literals.js": "shared/public/ui/markdown-literals.js"
+}

@@ -1,10 +1,11 @@
+import { install } from "./studio-sdk.mjs";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
 const read = path => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 const { version } = JSON.parse(read("package.json"));
-const sdk = JSON.parse(read("sdk/package.json")).version;
+const { contract: sdk } = install(process.cwd(), "verify");
 if (process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME !== "v" + version)
   throw Error("Release tag and package version must match");
 const paths = [
