@@ -2,6 +2,7 @@ import { referenceKey } from "./shortcut-repository";
 import { t } from "@zicode/studio-sdk";
 import type { EditorTransition, EditorTransitionGuard } from "./editor-transition";
 import type { NoteSummary } from "./notesLogic";
+import { notebookSubtreeIds } from "./notebook-tree";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
@@ -153,12 +154,7 @@ export function createEditorMutations({
         return;
       const ticket = await guard.prepare();
       if (!ticket) return;
-      const affected = new Set([notebookId]);
-      // A visited set also bounds malformed cyclic notebook trees.
-      for (const id of affected) {
-        for (const item of ticket.state.snapshot.notebooks)
-          if (item.parentId === id) affected.add(item.id);
-      }
+      const affected = notebookSubtreeIds(ticket.state.snapshot.notebooks, notebookId);
       const attachment = get().attachmentTarget;
       if (attachment && affected.has(attachment.notebookId)) {
         waitForAttachment();

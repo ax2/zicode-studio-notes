@@ -1,9 +1,16 @@
 import type { Note, Notebook, TrashEntry } from "../src/notesLogic";
 import { matchesNoteReference } from "../src/note-reference";
+import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
 
-type State = { books: Notebook[]; notes: Note[]; trash: (TrashEntry & { note: Note })[]; order: string[] | null };
+type State = {
+  books: Notebook[];
+  deletedBooks?: Notebook[];
+  notes: Note[];
+  trash: (TrashEntry & { note: Note })[];
+  order: string[] | null;
+};
 type Snapshot = { revision: number; state: State | null };
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
@@ -44,10 +51,41 @@ function findForWrite(state: State, notebook: string, key: string, version: Note
   if (note.notebookId !== notebook || version === undefined || note.version !== version) fail("version_conflict");
   return note;
 }
-function remove(state: State, note: Note) {
-  state.notes.splice(state.notes.indexOf(note), 1);
-  state.trash.unshift({ note, notebookId: note.notebookId, notebookTitle: book(state, note.notebookId).title,
-    deletedAt: now(), deletionTimeKnown: true, trashToken: id() });
+function trashEntry(note: Note, notebookTitle: string) {
+  return { note, notebookId: note.notebookId, notebookTitle, deletedAt: now(), deletionTimeKnown: true, trashToken: id() };
+}
+// Keep just one copy of each missing notebook still needed by a trash entry.
+function pruneDeletedBooks(state: State) {
+  if (!state.deletedBooks) return;
+  const live = new Set(state.books.map(b => b.id));
+  const deleted = new Map(state.deletedBooks.map(b => [b.id, b]));
+  const needed = new Set(state.trash.map(entry => entry.notebookId));
+  for (const key of needed) {
+    const parent = deleted.get(key)?.parentId;
+    if (parent && !live.has(key)) needed.add(parent);
+  }
+  state.deletedBooks = state.deletedBooks.filter(b => needed.has(b.id) && !live.has(b.id));
+  if (!state.deletedBooks.length) delete state.deletedBooks;
+}
+function restoreNotebook(state: State, notebookId: string, title?: string) {
+  const live = new Set(state.books.map(b => b.id));
+  const deleted = new Map(state.deletedBooks?.map(b => [b.id, b]));
+  const path: Notebook[] = [];
+  let key: string | null | undefined = notebookId;
+  while (key && !live.has(key)) {
+    const saved = deleted.get(key);
+    if (!saved) {
+      // Older snapshots only recorded the title on the trashed note.
+      if (path.length) fail("invalid_parameters");
+      path.push({ id: key, title: title ?? "已恢复" });
+      break;
+    }
+    deleted.delete(key);
+    path.push(saved);
+    key = saved.parentId;
+  }
+  state.books.push(...path.reverse());
+  pruneDeletedBooks(state);
 }
 function take(state: State, notebook: string, key: string, expected?: TrashExpectation) {
   if (!expected || expected.version == null || expected.version === "" || !expected.deletedAt) fail("version_conflict");
@@ -127,19 +165,24 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     updateNotebook: (_, __, {notebookId, ...params}) => access(true, state => {
       validate(params.title);
       const target = book(state, notebookId);
-      let parent = params.parentId;
-      while (parent) {
-        if (parent === notebookId) fail("invalid_parameters");
-        parent = book(state, parent).parentId;
+      if (params.parentId) {
+        book(state, params.parentId);
+        if (notebookSubtreeIds(state.books, notebookId).has(params.parentId)) fail("invalid_parameters");
       }
       Object.assign(target, params);
     }),
     deleteNotebook: (_, __, key) => access(true, state => {
-      const target = book(state, key);
-      for (const note of state.notes.filter(n => n.notebookId === key)) remove(state, note);
-      for (const child of state.books) if (child.parentId === key) child.parentId = target.parentId;
-      state.books.splice(state.books.indexOf(target), 1);
-      state.order = state.order?.filter(k => k !== key) ?? null;
+      book(state, key);
+      const affected = notebookSubtreeIds(state.books, key);
+      const removed = state.books.filter(b => affected.has(b.id));
+      const titles = new Map(removed.map(b => [b.id, b.title]));
+      const entries = state.notes.filter(n => affected.has(n.notebookId)).map(n => trashEntry(n, titles.get(n.notebookId)!));
+      state.trash = [...entries, ...state.trash];
+      state.notes = state.notes.filter(n => !affected.has(n.notebookId));
+      state.deletedBooks = [...(state.deletedBooks ?? []), ...removed];
+      state.books = state.books.filter(b => !affected.has(b.id));
+      state.order = state.order?.filter(k => !affected.has(k)) ?? null;
+      pruneDeletedBooks(state);
     }),
     create,
     save: (_, __, input) => access(true, state => {
@@ -151,7 +194,11 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       state.notes = [note, ...state.notes.filter(row => row !== note)];
       return { note };
     }),
-    delete: (_, __, note) => access(true, state => remove(state, findForWrite(state, note.notebookId, note.id, note.version))),
+    delete: (_, __, note) => access(true, state => {
+      const current = findForWrite(state, note.notebookId, note.id, note.version);
+      state.notes.splice(state.notes.indexOf(current), 1);
+      state.trash.unshift(trashEntry(current, book(state, current.notebookId).title));
+    }),
     moveNote: (_, __, params) => access(true, state => {
       const note = findForWrite(state, params.notebookId, params.noteId, params.expectedVersion);
       book(state, params.targetNotebookId);
@@ -163,15 +210,19 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     listTrash: (_, __, b) => access(false, state => ({trash: state.trash.filter(e => !b || e.notebookId === b)})),
     restoreTrash: (_, __, b, n, expected) => access(true, state => {
       const { note, notebookTitle } = take(state, b, n, expected);
-      if (!state.books.some(row => row.id === b)) state.books.push({id:b, title:notebookTitle ?? "已恢复"});
+      restoreNotebook(state, b, notebookTitle);
       note.version = id();
       state.notes.unshift(note);
       return { note };
     }),
-    purgeTrash: (_, __, b, n, expected) => access(true, state => { take(state,b,n,expected); }),
+    purgeTrash: (_, __, b, n, expected) => access(true, state => {
+      take(state,b,n,expected);
+      pruneDeletedBooks(state);
+    }),
     emptyTrash: (_, __, b) => access(true, state => {
       const count = state.trash.length;
       state.trash = state.trash.filter(e => b && e.notebookId !== b);
+      pruneDeletedBooks(state);
       return { emptied: count - state.trash.length };
     }),
     importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, {title: file.replace(/\.md$/i, ""), content}),

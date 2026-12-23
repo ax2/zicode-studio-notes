@@ -951,13 +951,4 @@ export function noteFrontmatter(title: string, tags: string[], source?: string):
   return lines.join("\n");
 }
 
-export function buildChildrenByParent(notebooks: Notebook[]): Map<string | null, Notebook[]> {
-  const childrenByParent = new Map<string | null, Notebook[]>();
-  for (const notebook of notebooks) {
-    const key = notebook.parentId ?? null;
-    const siblings = childrenByParent.get(key) ?? [];
-    siblings.push(notebook);
-    childrenByParent.set(key, siblings);
-  }
-  return childrenByParent;
-}
+export { buildChildrenByParent } from "./notebook-tree";

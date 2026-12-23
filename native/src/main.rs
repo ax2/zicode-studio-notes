@@ -50,6 +50,18 @@ fn check_note(value: &Value) -> Result<(), NotesError> {
     Ok(())
 }
 
+fn check_books(books: &Value) -> Result<(), &'static str> {
+    for book in books.as_array().ok_or("invalid_parameters")? {
+        validate_opaque_id(book["id"].as_str().unwrap_or_default()).map_err(|e| e.code)?;
+        validate_title(book["title"].as_str().unwrap_or_default()).map_err(|e| e.code)?;
+        if !book["parentId"].is_null() {
+            validate_opaque_id(book["parentId"].as_str().unwrap_or_default())
+                .map_err(|e| e.code)?;
+        }
+    }
+    Ok(())
+}
+
 fn operate(db: &Connection, command: Command) -> Result<Value, &'static str> {
     match command {
         Command::Read {} => {
@@ -62,9 +74,9 @@ fn operate(db: &Connection, command: Command) -> Result<Value, &'static str> {
             Ok(json!({"revision":revision,"state":state}))
         }
         Command::Commit { revision, state } => {
-            for book in state["books"].as_array().ok_or("invalid_parameters")? {
-                validate_opaque_id(book["id"].as_str().unwrap_or_default()).map_err(|e| e.code)?;
-                validate_title(book["title"].as_str().unwrap_or_default()).map_err(|e| e.code)?;
+            check_books(&state["books"])?;
+            if let Some(deleted) = state.get("deletedBooks") {
+                check_books(deleted)?;
             }
             for note in state["notes"].as_array().ok_or("invalid_parameters")? {
                 check_note(note).map_err(|e| e.code)?;
