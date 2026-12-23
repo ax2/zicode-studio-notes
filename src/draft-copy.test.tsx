@@ -90,6 +90,28 @@ it("does not recreate an incoming draft already saved by a peer", async () => {
   expect(store.getState().recoveryDrafts.some(item => item.id === id)).toBe(false);
 });
 
+it("keeps the same incoming textarea and selection when an edit becomes a separate draft", async () => {
+  const { store, open, records } = await fixture();
+  await store.getState().receiveIncomingDraft({ title: "Shared draft", content: "Shared text" }, () => true);
+  const id = store.getState().recoveryDrafts.find(item => item.incoming)!.id;
+  const peer = await open();
+  const view = render(<NoteDraftRecovery store={peer} />);
+  fireEvent.click(view.container.querySelector("summary")!);
+  const input = await view.findByRole("textbox", { name: t("Note content") }) as HTMLTextAreaElement;
+  store.getState().updateIncomingDraft(id, { content: "Peer revision" });
+  await store.getState().refreshDrafts();
+  input.focus();
+  fireEvent.change(input, { target: { value: "Local edit" } });
+  input.setSelectionRange(2, 6, "backward");
+  await act(() => peer.getState().refreshDrafts());
+  expect(document.activeElement).toBe(input);
+  expect([input.selectionStart, input.selectionEnd, input.selectionDirection]).toEqual([2, 6, "backward"]);
+  fireEvent.change(input, { target: { value: "Continued typing" } });
+  await act(() => peer.getState().refreshDrafts());
+  expect(records.get(id)?.content).toBe("Peer revision");
+  expect([...records.values()].some(draft => draft.content === "Continued typing")).toBe(true);
+});
+
 it("does not overwrite a peer's uncertain attempt or acknowledge a newer revision", async () => {
   const { store, open, draft, records, create } = await fixture();
   const peer = await open();

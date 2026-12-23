@@ -84,6 +84,8 @@ export default {
   "Could not read the attachment file. Choose it again and retry.":
     "无法读取附件文件，请重新选择文件后重试。",
   "Local note recovery": "本地笔记恢复",
+  "Another window changed or removed the draft. Your edits were saved as a separate local draft.":
+    "其他窗口已修改或移除原草稿。你的修改已另存为一份本地草稿。",
   "This draft changed or was removed in another window. Refresh local recovery and check the destination notebook.":
     "其他窗口已修改或移除这份草稿。请刷新“本地笔记恢复”并核对目标笔记本。",
   "Recovery copies stay in this browser or desktop profile. They are not a backup or device sync. Opening a draft keeps its original version; use a copy if the note has changed.":
