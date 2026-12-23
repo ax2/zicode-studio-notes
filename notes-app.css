@@ -189,6 +189,62 @@
   padding: 0 var(--space-2) var(--space-2);
 }
 
+.notes-draft-recovery {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notes-draft-recovery summary {
+  padding-block: var(--space-1);
+  cursor: pointer;
+}
+
+.notes-draft-recovery article {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.notes-draft-recovery h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-md);
+}
+
+.notes-draft-recovery .ui-muted {
+  margin-block: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.notes-incoming-draft,
+.notes-draft-recovery .ui-toolbar,
+.notes-draft-recovery [role="alert"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1-5);
+}
+
+.notes-incoming-draft :is(.ui-input, .ui-textarea, .ui-select),
+.notes-draft-recovery article .ui-button {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.notes-incoming-draft .ui-textarea {
+  resize: vertical;
+}
+
+.notes-draft-recovery article .ui-button {
+  min-height: var(--control-height-sm);
+  height: auto;
+  white-space: normal;
+}
+
+.notes-draft-recovery [role="alert"] p {
+  margin: 0;
+}
+
 .notes-nav-item,
 .notes-nav-button,
 .notes-list-item {

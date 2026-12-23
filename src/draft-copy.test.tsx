@@ -253,6 +253,56 @@ it("cleans up a recovery copy only after a successful Host response", async () =
   expect(store.getState()).toMatchObject({ dirty: false, editorLocked: false, recoveryBusy: false, selectedNote: { content: "Keep these edits 中文" } });
 });
 
+it.each(["local", "peer"])("resets discard confirmation after a %s edit to the same incoming draft", async source => {
+  const { store, open, records } = await fixture();
+  await store.getState().receiveIncomingDraft({ title: "Shared draft", content: "Initial" }, () => true);
+  const id = store.getState().recoveryDrafts.find(item => item.incoming)!.id;
+  const writer = source === "local" ? store : await open();
+  const view = render(<NoteDraftRecovery store={store} />);
+  fireEvent.click(view.container.querySelector("summary")!);
+  const area = within((await view.findByText("Shared draft")).closest("article")!);
+  const discard = () => area.getByRole("button", { name: t("Discard draft") });
+  const confirm = () => area.queryByRole("button", { name: t("Confirm discard draft") });
+  fireEvent.click(discard());
+  expect(confirm()).toBeTruthy();
+  await act(async () => {
+    writer.getState().updateIncomingDraft(id, { content: "New revision" });
+    await writer.getState().refreshDrafts();
+    if (writer !== store) await store.getState().refreshDrafts();
+  });
+  expect((area.getByRole("textbox", { name: t("Note content") }) as HTMLTextAreaElement).value).toBe("New revision");
+  expect(confirm()).toBeNull();
+  fireEvent.click(discard());
+  expect(records.get(id)?.content).toBe("New revision");
+  fireEvent.click(confirm()!);
+  await waitFor(() => expect(records.has(id)).toBe(false));
+});
+
+it("requires fresh confirmation after closing and reopening the recovery panel", async () => {
+  const { store, draft, records } = await fixture();
+  const view = render(<NoteDraftRecovery store={store} />);
+  const summary = view.container.querySelector("summary")!;
+  fireEvent.click(summary);
+  fireEvent.click(await view.findByRole("button", { name: t("Discard draft") }));
+  expect(view.getByRole("button", { name: t("Confirm discard draft") })).toBeTruthy();
+  fireEvent.click(summary);
+  await waitFor(() => expect(view.queryByText(t("Confirm discard draft"))).toBeNull());
+  fireEvent.click(summary);
+  expect(view.getByRole("button", { name: t("Discard draft") })).toBeTruthy();
+  expect(records.has(draft.id)).toBe(true);
+});
+
+it("rejects a delayed discard event for a revision that is no longer displayed", async () => {
+  const { store, draft, records, repository } = await fixture();
+  const newer = { ...draft, content: "Keep this", revision: "newer" };
+  records.set(draft.id, newer);
+  await store.getState().refreshDrafts();
+  await store.getState().discardDraft(draft.id, draft.revision);
+  expect(repository.remove).not.toHaveBeenCalled();
+  expect(store.getState().recoveryDrafts).toEqual([newer]);
+  expect(records.get(draft.id)).toEqual(newer);
+});
+
 it("keeps a recovery draft available when deleting it fails and allows retry", async () => {
   const { store, draft, repository, records } = await fixture();
   repository.remove.mockRejectedValueOnce(new Error("Storage unavailable"));
