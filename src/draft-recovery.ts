@@ -99,8 +99,11 @@ export function createNoteDraftRecovery({
   }
   function remember(state: NotesState) {
     if (!state.dirty || !state.selectedNote || !owner.workspaceId) return;
+    const id = idFor(state);
     const draft: NoteDraft = {
-      id: idFor(state),
+      id,
+      // Typing and closing the editor cannot confirm an uncertain create request.
+      saveAttemptNotebookId: memory.get(id)?.saveAttemptNotebookId,
       revision: randomId(),
       scope: draftScope(owner),
       updatedAt: new Date().toISOString(),
@@ -385,9 +388,22 @@ export function createNoteDraftRecovery({
         const draft = get().recoveryDrafts.find((item) => item.id === id && item.scope === draftScope(scope));
         if (!draft?.saveAttemptNotebookId) return;
         const cleared = { ...draft, saveAttemptNotebookId: undefined, revision: randomId() };
-        await repository.put(cleared);
-        if (!scope.isCurrent()) return;
-        memory.set(id, cleared); show();
+        // Order this write with editor flushes. An acknowledgement applies only
+        // to the revision the user reviewed, never to typing that followed it.
+        await enqueue(async () => {
+          const current = () => get().recoveryDrafts.find(item => item.id === id);
+          if (!scope.isCurrent() || current()?.revision !== draft.revision) return;
+          await repository.put(cleared);
+          if (!scope.isCurrent()) return;
+          const live = current();
+          if (!live) {
+            // An editor save retired the draft while this write was pending.
+            await repository.remove(id, cleared.revision);
+          } else if (live.revision === draft.revision) {
+            memory.set(id, cleared);
+            show();
+          }
+        });
       } catch { if (scope.isCurrent()) failure(); }
       finally { if (scope.isCurrent()) set({ recoveryBusy: false }); }
     },
