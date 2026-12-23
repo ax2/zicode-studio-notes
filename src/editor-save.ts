@@ -1,7 +1,16 @@
 import { t } from "@zicode/studio-sdk";
+import { isMissingNoteError } from "./note-reference";
 import { conversationNoteTitle, DEFAULT_NOTE_ICON, parseTags } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
+
+export function missingNoteConflict(error: unknown) {
+  if (!isMissingNoteError(error)) return null;
+  const message = error.code === "note_not_found"
+    ? t("This note could not be found. Check the trash or open the note from its current notebook.")
+    : t("This notebook could not be found. Check the trash or refresh your notebooks.");
+  return Object.assign(new Error(message), { code: error.code });
+}
 
 export function editorFingerprint(state: NotesState): string {
   return JSON.stringify([
@@ -81,8 +90,8 @@ export function createNoteEditorSave({
       if (sameEditor() && !get().dirty) void get().loadBacklinks(response.note);
     } catch (error) {
       if (sameEditor()) {
-        const failure = localize(error);
-        const conflict = (failure as Error & { code?: string }).code === "version_conflict";
+        const failure = missingNoteConflict(error) ?? localize(error);
+        const conflict = (failure as Error & { code?: string }).code === "version_conflict" || isMissingNoteError(failure);
         set({
           ...(conflict ? { editorConflict: failure, error: null } : { error: failure }),
           dirty: true,
@@ -103,7 +112,8 @@ export function createNoteEditorSave({
     const key = scopeKey(scope);
     // Wait for writes to this workspace, not unrelated workspaces.
     while (scope.isCurrent() && pending.has(key)) await pending.get(key);
-    if (!scope.isCurrent() || get().editorLocked || (silent && get().editorCopyPaused)) return;
+    if (!scope.isCurrent() || get().editorLocked ||
+        (silent && (get().editorCopyPaused || isMissingNoteError(get().editorConflict)))) return;
     const operation = perform(silent, scope);
     pending.set(key, operation);
     try {

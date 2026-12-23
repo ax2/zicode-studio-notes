@@ -86,3 +86,56 @@ it.each(["stale", "missing", "moved"])("protects concurrent edits when an offlin
     store.getState().destroy();
   }
 });
+
+it.each(["note", "notebook"])("keeps offline edits and recovers the deleted %s from the editor", async kind => {
+  const target = { sceneId: "programming", workspaceId: "deleted-offline" };
+  const scope = [target.sceneId, target.workspaceId] as const;
+  const gateway = createGateway(false);
+  const { notebook } = await gateway.createNotebook(...scope, { title: "Travel" });
+  const { note } = await gateway.create(...scope, notebook.id, { title: "Lake", content: "Original", tags: ["lake"] });
+  const markdown = `[receipt.txt](/attachments/${note.id}/00000000-0000-0000-0000-000000000000.txt)`;
+  const local = "Offline observations\n\n" + markdown;
+  const records = new Map<string, NoteDraft>();
+  const store = createNotesStore({
+    gateway, isolated: true, getTarget: () => target,
+    draftRepository: {
+      list: async () => ({ drafts: [...records.values()], unreadable: 0 }),
+      put: async item => { records.set(item.id, structuredClone(item)); },
+      remove: async (id, revision) => { if (records.get(id)?.revision === revision) records.delete(id); },
+    },
+  });
+  try {
+    await store.getState().load();
+    await store.getState().selectNote(note);
+    store.getState().setPreview(false);
+    const view = render(<NotesContent store={store} />);
+    const save = () => fireEvent.click(view.getByRole("button", { name: t("Save") + " (Ctrl+S)" }));
+    const keep = () => view.queryByRole("button", { name: t("Keep draft and open trash") });
+    fireEvent.change(view.getByRole("textbox", { name: t("Note content") }), { target: { value: local } });
+    const writes = vi.spyOn(gateway, "save").mockRejectedValueOnce(new Error("Offline"));
+    save();
+    await waitFor(() => expect(store.getState().saveState).toBe("failed"));
+    expect(keep()).toBeNull();
+    if (kind === "note") await gateway.delete(...scope, note);
+    else await gateway.deleteNotebook(...scope, notebook.id);
+    save();
+    await waitFor(() => expect(store.getState().editorConflict).toMatchObject({ code: "note_not_found" }));
+    expect(view.queryByText("note_not_found")).toBeNull();
+    expect(keep()).toBeTruthy();
+    fireEvent.click(keep()!);
+    const restore = await view.findByRole("button", { name: t("Restore") });
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(store.getState()).toMatchObject({ mode: "trash", dirty: false, selectedNote: null, editorLocked: false });
+    expect([...records.values()]).toMatchObject([{ content: local, tags: ["lake"], note: { id: note.id, version: note.version } }]);
+    fireEvent.click(restore);
+    await waitFor(() => expect(store.getState().trash).toEqual([]));
+    await waitFor(() => expect(store.getState().trashBusy).toBe(false));
+    expect((await gateway.get(...scope, notebook.id, note.id)).note).toMatchObject({ content: "Original", tags: ["lake"] });
+    await act(() => store.getState().refreshDrafts());
+    expect(store.getState().recoveryDrafts).toMatchObject([{ content: local }]);
+    expect(writes).toHaveBeenCalledTimes(2);
+  } finally {
+    cleanup();
+    store.getState().destroy();
+  }
+});

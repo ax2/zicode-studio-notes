@@ -4,6 +4,7 @@ import { NoteFormatOverflow } from "./NoteFormatOverflow";
 import { NoteEditorToolbar, ToolbarButton } from "./NoteEditorToolbar";
 import { isTreeItemVisible } from "./tree-navigation";
 import { notebookSubtreeIds } from "./notebook-tree";
+import { isMissingNoteError } from "./note-reference";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
@@ -1334,6 +1335,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
   const saveState = store((state) => state.saveState);
   const focusTitleOnNextRender = store((state) => state.focusTitleOnNextRender);
   const editorConflict = store((state) => state.editorConflict);
+  const missingNote = isMissingNoteError(editorConflict);
   const editorCopyPaused = store((state) => state.editorCopyPaused);
   const error = store((state) => state.error);
   const setDraft = store((state) => state.setDraft);
@@ -2058,14 +2060,14 @@ function NoteEditor({ store }: { store: NotesStore }) {
         <div className="notes-error-banner" role="alert">
           <span className="notes-error-inline">
             {editorConflict && <span>{editorConflict.message}</span>}
-            {editorCopyPaused && t("Autosave to the original note is paused. Check the destination notebook. Choose Save to update the original.")}
+            {editorCopyPaused && !missingNote && t("Autosave to the original note is paused. Check the destination notebook. Choose Save to update the original.")}
             <button
               type="button"
               className="ui-button ui-button--ghost ui-button--sm"
-              disabled={editorLocked}
-              onClick={() => void store.getState().reloadConflictedNote()}
+              disabled={editorLocked || (missingNote && attachmentBusy)}
+              onClick={() => void (missingNote ? store.getState().keepDraftAndOpenTrash() : store.getState().reloadConflictedNote())}
             >
-              {t("Reload saved version")}
+              {missingNote ? t("Keep draft and open trash") : t("Reload saved version")}
             </button>
           </span>
         </div>

@@ -14,7 +14,7 @@ import { createNoteEditorSave, editorFingerprint } from "./editor-save";
 import { createEditorTransition } from "./editor-transition";
 import { notesImportError } from "./import-errors";
 import { createNoteRelationships, watchNoteRelationshipSelection } from "./note-relationships";
-import { matchesNoteReference } from "./note-reference";
+import { isMissingNoteError, matchesNoteReference } from "./note-reference";
 import { createNoteShortcuts, type NoteShortcutState } from "./note-shortcuts";
 import { createNoteTransfers } from "./note-transfer";
 import {
@@ -274,6 +274,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   emptyTrash(confirmedBatch?: string): Promise<void>;
   saveEditor(silent?: boolean): Promise<void>;
   reloadConflictedNote(): Promise<void>;
+  keepDraftAndOpenTrash(): Promise<void>;
   saveIfDirty(): Promise<void>;
   markDirty(): void;
   scheduleAutosave(): void;
@@ -713,7 +714,7 @@ export function createNotesStore(options: NotesStoreOptions) {
 
     scheduleAutosave() {
       if (autosaveTimer) clearTimeout(autosaveTimer);
-      if (get().editorCopyPaused) return;
+      if (get().editorCopyPaused || isMissingNoteError(get().editorConflict)) return;
       autosaveTimer = setTimeout(() => void get().saveEditor(true), AUTOSAVE_DELAY_MS);
     },
 

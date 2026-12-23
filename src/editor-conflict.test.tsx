@@ -130,6 +130,60 @@ it("keeps local edits and permits retry when the saved note is unavailable", asy
   expect(store.getState()).toMatchObject({ dirty: false, editorConflict: null, selectedNote: { version: 2 } });
 });
 
+it("offers trash recovery if the notebook disappears between a conflict and reload", async () => {
+  const { store, get, save, records } = await fixture();
+  get.mockRejectedValueOnce(Object.assign(new Error("Not found"), { code: "notebook_not_found" }));
+  await store.getState().reloadConflictedNote();
+  expect(store.getState().editorConflict).toMatchObject({ code: "notebook_not_found" });
+  store.getState().setDraft({ content: "Edits after deletion" });
+  await store.getState().saveIfDirty();
+  await Promise.all([store.getState().openTrash(), store.getState().keepDraftAndOpenTrash()]);
+  expect(store.getState()).toMatchObject({ mode: "trash", dirty: false, editorLocked: false });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect([...records.values()]).toMatchObject([{ content: "Edits after deletion", title: "My title", tags: ["local"], icon: "🌱" }]);
+});
+
+it("never leaves a missing note until the local draft has been written successfully", async () => {
+  const { store, save, repository, records } = await fixture();
+  save.mockRejectedValueOnce(Object.assign(new Error("Missing"), { code: "note_not_found" }));
+  await store.getState().saveEditor();
+  const put = repository.put;
+  repository.put = async () => { throw new Error("Disk full"); };
+  await store.getState().keepDraftAndOpenTrash();
+  expect(store.getState()).toMatchObject({
+    mode: "library", dirty: true, editorLocked: false, saveDisabled: false,
+    draftContent: "My unsaved 中文 edits", selectedNote: { version: 1 }, editorConflict: { code: "note_not_found" },
+  });
+  expect(store.getState().error?.message).toBe(t("Could not keep a local copy. Your edits are still in the editor. Retry or download your draft."));
+  repository.put = put;
+  store.getState().setDraft({ content: "After retry" });
+  await store.getState().keepDraftAndOpenTrash();
+  expect(store.getState()).toMatchObject({ mode: "trash", selectedNote: null, error: null });
+  expect([...records.values()]).toMatchObject([{ content: "After retry" }]);
+});
+
+it("does not switch a new workspace to trash when an earlier draft finishes writing", async () => {
+  const { store, save, repository, target, notify } = await fixture();
+  save.mockRejectedValueOnce(Object.assign(new Error("Missing"), { code: "note_not_found" }));
+  await store.getState().saveEditor();
+  await store.getState().refreshDrafts();
+  let finish!: () => void;
+  const put = repository.put;
+  repository.put = vi.fn(put).mockImplementationOnce(async draft => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    await put(draft);
+  });
+  const opening = store.getState().keepDraftAndOpenTrash();
+  await waitFor(() => expect(repository.put).toHaveBeenCalledOnce());
+  expect(store.getState()).toMatchObject({ editorLocked: true, mode: "library", dirty: true });
+  target.workspaceId = "second";
+  await store.getState().setTarget();
+  finish();
+  await opening;
+  expect(store.getState()).toMatchObject({ editorLocked: false, mode: "library", selectedNote: null, recoveryDrafts: [] });
+  expect(notify).not.toHaveBeenCalled();
+});
+
 it("deduplicates reloads and prevents typing or blur saves while recovery is being secured", async () => {
   const { store, get, save } = await fixture();
   let finish!: (value: { note: Note }) => void;
