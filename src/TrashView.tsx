@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { DEFAULT_NOTE_ICON, formatDate, type TrashEntry } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
-import { trashEntryKey } from "./trash-actions";
+import { trashBatchKey, trashEntryKey } from "./trash-actions";
 
 export function TrashView({ store }: { store: NotesStore }) {
   const trash = store((state) => state.trash);
@@ -13,7 +13,7 @@ export function TrashView({ store }: { store: NotesStore }) {
   const setMode = store((state) => state.setMode);
   const busy = store((state) => state.trashBusy);
   const [armed, setArmed] = useState<string | null>(null);
-  const emptyKey = JSON.stringify(trash.map(trashEntryKey));
+  const emptyKey = trashBatchKey(trash);
   const emptyArmed = armed === emptyKey;
   useEffect(() => {
     void store.getState().loadTrash();
@@ -38,7 +38,7 @@ export function TrashView({ store }: { store: NotesStore }) {
       return;
     }
     setArmed(null);
-    void store.getState().emptyTrash();
+    void store.getState().emptyTrash(emptyKey);
   };
 
   return (

@@ -104,3 +104,22 @@ it("rejects ambiguous historical locations without confusing independent copies"
   await expect(api.get(...scope, "old", original.id)).rejects.toMatchObject({ code: "reference_ambiguous" });
   await expect(api.get(...scope, "unknown", original.id)).rejects.toMatchObject({ code: "note_not_found" });
 });
+
+it.each(["restoreTrash", "purgeTrash"] as const)("requires the displayed deletion for %s", async method => {
+  const api = createGateway(false);
+  const scope = ["programming", "trash-demo"] as const;
+  const { notebook } = await api.createNotebook(...scope, { title: "Trash test" });
+  const { note } = await api.create(...scope, notebook.id, { title: "Synthetic" });
+  await api.delete(...scope, note);
+  const [entry] = (await api.listTrash(...scope)).trash!;
+  const expected = { version: note.version!, deletedAt: entry.deletedAt, trashToken: entry.trashToken };
+  for (const invalid of [
+    undefined, { ...expected, trashToken: undefined }, { ...expected, trashToken: "stale" },
+    { ...expected, version: "wrong" }, { ...expected, deletedAt: "earlier" },
+  ]) {
+    await expect(api[method](...scope, notebook.id, note.id, invalid)).rejects.toMatchObject({ code: "version_conflict" });
+    expect((await api.listTrash(...scope)).trash).toEqual([entry]);
+  }
+  await api[method](...scope, notebook.id, note.id, expected);
+  expect((await api.listTrash(...scope)).trash).toEqual([]);
+});

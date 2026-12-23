@@ -16,6 +16,8 @@ export const trashEntryKey = (entry: TrashEntry) =>
     entry.deletedAt,
     entry.trashToken,
   ]);
+export const trashBatchKey = (entries: readonly TrashEntry[]) => JSON.stringify(entries.map(trashEntryKey));
+const changedEntry = () => t("The trash entry changed. Refresh the trash before trying again.");
 export function createTrashActions({
   get,
   set,
@@ -47,7 +49,7 @@ export function createTrashActions({
       if (current()) set({ trashLoading: false });
     }
   }
-  async function mutate(kind: "restore" | "purge", entries: TrashEntry[], batch = false) {
+  async function mutate(kind: "restore" | "purge", entries: TrashEntry[], confirmedBatch?: string) {
     const scope = capture();
     if (
       !scope.isCurrent() ||
@@ -57,15 +59,22 @@ export function createTrashActions({
       !entries.length
     )
       return;
-    const currentKeys = new Set(get().trash.map(trashEntryKey));
-    if (
-      entries.some(
-        (entry) =>
-          !currentKeys.has(trashEntryKey(entry)) || !entry.note.version || !entry.deletedAt,
-      )
-    ) {
-      set({ trashError: t("The trash entry changed. Refresh the trash before trying again.") });
+    const batch = confirmedBatch !== undefined;
+    if (batch && confirmedBatch !== trashBatchKey(entries)) {
+      set({ trashError: changedEntry() });
       return;
+    }
+    // Capture all expectations before the first request can yield to a refresh.
+    const currentKeys = new Set(get().trash.map(trashEntryKey));
+    const targets = [];
+    for (const entry of entries) {
+      const key = trashEntryKey(entry);
+      const { notebookId, note: { id, version }, deletedAt, trashToken } = entry;
+      if (!currentKeys.delete(key) || version == null || version === "" || !deletedAt) {
+        set({ trashError: changedEntry() });
+        return;
+      }
+      targets.push({ key, notebookId, id, expected: { version, deletedAt, trashToken } });
     }
     const request = ++writeSequence;
     readSequence += 1;
@@ -74,37 +83,21 @@ export function createTrashActions({
     let completed = 0;
     let firstError: Error | null = null;
     try {
-      for (const entry of entries) {
+      for (const { key, notebookId, id, expected } of targets) {
         if (!current()) return;
-        const expected: TrashExpectation = {
-          version: entry.note.version as string | number,
-          deletedAt: entry.deletedAt,
-          trashToken: entry.trashToken,
-        };
         try {
           if (kind === "restore")
-            await gateway.restoreTrash(
-              scope.sceneId,
-              scope.workspaceId,
-              entry.notebookId,
-              entry.note.id,
-              expected,
-            );
+            await gateway.restoreTrash(scope.sceneId, scope.workspaceId, notebookId, id, expected);
           else
-            await gateway.purgeTrash(
-              scope.sceneId,
-              scope.workspaceId,
-              entry.notebookId,
-              entry.note.id,
-              expected,
-            );
+            await gateway.purgeTrash(scope.sceneId, scope.workspaceId, notebookId, id, expected);
           if (!current()) return;
           completed += 1;
           set({
-            trash: get().trash.filter((item) => trashEntryKey(item) !== trashEntryKey(entry)),
+            trash: get().trash.filter((item) => trashEntryKey(item) !== key),
           });
         } catch (error) {
-          firstError ??= localize(error);
+          firstError ??= (error as { code?: string } | null)?.code === "version_conflict"
+            ? new Error(changedEntry()) : localize(error);
         }
       }
       if (!current()) return;
@@ -134,6 +127,6 @@ export function createTrashActions({
     },
     restoreFromTrash: (entry: TrashEntry) => mutate("restore", [entry]),
     purgeFromTrash: (entry: TrashEntry) => mutate("purge", [entry]),
-    emptyTrash: () => mutate("purge", [...get().trash], true),
+    emptyTrash: (confirmedBatch = trashBatchKey(get().trash)) => mutate("purge", [...get().trash], confirmedBatch),
   };
 }
