@@ -4,12 +4,15 @@ import { t } from "@zicode/studio-sdk";
 import type { NotesStore } from "./notesStore";
 import { IncomingDraftEditor } from "./IncomingDraftEditor";
 
+type DiscardTarget = { id: string; revision: string };
+
 export function NoteDraftRecovery({ store }: { store: NotesStore }) {
   const drafts = store((state) => state.recoveryDrafts);
   const pending = store((state) => state.recoveryPending);
   const busy = store((state) => state.recoveryBusy || state.editorLocked || state.transferBusy);
   const current = store((state) => (state.dirty ? state.selectedNote : null));
-  const [armed, setArmed] = useState<string | null>(null);
+  const [armed, setArmed] = useState<DiscardTarget | null>(null);
+  const isArmed = (draft: DiscardTarget) => armed?.id === draft.id && armed.revision === draft.revision;
   useEffect(() => {
     void store.getState().refreshDrafts();
   }, [store]);
@@ -21,8 +24,8 @@ export function NoteDraftRecovery({ store }: { store: NotesStore }) {
   // Keep the collapsed recovery row mounted while typing and autosaving.
   // Transient writes must not insert/remove content above the editor.
   return (
-    <section className="ui-card" aria-label={t("Local note recovery")}>
-      <details>
+    <section className="ui-card notes-draft-recovery" aria-label={t("Local note recovery")}>
+      <details onToggle={(event) => { if (!event.currentTarget.open) setArmed(null); }}>
         <summary>
           {t("Local note recovery")} · {drafts.length}
         </summary>
@@ -93,15 +96,15 @@ export function NoteDraftRecovery({ store }: { store: NotesStore }) {
                   (current?.id === draft.note.id && current.notebookId === draft.note.notebookId)
                 }
                 onClick={() => {
-                  if (armed !== draft.id) {
-                    setArmed(draft.id);
+                  if (!isArmed(draft)) {
+                    setArmed({ id: draft.id, revision: draft.revision });
                     return;
                   }
                   setArmed(null);
-                  void store.getState().discardDraft(draft.id);
+                  void store.getState().discardDraft(draft.id, draft.revision);
                 }}
               >
-                {armed === draft.id ? t("Confirm discard draft") : t("Discard draft")}
+                {isArmed(draft) ? t("Confirm discard draft") : t("Discard draft")}
               </button>
             </div>
           </article>

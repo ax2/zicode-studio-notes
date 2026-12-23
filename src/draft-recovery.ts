@@ -16,7 +16,7 @@ export interface NoteRecoveryState {
   draftRowKey(id: string): string;
   refreshDrafts(): Promise<void>;
   recoverDraft(id: string, asCopy?: boolean): Promise<void>;
-  discardDraft(id: string): Promise<void>;
+  discardDraft(id: string, revision?: string): Promise<void>;
   downloadDraft(id: string): void;
   receiveIncomingDraft(input: { title: string; content: string }, isCurrent: () => boolean, verify?: () => Promise<void>): Promise<void>;
   updateIncomingDraft(id: string, patch: { title?: string; content?: string }): void;
@@ -380,9 +380,9 @@ export function createNoteDraftRecovery({
         if (ticket.isCurrent()) set({ recoveryBusy: false });
       }
     },
-    async discardDraft(id) {
+    async discardDraft(id, revision) {
       const draft = get().recoveryDrafts.find((item) => item.id === id);
-      if (!draft || get().recoveryBusy) return;
+      if (!draft || get().recoveryBusy || (revision !== undefined && draft.revision !== revision)) return;
       // An open unsaved editor owns this draft until it is saved or switched away.
       if (get().dirty && id === idFor(get())) return;
       await forget(draft);
