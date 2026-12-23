@@ -104,6 +104,15 @@ export default {
   "Manage note": "管理笔记",
   "Notebook unavailable": "笔记本暂不可用",
   "Reload saved version": "加载已保存版本",
+  "Keep draft and open trash": "保留草稿并打开回收站",
+  "This note could not be found. Check the trash or open the note from its current notebook.":
+    "找不到这篇笔记。请查看回收站，或从笔记当前所在的笔记本打开。",
+  "This notebook could not be found. Check the trash or refresh your notebooks.":
+    "找不到这个笔记本。请查看回收站，或刷新笔记本列表。",
+  "Your edits are in Local note recovery. You can restore the original from the trash if it is listed.":
+    "你的编辑已保留在“本地笔记恢复”中。如果回收站里还有原笔记，可以将它恢复。",
+  "Could not keep a local copy. Your edits are still in the editor. Retry or download your draft.":
+    "无法保留本地副本。你的编辑仍在编辑器中，请重试或下载草稿。",
   "Autosave to the original note is paused. Check the destination notebook. Choose Save to update the original.":
     "已暂停自动保存到原笔记。请核对目标笔记本。要更新原笔记，请手动保存。",
   "Could not identify this note safely. Open it from its current notebook.":

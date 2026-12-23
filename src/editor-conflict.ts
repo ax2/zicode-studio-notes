@@ -1,6 +1,6 @@
 import { t } from "@zicode/studio-sdk";
-import { editorFingerprint } from "./editor-save";
-import { matchesNoteReference } from "./note-reference";
+import { editorFingerprint, missingNoteConflict } from "./editor-save";
+import { isMissingNoteError, matchesNoteReference } from "./note-reference";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
@@ -14,6 +14,37 @@ export function createEditorConflict({ get, set, gateway, capture, waitForSave, 
   notify(message: string): void;
 }) {
   return {
+    async keepDraftAndOpenTrash() {
+      const before = get();
+      if (!before.selectedNote || !before.dirty || !isMissingNoteError(before.editorConflict) ||
+          before.editorLocked || before.transferBusy || before.recoveryBusy || before.attachmentTarget) return;
+      const scope = capture();
+      const fingerprint = editorFingerprint(before);
+      const current = () => scope.isCurrent() && get().mode === before.mode && get().dirty &&
+        isMissingNoteError(get().editorConflict) && editorFingerprint(get()) === fingerprint;
+      set({ editorLocked: true });
+      before.cancelAutosave();
+      try {
+        await waitForSave();
+        if (!current()) return;
+        // The note may have been deleted elsewhere. Never recreate it implicitly.
+        await retain(get());
+        if (!current()) return;
+        set({
+          mode: "trash", selectedNote: null, selectedNotebookId: null, newNotebookParentId: null,
+          draftTitle: "", draftIcon: "", draftContent: "", draftTags: [],
+          dirty: false, saveDisabled: true, saveState: "idle", editorConflict: null, editorCopyPaused: false, error: null,
+        });
+        notify(t("Your edits are in Local note recovery. You can restore the original from the trash if it is listed."));
+        void get().load({ preserveSelection: false });
+      } catch {
+        if (current()) set({
+          error: new Error(t("Could not keep a local copy. Your edits are still in the editor. Retry or download your draft.")),
+        });
+      } finally {
+        if (scope.isCurrent()) set({ editorLocked: false, saveDisabled: !get().dirty });
+      }
+    },
     async reloadConflictedNote() {
       const before = get();
       const note = before.selectedNote;
@@ -46,8 +77,11 @@ export function createEditorConflict({ get, set, gateway, capture, waitForSave, 
         }
         void get().loadBacklinks(response.note);
         notify(t("Saved version loaded. Your edits are kept in Local note recovery."));
-      } catch {
-        if (current()) set({ editorConflict: new Error(t("Could not reload this note safely. Your edits are still in the editor. Retry or download your draft.")) });
+      } catch (error) {
+        if (current()) set({
+          editorConflict: missingNoteConflict(error) ??
+            new Error(t("Could not reload this note safely. Your edits are still in the editor. Retry or download your draft.")),
+        });
       } finally {
         if (scope.isCurrent()) set({ editorLocked: false, saveDisabled: !get().dirty });
       }

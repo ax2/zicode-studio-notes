@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import type { EditorTransitionGuard } from "./editor-transition";
+import { isMissingNoteError } from "./note-reference";
 import { DEFAULT_NOTE_ICON, DEFAULT_NOTEBOOK_ICON, parseTags } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 
@@ -83,7 +84,9 @@ export function createEditorNavigation({
     if (ticket?.unchanged()) set({ mode, newNotebookParentId: parentId });
   }
   return {
-    openTrash: () => openPanel("trash"),
+    openTrash: () => get().dirty && isMissingNoteError(get().editorConflict)
+      ? get().keepDraftAndOpenTrash()
+      : openPanel("trash"),
     openSyncSettings: () => openPanel("sync-settings"),
     startNewNotebook: (parentId?: string) => openPanel("new-notebook", parentId),
     async createNotebook(title: string, icon?: string, parentId: string | null = null) {
