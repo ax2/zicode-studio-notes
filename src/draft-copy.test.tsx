@@ -28,12 +28,19 @@ async function fixture() {
     if (loseResponse) { loseResponse = false; throw new Error("Response lost after commit"); }
     return { note };
   });
-  const gateway = { create, list: async () => ({ snapshot: { notebooks: [{ id: "copy-book", title: "Recovery book" }], notes, tags: [] } }) } as unknown as NotesGatewayLike;
-  const store = createNotesStore({ gateway, draftRepository: repository, getTarget: () => target });
-  stores.push(store);
-  await store.getState().load();
-  await store.getState().refreshDrafts();
-  return { store, draft, records, repository, create, notes, allowSuccess: () => { loseResponse = false; } };
+  const gateway = {
+    create,
+    save: async (_scene: string, _workspace: string, note: NoteDraft["note"]) => ({ note: { ...note, version: 2 } }),
+    list: async () => ({ snapshot: { notebooks: [{ id: "copy-book", title: "Recovery book" }], notes, tags: [] } }),
+  } as unknown as NotesGatewayLike;
+  async function open() {
+    const store = createNotesStore({ gateway, draftRepository: repository, getTarget: () => target });
+    stores.push(store);
+    await store.getState().load();
+    await store.getState().refreshDrafts();
+    return store;
+  }
+  return { store: await open(), open, draft, records, repository, create, notes, allowSuccess: () => { loseResponse = false; } };
 }
 
 it("does not create another ordinary recovery copy after a lost save response", async () => {
@@ -46,6 +53,69 @@ it("does not create another ordinary recovery copy after a lost save response", 
   expect(records.get(draft.id)).toMatchObject({ content: "Keep these edits 中文", saveAttemptNotebookId: "copy-book" });
 });
 
+it.each(["typing", "closing the editor"])(
+  "keeps an uncertain copy blocked after %s rewrites the active draft",
+  async (action) => {
+    const { store, draft, records, create, open } = await fixture();
+    await store.getState().recoverDraft(draft.id);
+    store.getState().setDraft({ content: "Active edits" });
+    store.getState().cancelAutosave();
+    await store.getState().refreshDrafts();
+    const active = store.getState().recoveryDrafts.find(item => item.content === "Active edits")!;
+    await store.getState().recoverDraft(active.id, true);
+    expect(records.get(active.id)?.saveAttemptNotebookId).toBe("copy-book");
+    const latest = action === "typing" ? "More edits" : "Active edits";
+    if (action === "typing") {
+      store.getState().setDraft({ content: latest });
+      store.getState().cancelAutosave();
+      await store.getState().refreshDrafts();
+    } else {
+      const previous = records.get(active.id)?.revision;
+      store.getState().destroy();
+      await waitFor(() => expect(records.get(active.id)?.revision).not.toBe(previous));
+    }
+    expect(records.get(active.id)).toMatchObject({ content: latest, saveAttemptNotebookId: "copy-book" });
+    const reopened = await open();
+    await reopened.getState().recoverDraft(active.id, true);
+    expect(create).toHaveBeenCalledTimes(1);
+    await reopened.getState().acknowledgeDraftSave(active.id);
+    await reopened.getState().recoverDraft(active.id, true);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1][3].content).toBe(latest);
+  },
+);
+
+it.each(["typing", "saving the original"])("ignores a late acknowledgement after %s", async action => {
+  const { store, draft, repository, records, create } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  await store.getState().refreshDrafts();
+  const active = store.getState().recoveryDrafts.find(item => item.id !== draft.id)!;
+  await store.getState().recoverDraft(active.id, true);
+  store.getState().cancelAutosave();
+  let release!: () => void;
+  repository.put.mockImplementationOnce(value => new Promise<void>(resolve => {
+    release = () => { records.set(value.id, structuredClone(value)); resolve(); };
+  }));
+  const acknowledge = store.getState().acknowledgeDraftSave(active.id);
+  await waitFor(() => expect(release).toBeTypeOf("function"));
+  if (action === "typing") {
+    store.getState().setDraft({ content: "New text during acknowledgement" });
+    store.getState().cancelAutosave();
+  } else {
+    await store.getState().saveEditor();
+    expect(store.getState().dirty).toBe(false);
+  }
+  release();
+  await acknowledge;
+  await store.getState().refreshDrafts();
+  const latest = store.getState().recoveryDrafts.find(item => item.id === active.id);
+  if (action === "typing") expect(latest?.content).toBe("New text during acknowledgement");
+  else expect(latest).toBeUndefined();
+  expect(records.get(active.id)).toEqual(latest);
+  await store.getState().recoverDraft(active.id, true);
+  expect(create).toHaveBeenCalledOnce();
+});
+
 it("does not call the Host if the save attempt cannot be persisted", async () => {
   const { store, draft, repository, create, records } = await fixture();
   repository.put.mockRejectedValueOnce(new Error("Storage unavailable"));
@@ -56,16 +126,9 @@ it("does not call the Host if the save attempt cannot be persisted", async () =>
 });
 
 it("keeps replay blocked in a newly created store until acknowledged", async () => {
-  const { store, draft, repository, create, records } = await fixture();
+  const { store, draft, open, create, records } = await fixture();
   await store.getState().recoverDraft(draft.id, true);
-  const restored = createNotesStore({
-    draftRepository: repository,
-    gateway: { create, list: async () => ({ snapshot: { notebooks: [{ id: "copy-book", title: "Recovery book" }], notes: [], tags: [] } }) } as unknown as NotesGatewayLike,
-    getTarget: () => ({ sceneId: "programming", workspaceId: "copy-workspace" }),
-  });
-  stores.push(restored);
-  await restored.getState().load();
-  await restored.getState().refreshDrafts();
+  const restored = await open();
   await restored.getState().recoverDraft(draft.id, true);
   expect(create).toHaveBeenCalledTimes(1);
   await restored.getState().acknowledgeDraftSave(draft.id);
