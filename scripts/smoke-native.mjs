@@ -42,6 +42,17 @@ const read = {kind:"read"};
 const initial = {kind:"commit", revision:0, state};
 const other = {...note, content:"第二份资料，不随原笔记更改"};
 try {
+  await session("bootstrap", async ({api, peer, call}) => {
+    const results = await Promise.all([api.list(...scope, {}), peer.list(...scope, {})]);
+    assert.deepEqual(results[0], results[1]);
+    const {revision, state} = (await call(read)).data;
+    assert.equal(revision, 1);
+    assert.equal(state.books.length, 1);
+    assert.equal(state.notes.length, 1);
+    assert.equal(results[0].snapshot.notebooks[0].id, state.books[0].id);
+    assert.equal(results[0].snapshot.notes[0].id, state.notes[0].id);
+    assert.equal(results[0].snapshot.notes[0].version, state.notes[0].version);
+  });
   await session("first", async first => {
     assert.equal(await first.call(read, "https://example.invalid"), 403);
     assert.equal((await first.call({kind:"read", path:"other"})).error, "invalid_parameters");
@@ -107,7 +118,7 @@ try {
     assert.deepEqual((await api.get(...scope, book, note.id)).note, other);
     assert.deepEqual((await api.listTrash(...scope)).trash, []);
   });
-  console.log("Verified concurrent isolated hosts, restart persistence, conflict protection, move and trash recovery");
+  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move and trash recovery");
 } finally {
   assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});

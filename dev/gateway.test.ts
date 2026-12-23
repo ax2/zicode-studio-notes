@@ -1,5 +1,46 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createGateway } from "./gateway";
+
+function emptyLibrary(error: string) {
+  return vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ data: { revision: 0, state: null } }))
+    .mockResolvedValueOnce(Response.json({ error }));
+}
+
+it("reads the other window's initial library after a concurrent first open", async () => {
+  const state = { books: [{ id: "peer", title: "Peer" }], notes: [], trash: [], order: null };
+  const send = emptyLibrary("version_conflict").mockResolvedValueOnce(Response.json({ data: { revision: 1, state } }));
+  const api = createGateway(true, send);
+  const { snapshot } = await api.list("programming", "demo", {});
+  expect(snapshot?.notebooks).toEqual([{ ...state.books[0], noteCount: 0 }]);
+  expect(snapshot?.notes).toEqual([]);
+  expect(send.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).kind)).toEqual(["read", "commit", "read"]);
+});
+
+it("does not replay a create when another client writes first", async () => {
+  const write = emptyLibrary("version_conflict");
+  await expect(createGateway(true, write).createNotebook("programming", "demo", { title: "New" }))
+    .rejects.toMatchObject({ code: "version_conflict" });
+  expect(write).toHaveBeenCalledTimes(2);
+});
+
+it("propagates storage errors during initialization and its one permitted reread", async () => {
+  const unavailable = emptyLibrary("storage_unavailable");
+  await expect(createGateway(true, unavailable).list("programming", "demo", {}))
+    .rejects.toMatchObject({ code: "storage_unavailable" });
+  expect(unavailable).toHaveBeenCalledTimes(2);
+  const failedRead = emptyLibrary("version_conflict").mockResolvedValueOnce(Response.json({ error: "storage_unavailable" }));
+  await expect(createGateway(true, failedRead).list("programming", "demo", {}))
+    .rejects.toMatchObject({ code: "storage_unavailable" });
+  expect(failedRead).toHaveBeenCalledTimes(3);
+});
+
+it("does not fabricate a library if the reread still returns an empty sandbox", async () => {
+  const empty = emptyLibrary("version_conflict").mockResolvedValueOnce(Response.json({ data: { revision: 0, state: null } }));
+  await expect(createGateway(true, empty).list("programming", "demo", {}))
+    .rejects.toMatchObject({ code: "version_conflict" });
+  expect(empty).toHaveBeenCalledTimes(3);
+});
 
 it("keeps note content and tags through move, trash and restore, rejecting stale saves", async () => {
   const api = createGateway(false);

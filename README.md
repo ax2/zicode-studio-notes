@@ -31,7 +31,7 @@ bun run smoke:native
 
 `bun run verify` 包含类型检查、前端测试、构建和打包。可用 `bun run test dev/offline-editor.test.tsx` 单独运行编辑器回归，模拟离线保存失败和另一窗口修改，检查重试时的冲突提示、草稿保留和附件链接恢复。附件链接使用合成数据。
 
-`bun run test:native` 运行 Rust 单元测试。`bun run smoke:native` 会同时启动两份原生调试宿主，使用不同端口和独立的临时目录。脚本验证跨端口读写被拒绝、移动历史和回收站恢复，再用同一资料库的两个客户端检查过期或缺少版本的写入被拒绝，重启后核对正文和标签。检查结束后自动清理临时目录。真实 WebDAV 双设备验收由[桌面 #25](https://github.com/ax2/zicode-studio-desktop/issues/25) 跟踪。
+`bun run test:native` 运行 Rust 单元测试。`bun run smoke:native` 先检查两个窗口同时首次打开空库时只生成一份示例，再用不同端口和独立的临时目录同时启动两份原生调试宿主。脚本验证跨端口读写被拒绝、移动历史和回收站恢复，再用同一资料库的两个客户端检查过期或缺少版本的写入被拒绝，重启后核对正文和标签。检查结束后自动清理临时目录。真实 WebDAV 双设备验收由[桌面 #25](https://github.com/ax2/zicode-studio-desktop/issues/25) 跟踪。
 
 更新 package.json 版本，先推送 main，再单独推送对应的 vX.Y.Z 标签。Windows CI 验证前端、原生模块和重启读写后发布 studio-notes.json。发布包仅含 src 中的应用与测试、两份 CSS、中文词条和四份 Rust 源码。SDK 副本、调试宿主和测试数据均不随快照导入桌面。
 
