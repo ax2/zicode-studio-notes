@@ -29,9 +29,13 @@ async function request<T>(send: typeof fetch, command: unknown): Promise<T> {
 function book(state: State, key: string) {
   return state.books.find(b => b.id === key) ?? fail("notebook_not_found");
 }
-function find(state: State, notebook: string, key: string, version?: Note["version"]) {
-  const note = state.notes.find(n => n.id === key && n.notebookId === notebook) ?? fail("note_not_found");
-  if (version !== undefined && note.version !== version) fail("version_conflict");
+function find(state: State, notebook: string, key: string) {
+  return state.notes.find(n => n.id === key && n.notebookId === notebook) ?? fail("note_not_found");
+}
+function findForWrite(state: State, notebook: string, key: string, version: Note["version"]) {
+  const note = find(state, notebook, key);
+  // A recovered draft may lack a base version. Never treat it as an unconditional write.
+  if (version === undefined || note.version !== version) fail("version_conflict");
   return note;
 }
 function remove(state: State, note: Note) {
@@ -121,14 +125,14 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     create,
     save: (_, __, input) => access(true, state => {
       validate(input.title);
-      const note = find(state, input.notebookId, input.id, input.version);
+      const note = findForWrite(state, input.notebookId, input.id, input.version);
       Object.assign(note, input, { version: id(), updatedAt: now() });
       state.notes = [note, ...state.notes.filter(row => row !== note)];
       return { note };
     }),
-    delete: (_, __, note) => access(true, state => remove(state, find(state, note.notebookId, note.id, note.version))),
+    delete: (_, __, note) => access(true, state => remove(state, findForWrite(state, note.notebookId, note.id, note.version))),
     moveNote: (_, __, params) => access(true, state => {
-      const note = find(state, params.notebookId, params.noteId, params.expectedVersion);
+      const note = findForWrite(state, params.notebookId, params.noteId, params.expectedVersion);
       book(state, params.targetNotebookId);
       note.previousNotebookIds = [...new Set([...(note.previousNotebookIds ?? []), note.notebookId])];
       note.notebookId = params.targetNotebookId;

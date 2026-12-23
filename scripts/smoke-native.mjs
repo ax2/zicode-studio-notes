@@ -29,7 +29,7 @@ async function session(name, check) {
       return response.json();
     };
     const { createGateway } = await server.ssrLoadModule("/dev/gateway.ts");
-    return await check({ origin, call, api: createGateway(true, send) });
+    return await check({ origin, call, api: createGateway(true, send), peer: createGateway(true, send) });
   } finally { await server.close(); }
 }
 
@@ -83,9 +83,25 @@ try {
     assert.deepEqual(restored.previousNotebookIds, [book]);
     return restored;
   });
-  await session("first", async ({api}) => {
+  const latest = await session("first", async ({api, peer, call}) => {
     assert.deepEqual((await api.get(...scope, recovered.notebookId, note.id)).note, recovered);
     assert.deepEqual((await api.listTrash(...scope)).trash, []);
+    const writes = await Promise.allSettled([
+      api.save(...scope, {...recovered, content: "窗口一", tags: ["一"]}),
+      peer.save(...scope, {...recovered, content: "窗口二", tags: ["二"]}),
+    ]);
+    assert.deepEqual(writes.map(result => result.status).sort(), ["fulfilled", "rejected"]);
+    assert.equal(writes.find(result => result.status === "rejected").reason.code, "version_conflict");
+    const saved = writes.find(result => result.status === "fulfilled").value.note;
+    const before = (await call(read)).data;
+    for (const version of [recovered.version, undefined]) {
+      await assert.rejects(api.save(...scope, {...recovered, version, content: "离线草稿"}), {code:"version_conflict"});
+    }
+    assert.deepEqual((await call(read)).data, before);
+    return saved;
+  });
+  await session("first", async ({api}) => {
+    assert.deepEqual((await api.get(...scope, latest.notebookId, note.id)).note, latest);
   });
   await session("second", async ({api}) => {
     assert.deepEqual((await api.get(...scope, book, note.id)).note, other);
