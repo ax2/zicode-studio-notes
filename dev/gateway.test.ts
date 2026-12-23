@@ -58,6 +58,14 @@ it("keeps note content and tags through move, trash and restore, rejecting stale
   expect((await api.get(...scope, notebook.id, note.id)).note).toEqual(saved);
   await api.moveNote(...scope,{ notebookId:notebook.id, noteId:note.id, targetNotebookId:target, expectedVersion:saved.version });
   const moved = (await api.get(...scope,target,note.id)).note;
+  expect((await api.get(...scope, notebook.id, note.id)).note).toEqual(moved);
+  const staleLocation = { ...moved, notebookId: notebook.id };
+  await expect(api.save(...scope, staleLocation)).rejects.toMatchObject({ code: "version_conflict" });
+  await expect(api.delete(...scope, staleLocation)).rejects.toMatchObject({ code: "version_conflict" });
+  await expect(api.moveNote(...scope, {
+    notebookId: notebook.id, noteId: note.id, targetNotebookId: target, expectedVersion: moved.version,
+  })).rejects.toMatchObject({ code: "version_conflict" });
+  expect((await api.get(...scope, target, note.id)).note).toEqual(moved);
   await api.delete(...scope, moved);
   const [entry] = (await api.listTrash(...scope)).trash!;
   const { note: restored } = await api.restoreTrash(...scope,target,note.id,{
@@ -66,4 +74,33 @@ it("keeps note content and tags through move, trash and restore, rejecting stale
   expect(restored).toMatchObject({content:saved.content, tags:saved.tags, previousNotebookIds:[notebook.id]});
   expect((await api.listTrash(...scope)).trash).toHaveLength(0);
   await expect(createGateway(false).get(...scope,target,note.id)).rejects.toMatchObject({code:"note_not_found"});
+});
+
+it("keeps move history across multiple moves and edits made from the new notebook", async () => {
+  const api = createGateway(false);
+  const scope = ["programming", "demo"] as const;
+  const { notebook: first } = await api.createNotebook(...scope, { title: "First" });
+  const { notebook: second } = await api.createNotebook(...scope, { title: "Second" });
+  const { notebook: third } = await api.createNotebook(...scope, { title: "Third" });
+  const { note } = await api.create(...scope, first.id, { title: "Report" });
+  await api.moveNote(...scope, { notebookId: first.id, targetNotebookId: second.id, noteId: note.id, expectedVersion: note.version });
+  const { note: moved } = await api.get(...scope, first.id, note.id);
+  await api.moveNote(...scope, { notebookId: second.id, targetNotebookId: third.id, noteId: note.id, expectedVersion: moved.version });
+  const { note: latest } = await api.get(...scope, third.id, note.id);
+  const { note: saved } = await api.save(...scope, { ...latest, content: "Latest", previousNotebookIds: ["unrelated"] });
+  expect(saved.previousNotebookIds).toEqual([first.id, second.id]);
+  expect((await api.get(...scope, first.id, note.id)).note).toEqual(saved);
+  expect((await api.get(...scope, second.id, note.id)).note).toEqual(saved);
+  await expect(api.get(...scope, "unrelated", note.id)).rejects.toMatchObject({ code: "note_not_found" });
+});
+
+it("rejects ambiguous historical locations without confusing independent copies", async () => {
+  const original = { id: "same-id", notebookId: "first", previousNotebookIds: ["old"], content: "A" };
+  const copy = { ...original, notebookId: "second", content: "B" };
+  const state = { books: [], notes: [original, copy], trash: [], order: null };
+  const api = createGateway(true, async () => Response.json({ data: { revision: 1, state } }));
+  const scope = ["programming", "demo"] as const;
+  expect((await api.get(...scope, "second", original.id)).note).toEqual(copy);
+  await expect(api.get(...scope, "old", original.id)).rejects.toMatchObject({ code: "reference_ambiguous" });
+  await expect(api.get(...scope, "unknown", original.id)).rejects.toMatchObject({ code: "note_not_found" });
 });

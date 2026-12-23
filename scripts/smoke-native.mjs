@@ -96,6 +96,9 @@ try {
   });
   const latest = await session("first", async ({api, peer, call}) => {
     assert.deepEqual((await api.get(...scope, recovered.notebookId, note.id)).note, recovered);
+    assert.deepEqual((await api.get(...scope, book, note.id)).note, recovered);
+    await assert.rejects(api.save(...scope, {...recovered, notebookId: book, content: "旧位置"}), {code:"version_conflict"});
+    await assert.rejects(api.delete(...scope, {...recovered, notebookId: book}), {code:"version_conflict"});
     assert.deepEqual((await api.listTrash(...scope)).trash, []);
     const writes = await Promise.allSettled([
       api.save(...scope, {...recovered, content: "窗口一", tags: ["一"]}),

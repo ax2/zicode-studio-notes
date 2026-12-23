@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import type { NoteSummary } from "./notesLogic";
+import { matchesNoteReference } from "./note-reference";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 import {
@@ -135,12 +136,7 @@ export function createNoteShortcuts({
       );
       for (const [offset, result] of results.entries()) {
         const reference = batch[offset];
-        if (
-          result.status !== "fulfilled" ||
-          result.value.note.id !== reference.id ||
-          (result.value.note.notebookId !== reference.notebookId &&
-            !result.value.note.previousNotebookIds?.includes(reference.notebookId))
-        ) {
+        if (result.status !== "fulfilled" || !matchesNoteReference(result.value.note, reference)) {
           failed = true;
           continue;
         }

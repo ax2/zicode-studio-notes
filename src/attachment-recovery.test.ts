@@ -10,7 +10,7 @@ afterEach(() => {
   for (const store of stores.splice(0)) store.getState().destroy();
 });
 
-it.each(["unique move", "ambiguous move"] as const)(
+it.each(["unique move", "ambiguous move", "unrelated copy", "invalid history"] as const)(
   "only restores an attachment after the Host resolves its note: %s",
   async (move) => {
     const target = { sceneId: "programming", workspaceId: "attachment-relocation" };
@@ -30,6 +30,8 @@ it.each(["unique move", "ambiguous move"] as const)(
     const get = vi.fn<NotesGatewayLike["get"]>(async (_scene, _workspace, book) => {
       if (book === copy.notebookId) return { note: copy };
       if (book === firstNote.notebookId && move === "ambiguous move") throw Error("reference_ambiguous");
+      if (move === "unrelated copy") return { note: { ...moved, previousNotebookIds: ["other"] } };
+      if (move === "invalid history") return { note: { ...moved, previousNotebookIds: "book-10" as unknown as string[] } };
       return { note: moved };
     });
     const save = vi.fn<NotesGatewayLike["save"]>(async (_scene, _workspace, note) => ({
@@ -55,7 +57,7 @@ it.each(["unique move", "ambiguous move"] as const)(
     await store.getState().recoverDraft(recovered.id);
     expect(get).toHaveBeenCalledWith(target.sceneId, target.workspaceId, firstNote.notebookId, firstNote.id);
 
-    if (move === "ambiguous move") {
+    if (move !== "unique move") {
       expect(store.getState()).toMatchObject({ selectedNote: copy, draftContent: copy.content });
       expect(save).not.toHaveBeenCalled();
       expect(records.get(recovered.id)).toBe(recovered);
