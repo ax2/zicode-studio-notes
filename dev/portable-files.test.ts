@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { t } from "@zicode/studio-sdk";
+import { renderMarkdown, t } from "@zicode/studio-sdk";
 import { createGateway } from "./gateway";
 import { noteBytes } from "./library/model";
 
@@ -190,6 +190,38 @@ const first = item("北窗", body, "<created>20240405T060708Z</created><updated>
   "<tag>花草</tag><tag>周末</tag><tag>花草</tag><resource><data>YQ==</data></resource>");
 const second = item("清单", "<en-note>下周计划</en-note>", "<created>20260230T000000Z</created>");
 const exportFile = (items: string) => file("花房.ENEX", header + "<en-export>" + items + "</en-export>");
+
+it.each(["html", "enex"])("preserves whitespace across code blocks without expanding %s paragraph gaps", async format => {
+  const { load, get, list } = setup();
+  const a = "\n  section A\n    left = true\n\n\n\n  section B\n\tmessage = \x60\x60\x60demo\x60\x60\x60\n\n\n";
+  const b = "  demo\n\n\n\n\tend  ";
+  const page = "<section><p>开始</p><br/><br/><br/><pre><code>" + a + "</code></pre>" +
+    "<pre>  demo<br/><br/><br/><br/><span>\tend  </span><script>skip()</script></pre><p>结束</p></section>";
+  const source = format === "html" ? file("格式.html", page) : exportFile(item("格式", "<en-note>" + page + "</en-note>"));
+  const before = await list();
+  const review = await load(source);
+  expect(await list()).toEqual(before);
+  await load(source, review.digest);
+  const note = await get((await list()).notes.find(note => note.title === "格式")!);
+  const fence = "\x60".repeat(3);
+  expect(note.content).toBe(["开始", fence + "\x60\n" + a + "\n" + fence + "\x60",
+    fence + "\n" + b + "\n" + fence, "结束"].join("\n\n"));
+  const template = document.createElement("template");
+  template.innerHTML = renderMarkdown(note.content);
+  expect(Array.from(template.content.querySelectorAll("pre code"), node => node.textContent)).toEqual([a, b]);
+});
+
+it("keeps a whitespace-only example distinct from ordinary paragraph spacing", async () => {
+  const { load } = setup();
+  const blank = "  \n\n\n\t ";
+  const html = "<p>甲</p><br><br><span></span><br><pre><code>" + blank + "</code></pre><p>乙</p>";
+  const source = file("空白.html", html);
+  const report = await load(source);
+  const fence = "\x60".repeat(3);
+  const expected = "甲\n\n" + fence + "\n" + blank + "\n" + fence + "\n\n乙";
+  expect(report.sample?.text).toBe(expected);
+  expect((await load(source, report.digest)).note?.content).toBe(expected);
+});
 
 it("converts ENML checklists and reports omitted resources, protected text and invalid dates", async () => {
   const { load, get, list } = setup();

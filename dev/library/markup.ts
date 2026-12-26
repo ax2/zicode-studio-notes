@@ -24,6 +24,21 @@ function literal(value: string) {
   return value.replace(/[\\[\]*_\x60]/g, "\\$&");
 }
 
+// Fold paragraph spacing only where siblings meet. Their interior may
+// already contain a fenced example, including blank lines before its closer.
+function joinProse(parts: string[]) {
+  if (parts.length < 2) return parts[0] ?? "";
+  let trailing = 0;
+  return parts.map(part => {
+    if (trailing && part.startsWith("\n")) {
+      part = part.replace(/^\n+/, breaks => breaks.slice(0, 2 - trailing));
+    }
+    if (part === "\n") trailing++;
+    else if (part) trailing = part.endsWith("\n\n") ? 2 : Number(part.endsWith("\n"));
+    return part;
+  }).join("");
+}
+
 // Read from a detached template or a parsed ENML document. No source
 // element, attribute, script or stylesheet is inserted into the application.
 export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: RegExp) {
@@ -70,16 +85,16 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
       const number = name === "ol" && (child as Element).localName === "li" ? ++index : undefined;
       pieces.push(render(child, depth + 1, code, number, parent));
     }
-    const body = pieces.join("");
+    const body = code ? pieces.join("") : joinProse(pieces);
     if (verbatim) return body;
     const text = body.trim();
     if (grid) {
       tableDepth--;
-      return (text ? "\n\n" + text + "\n\n" : "") + grid.finish(tableDepth > 0);
+      return joinProse([text ? "\n\n" + text + "\n\n" : "", grid.finish(tableDepth > 0)]);
     }
     if (group) table?.endGroup();
     if (cell && table?.cell(element, text)) return "";
-    if (!text) return body;
+    if (!text && !(name === "pre" && body)) return body;
     if (name === "pre" || name === "code") {
       if (tableDepth && (name === "pre" || /[|\n\x60]/.test(body))) return literal(body).replaceAll("<br>", "\\<br>");
       const longest = (text.match(/\x60+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
@@ -105,7 +120,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (breakLine.has(name)) return "\n" + text + "\n";
     return body;
   }
-  const content = render(root, 0, false).replace(/\n{3,}/g, "\n\n").trim();
+  const content = render(root, 0, false).trim();
   return { content, media, encrypted, unsupportedLinks, simplifiedTables: tables.simplified };
 }
 
