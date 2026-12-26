@@ -1256,7 +1256,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
       {!hidden && <NoteEditorToolbar store={store} note={note} />}
       {error && saveState !== "failed" && <div className="notes-error-banner" role="alert">{error.message}</div>}
       <div className="notes-title-row">
-        <NoteIconInput id={iconId} value={draftIcon} onChange={icon => editText({ icon })}
+        <NoteIconInput key={noteKey} hidden={hidden} id={iconId} value={draftIcon} onChange={icon => editText({ icon })}
           onCompositionStart={startComposition} onCompositionEnd={endComposition} />
         <input
           ref={titleRef}

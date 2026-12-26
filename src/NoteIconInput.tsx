@@ -1,5 +1,7 @@
 import { t } from "@zicode/studio-sdk";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { positionEmojiPicker } from "./position-emoji-picker";
 import { DEFAULT_NOTE_ICON, EMOJI_GROUPS } from "./notesLogic";
 import { iconIssue } from "./note-text";
 
@@ -9,12 +11,13 @@ export function IconWarning({ id, value }: { id: string; value: string }) {
 }
 
 export function NoteIconInput({
-  id, value, onChange, notebook, onCompositionStart, onCompositionEnd,
+  id, value, onChange, notebook, hidden, onCompositionStart, onCompositionEnd,
 }: {
   id: string;
   value: string;
   onChange(value: string): void;
   notebook?: boolean;
+  hidden?: boolean;
   onCompositionStart?(): void;
   onCompositionEnd?(): void;
 }) {
@@ -25,13 +28,27 @@ export function NoteIconInput({
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLElement | null>(null);
+  const triggerRef = useRef<HTMLInputElement | null>(null);
   const restoringFocusRef = useRef(false);
+  // The old editor stays mounted during creation, but its portal must close.
+  useLayoutEffect(() => {
+    if (hidden) setOpen(false);
+  }, [hidden]);
+  const closeAndFocus = useCallback(() => {
+    setOpen(false);
+    restoringFocusRef.current = true;
+    triggerRef.current?.focus({ preventScroll: true });
+    restoringFocusRef.current = false;
+  }, []);
+  useLayoutEffect(() => {
+    if (open && triggerRef.current && containerRef.current)
+      return positionEmojiPicker(triggerRef.current, containerRef.current);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
       const picker = containerRef.current;
-      const anchor = picker?.closest(".notes-icon-box");
+      const anchor = triggerRef.current;
       if (
         picker &&
         !picker.contains(event.target as Node) &&
@@ -42,14 +59,15 @@ export function NoteIconInput({
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setOpen(false);
+        event.preventDefault();
+        closeAndFocus();
         return;
       }
       if (event.key !== "Tab") return;
       const picker = containerRef.current;
       if (!picker) return;
       const focusables = Array.from(
-        picker.querySelectorAll<HTMLElement>("button:not([disabled])"),
+        picker.querySelectorAll<HTMLElement>('button:not([disabled]):not([tabindex="-1"])'),
       );
       if (focusables.length === 0) return;
       const first = focusables[0];
@@ -70,13 +88,8 @@ export function NoteIconInput({
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKey);
-      restoringFocusRef.current = true;
-      triggerRef.current?.focus();
-      window.setTimeout(() => {
-        restoringFocusRef.current = false;
-      }, 0);
     };
-  }, [open]);
+  }, [open, closeAndFocus]);
   const emojis = EMOJI_GROUPS[category]?.[1] ?? [];
   useEffect(() => {
     if (!open) return;
@@ -98,6 +111,7 @@ export function NoteIconInput({
     <div className="notes-icon-box">
       <input
         id={id}
+        ref={triggerRef}
         className={notebook ? "notes-field-input" : "notes-icon-input"}
         value={value}
         placeholder={notebook ? undefined : DEFAULT_NOTE_ICON}
@@ -106,21 +120,18 @@ export function NoteIconInput({
         aria-describedby={invalid ? `${id}-hint` : undefined}
         title={label}
         aria-haspopup="dialog"
+        aria-controls={open ? `${id}-picker` : undefined}
         aria-expanded={open}
         onChange={event => onChange(event.target.value)}
         onCompositionStart={onCompositionStart}
         onCompositionEnd={onCompositionEnd}
-        onFocus={event => {
-          triggerRef.current = event.currentTarget;
+        onFocus={() => {
           if (!restoringFocusRef.current) setOpen(true);
         }}
-        onClick={event => {
-          triggerRef.current = event.currentTarget;
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
       />
-      {open ? (
-        <div ref={containerRef} className="notes-emoji-picker" role="dialog" aria-label={label}>
+      {open ? createPortal(
+        <div ref={containerRef} id={`${id}-picker`} className="notes-emoji-picker" role="dialog" aria-label={label}>
           <div className="notes-emoji-tabs">
             {EMOJI_GROUPS.map(([name], index) => (
               <button
@@ -158,14 +169,15 @@ export function NoteIconInput({
                 tabIndex={index === activeIndex ? 0 : -1}
                 onClick={() => {
                   onChange(emoji);
-                  setOpen(false);
+                  closeAndFocus();
                 }}
               >
                 {emoji}
               </button>
             ))}
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   );

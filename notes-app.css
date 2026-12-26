@@ -1216,16 +1216,24 @@
 }
 
 .notes-emoji-picker {
-  position: absolute;
-  top: calc(100% + var(--space-1));
-  left: 0;
-  z-index: 40;
+  position: fixed;
+  top: calc(var(--notes-picker-edge) + var(--space-1));
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--notes-picker-room, 100dvh) - var(--space-4));
+  overflow: auto;
   width: min(360px, calc(100vw - var(--space-8)));
   padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-solid);
   box-shadow: var(--shadow-lg);
+}
+
+.notes-emoji-picker[data-above] {
+  top: auto;
+  bottom: calc(var(--notes-picker-edge) + var(--space-1));
 }
 
 .notes-emoji-tabs {
@@ -1254,6 +1262,7 @@
 
 .notes-emoji-grid {
   display: grid;
+  min-height: var(--control-height-md);
   grid-template-columns: repeat(8, 1fr);
   gap: var(--space-0-5);
   max-height: 220px;

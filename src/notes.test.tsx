@@ -4068,7 +4068,7 @@ describe("notes React components", () => {
     expect(iconInput?.getAttribute("aria-haspopup")).toBe("dialog");
     iconInput?.focus();
     await waitFor(() =>
-      expect(container.querySelector(".notes-emoji-picker")).toBeTruthy(),
+      expect(document.querySelector(".notes-emoji-picker")).toBeTruthy(),
     );
     expect(iconInput?.getAttribute("aria-expanded")).toBe("true");
     await waitFor(() =>
@@ -4079,7 +4079,7 @@ describe("notes React components", () => {
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
     await waitFor(() =>
-      expect(container.querySelector(".notes-emoji-picker")).toBeNull(),
+      expect(document.querySelector(".notes-emoji-picker")).toBeNull(),
     );
     expect(document.activeElement).toBe(iconInput);
   });
@@ -4094,11 +4094,11 @@ describe("notes React components", () => {
     ) as HTMLInputElement | null;
     iconInput?.focus();
     await waitFor(() =>
-      expect(container.querySelector(".notes-emoji-picker")).toBeTruthy(),
+      expect(document.querySelector(".notes-emoji-picker")).toBeTruthy(),
     );
     const focusables = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        ".notes-emoji-picker button:not([disabled])",
+      document.querySelectorAll<HTMLElement>(
+        '.notes-emoji-picker button:not([disabled]):not([tabindex="-1"])',
       ),
     );
     expect(focusables.length).toBeGreaterThan(1);
