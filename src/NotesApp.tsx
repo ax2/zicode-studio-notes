@@ -5,6 +5,7 @@ import { NoteEditorToolbar, ToolbarButton } from "./NoteEditorToolbar";
 import { isTreeItemVisible } from "./tree-navigation";
 import { notebookSubtreeIds } from "./notebook-tree";
 import { isMissingNoteError } from "./note-reference";
+import { NoteTitleLimitError, titleLimitMessage, titleTooLong } from "./note-text";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
@@ -1373,6 +1374,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
     if (editorPosition.current?.noteKey !== noteKey) editorPosition.current = null;
   }, [noteKey]);
   const titleRef = useRef<HTMLInputElement | null>(null);
+  const titleHintId = useId();
+  const invalidTitle = titleTooLong(draftTitle);
   const previewRef = useRef<HTMLElement | null>(null);
   const [outlineCollapsed, setOutlineCollapsed] = useState(true);
   const [linkQuery, setLinkQuery] = useState("");
@@ -1613,7 +1616,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
           enterKeyHint="next"
           autoComplete="off"
           autoCapitalize="sentences"
-          maxLength={200}
+          aria-invalid={invalidTitle || undefined}
+          aria-describedby={invalidTitle ? titleHintId : undefined}
           spellCheck
           onChange={(event) => editText({ title: event.target.value })}
           onCompositionStart={startComposition}
@@ -1630,6 +1634,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
         />
         <PinButton store={store} note={note} />
       </div>
+      {invalidTitle && <div className="notes-error-banner" id={titleHintId} role="alert">{titleLimitMessage()}</div>}
       <TagEditor
         store={store}
         tags={draftTags}
@@ -2073,7 +2078,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
           </span>
         </div>
       ) : null}
-      {saveState === "failed" && error && <div className="notes-error-banner" role="alert">{error.message}</div>}
+      {saveState === "failed" && error && !(error instanceof NoteTitleLimitError) &&
+        <div className="notes-error-banner" role="alert">{error.message}</div>}
       <footer className="notes-editor-footer">
         {pasteNotice?.noteKey === noteKey && <p className="ui-muted" role="status">{pasteNotice.message}</p>}
         <p className="notes-editor-stats">

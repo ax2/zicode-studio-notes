@@ -2,6 +2,22 @@ import { t } from "@zicode/studio-sdk";
 
 let graphemes: Intl.Segmenter | undefined;
 
+// Rust counts Unicode scalar values. Input maxlength counts UTF-16 units instead.
+export const maxTitleCharacters = 200;
+
+export function titleTooLong(value: string) {
+  const text = value.trim();
+  return text.length > maxTitleCharacters &&
+    (text.length > 2 * maxTitleCharacters || [...text].length > maxTitleCharacters);
+}
+
+export const titleLimitMessage = () =>
+  t("Shorten the title to {count} characters or fewer to save this note.").replace("{count}", String(maxTitleCharacters));
+
+export class NoteTitleLimitError extends Error {
+  constructor() { super(titleLimitMessage()); }
+}
+
 // Limits on UI text and filenames are UTF-16 lengths. Omit the entire
 // grapheme containing the first excluded unit, even for a multi-emoji sequence.
 export function textPrefix(value: string, limit: number, suffix = "") {

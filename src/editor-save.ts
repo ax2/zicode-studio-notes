@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import { isMissingNoteError } from "./note-reference";
+import { NoteTitleLimitError, titleTooLong } from "./note-text";
 import { conversationNoteTitle, DEFAULT_NOTE_ICON } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
@@ -47,6 +48,10 @@ export function createNoteEditorSave({
     const note = draft.selectedNote;
     if (!note || !draft.dirty) return;
     draft.cancelAutosave();
+    if (titleTooLong(draft.draftTitle)) {
+      set({ saveDisabled: true, saveState: "failed", error: draft.error ?? new NoteTitleLimitError() });
+      return;
+    }
     const fingerprint = editorFingerprint(draft);
     const title =
       draft.draftTitle.trim() && draft.draftTitle.trim() !== t("Untitled note")

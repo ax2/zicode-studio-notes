@@ -265,6 +265,7 @@ export default {
   "Move to notebook": "移动到笔记本",
   "No other notebooks": "没有其他笔记本",
   "Note title": "笔记标题",
+  "Shorten the title to {count} characters or fewer to save this note.": "标题过长，请缩短到 {count} 个字符以内再保存。",
   "Copy source URL": "复制来源链接",
   Captured: "剪藏于",
   "Write Markdown…": "使用 Markdown 编写…",

@@ -3332,7 +3332,7 @@ describe("notes React components", () => {
     },
   );
 
-  it("caps the note title length to the backend limit", async () => {
+  it("checks the title limit in Unicode code points without clipping the input", async () => {
     const store = storeWithGateway();
     await store.getState().load();
     await store.getState().selectNote(SNAPSHOT.notes[0]);
@@ -3340,7 +3340,15 @@ describe("notes React components", () => {
     const titleInput = document.querySelector(
       ".notes-title-input",
     ) as HTMLInputElement;
-    expect(titleInput.getAttribute("maxlength")).toBe("200");
+    expect(titleInput.hasAttribute("maxlength")).toBe(false);
+    const title = "湖".repeat(199) + "🌻";
+    fireEvent.change(titleInput, { target: { value: title } });
+    expect(titleInput.getAttribute("aria-invalid")).not.toBe("true");
+    fireEvent.change(titleInput, { target: { value: title + "雨" } });
+    expect(titleInput.value).toBe(title + "雨");
+    expect(titleInput.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(titleInput.getAttribute("aria-describedby")!)?.textContent).toContain("200");
+    store.getState().destroy();
   });
 
   it("switches to preview mode and renders markdown", async () => {
