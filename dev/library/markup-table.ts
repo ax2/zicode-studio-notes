@@ -1,8 +1,8 @@
-import { t } from "@zicode/studio-sdk";
+import { importMessage } from "./messages";
 import { tooLarge } from "./model";
 
 export function tableWarning() {
-  return t("Merged cells keep their text in the top left. Nested tables become text within a cell.");
+  return importMessage("Merged cells keep their text in the top left. Nested tables become text within a cell.");
 }
 
 function span(cell: Element, name: "rowspan" | "colspan") {

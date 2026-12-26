@@ -1,6 +1,7 @@
 import { t } from "@zicode/studio-sdk";
 import { textPrefix } from "../../src/note-text";
 import { stripMarkdown } from "../../src/notesLogic";
+import { importMessage } from "./messages";
 import { jexItems } from "./jex-archive";
 import { mapLinks } from "./links";
 import { readHtml } from "./markup";
@@ -45,10 +46,10 @@ function timestamp(...values: string[]) {
 }
 
 export async function readJoplin(file: File): Promise<Library> {
-  if (!/\.jex$/i.test(file.name)) throw new Error(t("Choose a TXT, HTML, JEX or ENEX file."));
+  if (!/\.jex$/i.test(file.name)) throw new Error(importMessage("Choose a TXT, HTML, JEX or ENEX file."));
   if (file.size > 70 * noteBytes) tooLarge();
   const bytes = new Uint8Array(await file.arrayBuffer().catch(() => {
-    throw new Error(t("Could not read the Joplin file. Choose it again and retry."));
+    throw new Error(importMessage("Could not read the Joplin file. Choose it again and retry."));
   }));
   const books = new Map<string, SourceBook>();
   const notes = new Map<string, ReturnType<typeof readItem>>();
@@ -147,17 +148,17 @@ export async function readJoplin(file: File): Promise<Library> {
     });
   }
   const warnings: string[] = [];
-  if (html) warnings.push(warning(t("Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change."), html));
+  if (html) warnings.push(warning(importMessage("Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change."), html));
   if (simplifiedTables) warnings.push(tableWarning());
-  if (emptyHtml) warnings.push(warning(t("HTML notes with no readable text ({count}) will keep their titles and metadata only."), emptyHtml));
-  if (media) warnings.push(warning(t("Skipped HTML media references ({count})."), media));
-  if (unsupportedLinks) warnings.push(warning(t("Kept the text of {count} unsupported link(s)."), unsupportedLinks));
-  if (encrypted) warnings.push(warning(t("Skipped {count} encrypted section(s)."), encrypted));
-  if (resources || metadata) warnings.push(warning(t("Attachments requiring Studio Desktop ({count}). Only text will be imported."), Math.max(resources, metadata)));
-  if (locked) warnings.push(warning(t("Skipped {count} locked or encrypted item(s)."), locked));
-  if (unsupported) warnings.push(warning(t("Skipped {count} unsupported or deleted item(s)."), unsupported));
-  if (orphaned) warnings.push(warning(t("{count} item(s) have no matching parent and will be placed at the top level."), orphaned));
-  if (missingLinks) warnings.push(warning(t("{count} unresolved link(s) will remain as written."), missingLinks));
+  if (emptyHtml) warnings.push(warning(importMessage("HTML notes with no readable text ({count}) will keep their titles and metadata only."), emptyHtml));
+  if (media) warnings.push(warning(importMessage("Skipped HTML media references ({count})."), media));
+  if (unsupportedLinks) warnings.push(warning(importMessage("Kept the text of {count} unsupported link(s)."), unsupportedLinks));
+  if (encrypted) warnings.push(warning(importMessage("Skipped {count} encrypted section(s)."), encrypted));
+  if (resources || metadata) warnings.push(warning(importMessage("Attachments requiring Studio Desktop ({count}). Only text will be imported."), Math.max(resources, metadata)));
+  if (locked) warnings.push(warning(importMessage("Skipped {count} locked or encrypted item(s)."), locked));
+  if (unsupported) warnings.push(warning(importMessage("Skipped {count} unsupported or deleted item(s)."), unsupported));
+  if (orphaned) warnings.push(warning(importMessage("{count} item(s) have no matching parent and will be placed at the top level."), orphaned));
+  if (missingLinks) warnings.push(warning(importMessage("{count} unresolved link(s) will remain as written."), missingLinks));
   return {
     books: [...books.values()], warnings,
     relink: (note, destination) => mapLinks(note.content, (target, wiki) =>

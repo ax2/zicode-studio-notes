@@ -1,6 +1,6 @@
-import { t } from "@zicode/studio-sdk";
 import { readMarkdownFile } from "../../src/read-markdown-file";
 import { readStudioMarkdown } from "../studio-markdown";
+import { importMessage } from "./messages";
 import { folderLinks, markdown } from "./folder-links";
 import {
   invalidLibrary, maxItems, noNotes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceBook,
@@ -63,7 +63,7 @@ export async function readFolder(files: File[]): Promise<Library> {
   }
   const notebooks = [...books.values()];
   const { ambiguous, relink } = folderLinks(root, notebooks);
-  const warnings = ignored ? [warning(t("{count} non-Markdown file(s) will be skipped. Use Studio Desktop for attachments."), ignored)] : [];
-  if (ambiguous) warnings.push(warning(t("Wiki links with multiple matches ({count}) will stay as written. Include a path or extension to choose the target."), ambiguous));
+  const warnings = ignored ? [warning(importMessage("{count} non-Markdown file(s) will be skipped. Use Studio Desktop for attachments."), ignored)] : [];
+  if (ambiguous) warnings.push(warning(importMessage("Wiki links with multiple matches ({count}) will stay as written. Include a path or extension to choose the target."), ambiguous));
   return { books: notebooks, warnings, relink };
 }
