@@ -2,23 +2,10 @@ import { useRef } from "react";
 import { t } from "@zicode/studio-sdk";
 import { NoteShortcutSection } from "./NoteShortcutSection";
 import { PinButton } from "./NotesControls";
-import { DEFAULT_NOTE_ICON, type Notebook, type NoteSummary } from "./notesLogic";
+import { DEFAULT_NOTE_ICON, type NoteSummary } from "./notesLogic";
+import { notebookPath } from "./notebook-tree";
 import type { NotesStore } from "./notesStore";
 import { referenceKey } from "./shortcut-repository";
-
-function notebookPath(id: string, notebooks: ReadonlyMap<string, Notebook>) {
-  const path: string[] = [];
-  const seen = new Set<string>();
-  let current: string | null | undefined = id;
-  while (current && !seen.has(current)) {
-    const notebook = notebooks.get(current);
-    if (!notebook) break;
-    seen.add(current);
-    path.unshift(notebook.title);
-    current = notebook.parentId;
-  }
-  return path.join(" / ") || id;
-}
 
 export function NoteQuickAccess({ store }: { store: NotesStore }) {
   const scope = store(state => state.shortcutsScope);

@@ -8,6 +8,7 @@ import { createNoteDraftRecovery, type NoteRecoveryState } from "./draft-recover
 import { createNoteDraftRepository, type NoteDraftRepository } from "./draft-repository";
 import { createEditorConflict } from "./editor-conflict";
 import { orderNotebooks, readNotebookLayout, reorderNotebooks, writeNotebookLayout } from "./notebook-layout";
+import { revealNotebook } from "./notebook-tree";
 import { createEditorMutations } from "./editor-mutations";
 import { createEditorNavigation } from "./editor-navigation";
 import { createNoteEditorSave, editorFingerprint } from "./editor-save";
@@ -585,6 +586,8 @@ export function createNotesStore(options: NotesStoreOptions) {
         set({
           selectedNote: note,
           selectedNotebookId: note.notebookId,
+          expandedNotebookIds: revealNotebook(get().snapshot.notebooks, note.notebookId, get().expandedNotebookIds),
+          expandedNavSections: new Map(get().expandedNavSections).set(t("Notebooks"), true),
           dirty: false,
           preview: true,
           mode: "library",
@@ -599,9 +602,6 @@ export function createNotesStore(options: NotesStoreOptions) {
             detail: { open: false },
           }),
         );
-        const expanded = new Set(get().expandedNotebookIds);
-        expanded.add(note.notebookId);
-        set({ expandedNotebookIds: expanded });
         get().syncDraftFromNote();
         return note;
       } catch (error) {

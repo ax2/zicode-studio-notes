@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
+import { notebookPath } from "./notebook-tree";
 import type { ExternalNotesPreview, NotesStore } from "./notesStore";
 
 type Book = ExternalNotesPreview["preview"][number];
@@ -12,17 +13,7 @@ function summarize(preview: Book[]) {
     notes += book.noteCount;
     attachments += book.attachmentCount;
     conflicts += book.conflicts?.length ?? 0;
-    const parents: string[] = [];
-    const seen = new Set([book.id]);
-    let id = book.parentId;
-    while (id && !seen.has(id)) {
-      seen.add(id);
-      const parent = byId.get(id);
-      if (!parent) break;
-      parents.unshift(parent.title);
-      id = parent.parentId;
-    }
-    const path = [...parents, book.title].join(" / ");
+    const path = notebookPath(book.id, byId);
     return { book, path, search: path.toLowerCase() };
   });
   return { notes, attachments, conflicts, rows };
