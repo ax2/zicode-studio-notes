@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import { readHtml } from "./markup";
+import { tableWarning } from "./markup-table";
 import { noNotes, validTitle, warning, type Library } from "./model";
 import { readTextFile } from "./text-file";
 
@@ -11,6 +12,7 @@ export async function readDocument(file: File): Promise<Library> {
   const page = /\.html?$/i.test(file.name) ? readHtml(raw) : null;
   if (page) {
     warnings.push(t("HTML is converted to Markdown. Layout, styles and interactive elements are omitted."));
+    if (page.simplifiedTables) warnings.push(tableWarning());
     if (page.media) warnings.push(warning(t("Skipped {count} media item(s)."), page.media));
     if (page.unsupportedLinks) warnings.push(warning(t("Kept the text of {count} unsupported link(s)."), page.unsupportedLinks));
   }
