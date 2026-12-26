@@ -6,7 +6,7 @@ import { getLocale, t } from "@zicode/studio-sdk";
 import { markUnresolvedWikilinks, openNoteLink, wikilinkMarkdown } from "./note-links";
 import { NotePreviewOutline } from "./NotePreviewOutline";
 import { noteTextColors } from "./note-markdown-color";
-import { buildHeadingOutline, NOTE_PREVIEW_READING_LINE, type OutlineEntry } from "./notesLogic";
+import { buildHeadingOutline, NOTE_PREVIEW_READING_LINE, type NoteSummary, type OutlineEntry } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
 
 function keepReadingPosition(article: HTMLElement) {
@@ -50,6 +50,7 @@ function keepReadingPosition(article: HTMLElement) {
 export function NotePreview({
   articleRef,
   content,
+  notes,
   notebookId,
   outlineCollapsed,
   store,
@@ -58,13 +59,13 @@ export function NotePreview({
 }: {
   articleRef: RefObject<HTMLElement | null>;
   content: string;
+  notes: NoteSummary[] | null;
   notebookId: string;
   outlineCollapsed: boolean;
   store: NotesStore;
   onSelection(): void;
   onToggleOutline(): void;
 }) {
-  const notes = store((state) => state.snapshot.notes);
   const locale = getLocale();
   const renderedContent = useRef<string | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[]>([]);

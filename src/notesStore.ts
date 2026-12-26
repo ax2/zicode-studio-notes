@@ -16,6 +16,7 @@ import { createNoteEditorSave, editorFingerprint } from "./editor-save";
 import { NoteFieldError, noteFieldIssue, NoteSizeError } from "./note-text";
 import { createEditorTransition } from "./editor-transition";
 import { notesImportError } from "./import-errors";
+import { linkLookup } from "./note-link-targets";
 import { createNoteRelationships, watchNoteRelationshipSelection } from "./note-relationships";
 import { isMissingNoteError, matchesNoteReference } from "./note-reference";
 import { createNoteShortcuts, type NoteShortcutState } from "./note-shortcuts";
@@ -212,6 +213,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   getWorkspaceId(): string;
   loadSummaryModels(): Promise<ModelToolChoice[]>;
   snapshot: NotesSnapshot;
+  linkLookup?: ReturnType<typeof linkLookup>;
   project: ProjectInfo | null;
   selectedNotebookId: string | null;
   selectedNote: Note | null;
@@ -516,7 +518,8 @@ export function createNotesStore(options: NotesStoreOptions) {
           ranks = snapshot.notebookOrder ?? readNotebookLayout(layoutScope()).notebookOrder;
         }
         snapshot.notebooks = orderNotebooks(snapshot.notebooks, ranks);
-        set({ snapshot, selectedNotebookId, selectedNote, notebookOrder: ranks });
+        set({ snapshot, selectedNotebookId, selectedNote, notebookOrder: ranks,
+          linkLookup: linkLookup(snapshot, state, gateway, scope) });
         if (freshOrder && ordering.saved === null && !ordering.triedMigration && ranks.some(id => snapshot.notebooks.some(book => book.id === id))) {
           ordering.triedMigration = true;
           persistOrder(snapshot.notebooks.map(book => book.id));
@@ -870,7 +873,7 @@ export function createNotesStore(options: NotesStoreOptions) {
         backlinks: [], similarNotes: [], relationshipLoading: false, relationshipError: null, relationshipIncomplete: false,
         mode: "library", editingNotebookId: null, summaryModel: null, capturing: false,
         pendingNote: null, focusTitleOnNextRender: false,
-        query: "", selectedTag: null, sourceOnly: false, ...readNotebookLayout(layoutScope()),
+        query: "", selectedTag: null, sourceOnly: false, linkLookup: undefined, ...readNotebookLayout(layoutScope()),
         trash: [], trashLoading: false, trashBusy: false, trashLoaded: false, trashError: null,
         workflowBusy: null, attachmentTarget: null, editorLocked: false, transferBusy: false, restoreError: null, externalImport: null, saveState: "idle", saveDisabled: true,
         selectedNote: null, selectedNotebookId: null, selectedNoteIds: [], selectMode: false, snapshot: { notebooks: [], notes: [], tags: [] },

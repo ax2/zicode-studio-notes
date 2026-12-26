@@ -7,7 +7,7 @@ const originalLinkTitles = new WeakMap<HTMLAnchorElement, string | null>();
 
 export function resolveNoteLink(
   href: string,
-  notes: NoteSummary[],
+  notes: NoteSummary[] | null,
   notebookId?: string,
 ): {
   note?: NoteSummary;
@@ -24,6 +24,7 @@ export function resolveNoteLink(
   const reference = REFERENCE.exec(value);
   if (reference)
     return { target: { notebookId: reference[1].toLowerCase(), id: reference[2].toLowerCase() } };
+  if (!notes) return {};
   const matches = notes.filter(
     (note) => note.title.trim().toLowerCase() === value.trim().toLowerCase(),
   );
@@ -71,9 +72,16 @@ export function wikilinkMarkdown(content: string): string {
     .join("\n");
 }
 
+function unresolvedMessage(notes: NoteSummary[] | null, ambiguous?: boolean, locale = getLocale()) {
+  if (!notes) return t("Cannot check this title right now. Clear the search and filters to try again.", locale);
+  return ambiguous
+    ? t("Several notes have this title. Use a note ID link to choose the target.", locale)
+    : t("This note does not exist yet", locale);
+}
+
 export function markUnresolvedWikilinks(
   root: HTMLElement,
-  notes: NoteSummary[],
+  notes: NoteSummary[] | null,
   notebookId?: string,
   locale = getLocale(),
 ): void {
@@ -90,25 +98,18 @@ export function markUnresolvedWikilinks(
     }
     if (!originalLinkTitles.has(anchor))
       originalLinkTitles.set(anchor, anchor.getAttribute("title"));
-    anchor.title = result.ambiguous
-      ? t("Several notes have this title. Use a note ID link to choose the target.", locale)
-      : t("This note does not exist yet", locale);
+    anchor.title = unresolvedMessage(notes, result.ambiguous, locale);
   }
 }
 
 export function openNoteLink(
   href: string,
-  notes: NoteSummary[],
+  notes: NoteSummary[] | null,
   notebookId: string,
   open: (bookId: string, noteId: string) => Promise<void>,
   notify: (message: string) => void,
 ): void {
   const result = resolveNoteLink(href, notes, notebookId);
   if (result.target) void open(result.target.notebookId, result.target.id);
-  else
-    notify(
-      result.ambiguous
-        ? t("Several notes have this title. Use a note ID link to choose the target.")
-        : t("This note does not exist yet"),
-    );
+  else notify(unresolvedMessage(notes, result.ambiguous));
 }
