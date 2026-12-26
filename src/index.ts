@@ -53,6 +53,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
   const store = createNotesStore({ ...options, draftRepository, shortcutRepository });
   const stopNoticeReset = options.clearNotice && store.subscribe((state, previous) => {
     if ((state.transferBusy && !previous.transferBusy) ||
+        (state.error && state.error !== previous.error) ||
         (state.pendingNote && !previous.pendingNote) ||
         (state.dirty && !previous.dirty) ||
         state.selectedNote?.id !== previous.selectedNote?.id ||

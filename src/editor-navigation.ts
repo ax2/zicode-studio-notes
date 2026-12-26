@@ -1,6 +1,7 @@
 import { t } from "@zicode/studio-sdk";
 import type { EditorTransitionGuard } from "./editor-transition";
 import { isMissingNoteError } from "./note-reference";
+import { duplicateNoteTitle } from "./note-text";
 import { DEFAULT_NOTE_ICON, DEFAULT_NOTEBOOK_ICON } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 
@@ -33,14 +34,15 @@ export function createEditorNavigation({
         ticket.workspaceId,
         notebookId,
         {
-          title: `${state.draftTitle.trim() || note.title} (${t("Duplicate")})`,
+          title: duplicateNoteTitle(state.draftTitle.trim() || note.title),
           content: state.draftContent,
           tags: [...state.draftTags],
           icon: state.draftIcon.trim() || DEFAULT_NOTE_ICON,
         },
       );
       if (!ticket.isCurrent()) return;
-      if (ticket.unchanged()) {
+      const openCopy = ticket.unchanged();
+      if (openCopy) {
         const expanded = new Set(get().expandedNotebookIds);
         expanded.add(notebookId);
         set({
@@ -64,7 +66,7 @@ export function createEditorNavigation({
         );
       }
       await get().load();
-      if (ticket.isCurrent()) notify(t("Note duplicated"));
+      if (openCopy && ticket.isCurrent() && !get().error) notify(t("Note duplicated"));
     } catch (error) {
       if (ticket.isCurrent()) set({ error: localize(error) });
     } finally {

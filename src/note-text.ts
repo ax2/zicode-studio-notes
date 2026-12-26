@@ -27,6 +27,16 @@ export function textPrefix(value: string, limit: number, suffix = "") {
   return value.slice(0, boundary) + suffix;
 }
 
+export function duplicateNoteTitle(value: string) {
+  const suffix = ` (${t("Duplicate")})`;
+  const room = maxTitleCharacters - [...suffix].length;
+  const characters = [...value];
+  if (characters.length <= room) return value + suffix;
+  // Reserve a scalar for the ellipsis, then find the enclosing grapheme in UTF-16.
+  const offset = characters.slice(0, room - 1).join("").length;
+  return textPrefix(value, offset, "…") + suffix;
+}
+
 export function conversationNoteTitle(value: string): string {
   const line = String(value).split(/\r?\n/).find(part => part.trim())?.trim();
   if (!line) return t("Conversation");
