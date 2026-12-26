@@ -1,7 +1,8 @@
 import { t } from "@zicode/studio-sdk";
 import type { Note, Notebook } from "../../src/notesLogic";
 import type { ExternalNotesPreview } from "../../src/notesStore";
-import { invalidLibrary, noteBytes, snapshotBytes, tooLarge, type Library } from "./model";
+import { checkNoteFileSize } from "../note-file-size";
+import { invalidLibrary, snapshotBytes, tooLarge, type Library } from "./model";
 import { review, type Collection } from "./review";
 
 export type ImportResult = ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number; note?: Note };
@@ -36,12 +37,13 @@ function materialize(library: Library, skip: Map<string, Note | null>) {
     for (const note of book.notes) {
       if (skip.has(note.key)) continue;
       const content = library.relink(note, destination);
-      if (new TextEncoder().encode(content).length > noteBytes) tooLarge();
-      notes.push({
+      const entry = {
         ...destinations.get(note.key)!, title: note.title, content, tags: note.tags,
         createdAt: note.createdAt ?? now, updatedAt: note.updatedAt ?? note.createdAt ?? now,
         version: crypto.randomUUID(),
-      });
+      };
+      checkNoteFileSize(entry, book.title);
+      notes.push(entry);
     }
   }
   return { notebooks, notes };

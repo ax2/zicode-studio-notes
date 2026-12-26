@@ -1,4 +1,5 @@
 import { t } from "@zicode/studio-sdk";
+import { maxNoteBytes } from "../../src/note-text";
 
 export interface SourceNote {
   key: string;
@@ -24,7 +25,7 @@ export interface Library {
   relink(note: SourceNote, destination: (key: string) => string | undefined): string;
 }
 
-export const noteBytes = 1024 * 1024;
+export const noteBytes = maxNoteBytes;
 export const snapshotBytes = 4 * noteBytes;
 export const maxItems = 4096;
 

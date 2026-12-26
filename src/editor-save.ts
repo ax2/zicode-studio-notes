@@ -1,6 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import { isMissingNoteError } from "./note-reference";
-import { NoteFieldError, noteFieldIssue } from "./note-text";
+import { noteFieldIssue } from "./note-text";
 import { conversationNoteTitle, DEFAULT_NOTE_ICON } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
@@ -48,9 +48,9 @@ export function createNoteEditorSave({
     const note = draft.selectedNote;
     if (!note || !draft.dirty || draft.pendingTag?.invalid) return;
     draft.cancelAutosave();
-    const fieldIssue = noteFieldIssue(draft.draftTitle, draft.draftIcon);
+    const fieldIssue = noteFieldIssue(draft.draftTitle, draft.draftIcon, draft.draftContent);
     if (fieldIssue) {
-      set({ saveDisabled: true, saveState: "failed", error: draft.error ?? new NoteFieldError(fieldIssue) });
+      set({ saveDisabled: true, saveState: "failed", error: fieldIssue });
       return;
     }
     const fingerprint = editorFingerprint(draft);

@@ -7,7 +7,7 @@ import { NoteEditorToolbar, ToolbarButton } from "./NoteEditorToolbar";
 import { isTreeItemVisible } from "./tree-navigation";
 import { notebookSubtreeIds } from "./notebook-tree";
 import { isMissingNoteError } from "./note-reference";
-import { iconIssue, NoteFieldError, titleLimitMessage, titleTooLong } from "./note-text";
+import { iconIssue, NoteFieldError, NoteSizeError, titleLimitMessage, titleTooLong } from "./note-text";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
@@ -1041,6 +1041,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   }, [noteKey]);
   const titleRef = useRef<HTMLInputElement | null>(null);
   const titleHintId = useId();
+  const sizeHintId = useId();
+  const invalidSize = saveState === "failed" && error instanceof NoteSizeError;
   const iconId = useId();
   const invalidTitle = titleTooLong(draftTitle);
   const previewRef = useRef<HTMLElement | null>(null);
@@ -1254,7 +1256,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
       {editorLocked && <p className="ui-muted" role="status">{t("Finishing the note operation. Editing will resume shortly.")}</p>}
     <section className={hidden ? undefined : "notes-editor"} hidden={hidden} inert={editorLocked || hidden} aria-busy={editorLocked}>
       {!hidden && <NoteEditorToolbar store={store} note={note} />}
-      {error && saveState !== "failed" && <div className="notes-error-banner" role="alert">{error.message}</div>}
+      {error && (saveState !== "failed" || invalidSize) &&
+        <div className="notes-error-banner" id={invalidSize ? sizeHintId : undefined} role="alert">{error.message}</div>}
       <div className="notes-title-row">
         <NoteIconInput key={noteKey} hidden={hidden} id={iconId} value={draftIcon} onChange={icon => editText({ icon })}
           onCompositionStart={startComposition} onCompositionEnd={endComposition} />
@@ -1503,6 +1506,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
         <textarea
           ref={attachContent}
           className="notes-content-input"
+          aria-invalid={invalidSize || undefined}
+          aria-describedby={invalidSize ? sizeHintId : undefined}
           value={draftContent}
           placeholder={t("Write Markdown…")}
           aria-label={t("Note content")}
