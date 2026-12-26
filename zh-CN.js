@@ -319,6 +319,7 @@ export default {
   "TXT and HTML files must not exceed 1 MiB.": "TXT 和 HTML 文件不能超过 1 MiB。",
   "Evernote exports must not exceed 8 MiB in standalone mode.": "独立版目前支持 8 MiB 以内的印象笔记导出文件。",
   "Import Markdown into this notebook": "导入 Markdown 到当前笔记本",
+  "Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes.": "导入工具未能加载，请重新选择文件或文件夹。如需刷新页面，请先保存修改，并导出需要保留的内存笔记。",
   "Import folder must contain 1 to 4,096 files within 64 MiB": "导入文件夹须包含 1 到 4,096 个文件，总大小不超过 64 MiB",
   "Notes import preview": "笔记导入预览",
   "Possible duplicates": "可能重复",
