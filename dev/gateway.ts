@@ -1,5 +1,6 @@
 import type { Note, Notebook, TrashEntry } from "../src/notesLogic";
 import { matchesNoteReference } from "../src/note-reference";
+import { textPrefix } from "../src/note-text";
 import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
@@ -150,7 +151,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
         (!query || [n.title, n.content, ...n.tags].join(" ").toLocaleLowerCase().includes(query)));
       return { snapshot: {
         notebooks: state.books.map(b => ({ ...b, noteCount: state.notes.filter(n => n.notebookId === b.id).length })),
-        notes: notes.map(({content, ...n}) => ({...n, snippet: content.slice(0, 120)})),
+        notes: notes.map(({content, ...n}) => ({...n, snippet: textPrefix(content, 120)})),
         taggedNotes: state.notes.map(({id,notebookId,title,tags}) => ({id,notebookId,title,tags})),
         tags: [...new Set(state.notes.flatMap(n => n.tags))], notebookOrder: state.order,
       } };

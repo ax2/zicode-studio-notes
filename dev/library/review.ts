@@ -1,15 +1,11 @@
 import type { Note, Notebook } from "../../src/notesLogic";
 import type { ExternalNotesPreview } from "../../src/notesStore";
 import { notebookPath } from "../../src/notebook-tree";
+import { textPrefix } from "../../src/note-text";
 import { invalidLibrary, noteBytes, tooLarge, type Library } from "./model";
 
 export type Collection = { books: Notebook[]; notes: Note[] };
 const normalize = (value: string) => value.trim().toLowerCase();
-
-function excerpt(value: string, length: number) {
-  if (value.length <= length) return value;
-  return value.slice(0, length).replace(/[\ud800-\udbff]$/, "") + "…";
-}
 
 function paths(books: Notebook[], incoming = false) {
   const byId = new Map(books.map(book => [book.id, book]));
@@ -90,7 +86,7 @@ export async function review(library: Library, state: Collection) {
       id: book.key, title: book.title, parentId: book.parent, noteCount: book.notes.length,
       attachmentCount: 0, titleExists: existing.has(path), conflicts,
       entries: library.singleDocument ? undefined : book.notes.map(note => ({
-        title: note.title, snippet: excerpt(note.content.trim(), 120).replace(/\s+/g, " "),
+        title: note.title, snippet: textPrefix(note.content.trim(), 120, "…").replace(/\s+/g, " "),
       })),
     };
   });
@@ -103,7 +99,7 @@ export async function review(library: Library, state: Collection) {
     digest: await digest([library.books, library.warnings, preview, versions, targetNotebooks]),
     preview, warnings: library.warnings, targetNotebooks,
     sample: library.singleDocument && first
-      ? { title: first.title, text: excerpt(first.content, 420) }
+      ? { title: first.title, text: textPrefix(first.content, 420, "…") }
       : undefined,
   };
   return { report, matches };
