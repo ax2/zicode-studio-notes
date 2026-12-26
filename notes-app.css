@@ -168,6 +168,8 @@
   color: var(--text-primary);
 }
 
+.notes-nav[inert] { opacity: 0.55; }
+
 .notes-nav-section {
   border-top: 1px solid var(--border);
 }

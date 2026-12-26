@@ -58,6 +58,7 @@ import {
 import type { NotesStore } from "./notesStore";
 
 export function NotesNav({ store }: { store: NotesStore }) {
+  const reviewing = store(state => state.externalImport !== null);
   const query = store((state) => state.query);
   const setQuery = store((state) => state.setQuery);
   const selectMode = store((state) => state.selectMode);
@@ -141,7 +142,7 @@ export function NotesNav({ store }: { store: NotesStore }) {
   };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: arrow-key navigation container for the tree; items remain individually keyboard-activatable
-    <div className="notes-nav" ref={navRef} onKeyDown={handleNavKeydown}>
+    <div className="notes-nav" ref={navRef} inert={reviewing} onKeyDown={handleNavKeydown}>
       <div className="notes-search-wrap">
         <input
           type="search"
