@@ -1,6 +1,7 @@
 import type { Note, Notebook, TrashEntry } from "../src/notesLogic";
 import { matchesNoteReference } from "../src/note-reference";
 import { textPrefix } from "../src/note-text";
+import { tagListError } from "../src/note-tags";
 import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
@@ -139,6 +140,8 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
   const create: NotesGatewayLike["create"] = (_, __, notebookId, params) => access(true, state => {
     book(state, notebookId);
     validate(params.title);
+    const tagError = tagListError(params.tags ?? []);
+    if (tagError) throw new Error(tagError);
     const note = { content: "", tags: [], ...params, notebookId, id: id(), version: id(), createdAt: now(), updatedAt: now() };
     state.notes.unshift(note);
     return { note };
@@ -194,6 +197,8 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     create,
     save: (_, __, input) => access(true, state => {
       validate(input.title);
+      const tagError = tagListError(input.tags ?? []);
+      if (tagError) throw new Error(tagError);
       const note = findForWrite(state, input.notebookId, input.id, input.version);
       // Only a move can change the history used to resolve a recovery link.
       const { previousNotebookIds: _history, ...fields } = input;

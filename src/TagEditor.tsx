@@ -1,6 +1,7 @@
 import { isImeComposing, t } from "@zicode/studio-sdk";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./NotesControls";
+import { nextTagError } from "./note-tags";
 import { allTagSuggestions, ICONS, TAG_ICON_FALLBACK, tagIcon } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
 
@@ -15,6 +16,7 @@ export function TagEditor({
 }) {
   const snapshotTags = store((state) => state.snapshot.tags);
   const suggestionsId = useId();
+  const hintId = useId();
   const [input, setInput] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -23,7 +25,8 @@ export function TagEditor({
   const pool = allTagSuggestions(snapshotTags).filter(
     (name) => !tags.includes(name) && (!input.trim() || name.toLowerCase().includes(input.trim().toLowerCase())),
   );
-  const candidate = input.trim().replace(/^#/, "");
+  const candidate = input.trim().replace(/^#/, "").trim();
+  const error = nextTagError(tags, candidate);
   if (
     candidate &&
     pool.length === 0 &&
@@ -33,31 +36,49 @@ export function TagEditor({
     pool.unshift(candidate);
   }
   const visiblePool = pool.slice(0, 16);
-  const reset = () => {
+  const suggesting = !error && showSuggestions && visiblePool.length > 0;
+  const reset = useCallback(() => {
     setInput("");
     setShowSuggestions(false);
     setActiveIndex(-1);
-  };
+  }, []);
   const addTag = useCallback((value: string) => {
-    const name = value.trim().replace(/^#/, "");
+    const name = value.trim().replace(/^#/, "").trim();
+    if (nextTagError(tags, name)) {
+      setInput(value);
+      setActiveIndex(-1);
+      setShowSuggestions(false);
+      return;
+    }
     if (name && !tags.includes(name)) onChange([...tags, name]);
     reset();
-  }, [tags, onChange]);
+  }, [tags, onChange, reset]);
+  const hadError = useRef(false);
+  useLayoutEffect(() => {
+    inputRef.current?.setCustomValidity(error);
+    const state = store.getState();
+    if (hadError.current && !error && state.mode === "library" && state.dirty) state.scheduleAutosave();
+    hadError.current = !!error;
+  }, [error, store]);
   // A save or a navigation shortcut may run before blur. Keep the partial text
   // local until confirmation, without autosaving a half-typed suggestion.
   useLayoutEffect(() => {
     if (!input.trim() || store.getState().mode !== "library") return;
-    const commitTagInput = () => {
-      if (composingRef.current) return false;
-      addTag(input);
-      return true;
+    const pendingTag = {
+      invalid: !!error,
+      commit() {
+        if (composingRef.current || error) return false;
+        addTag(input);
+        return true;
+      },
     };
-    store.setState({ commitTagInput });
+    store.setState({ pendingTag });
     return () => {
-      if (store.getState().commitTagInput === commitTagInput) store.setState({ commitTagInput: null });
+      if (store.getState().pendingTag === pendingTag) store.setState({ pendingTag: null });
     };
-  }, [store, input, addTag]);
-  return (
+  }, [store, input, error, addTag]);
+  return <>
+    {error && <div className="notes-error-banner" id={hintId} role="alert">{error}</div>}
     <div className="notes-tag-editor">
       <span className="notes-tag-input-icon">{TAG_ICON_FALLBACK}</span>
       <div className="notes-tag-chips">
@@ -95,7 +116,9 @@ export function TagEditor({
         aria-label={t("Add tag")}
         role="combobox"
         aria-autocomplete="list"
-        aria-expanded={showSuggestions && pool.length > 0}
+        aria-expanded={suggesting}
+        aria-invalid={!!error || undefined}
+        aria-describedby={error ? hintId : undefined}
         aria-controls={suggestionsId}
         aria-activedescendant={
           activeIndex >= 0 ? `${suggestionsId}-option-${activeIndex}` : undefined
@@ -119,6 +142,7 @@ export function TagEditor({
         }}
         onKeyDown={(event) => {
           if (isImeComposing(event.nativeEvent, composingRef.current)) return;
+          if (error && (event.key === "ArrowDown" || event.key === "ArrowUp")) return;
           if (event.key === "Enter" || event.key === ",") {
             event.preventDefault();
             if (activeIndex >= 0 && visiblePool[activeIndex]) {
@@ -153,7 +177,7 @@ export function TagEditor({
           }
         }}
       />
-      {showSuggestions && pool.length > 0 ? (
+      {suggesting ? (
         <div id={suggestionsId} className="notes-tag-suggestions" role="listbox" aria-label={t("Add tag")}>
           {visiblePool.map((name, index) => (
             <button
@@ -177,5 +201,5 @@ export function TagEditor({
         </div>
       ) : null}
     </div>
-  );
+  </>;
 }

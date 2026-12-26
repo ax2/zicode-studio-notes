@@ -255,7 +255,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   draftIcon: string;
   draftContent: string;
   draftTags: string[];
-  commitTagInput: (() => boolean) | null;
+  pendingTag: { invalid: boolean; commit(): boolean } | null;
   backlinks: NoteBacklink[];
   similarNotes: SimilarNote[];
   saveDisabled: boolean;
@@ -468,7 +468,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     draftIcon: "",
     draftContent: "",
     draftTags: [],
-    commitTagInput: null,
+    pendingTag: null,
     relationshipLoading: false, relationshipError: null, relationshipIncomplete: false,
     backlinks: [],
     similarNotes: [],
@@ -507,7 +507,7 @@ export function createNotesStore(options: NotesStoreOptions) {
         const selectionChanged = live.selectedNote?.id !== state.selectedNote?.id || live.selectedNote?.notebookId !== state.selectedNote?.notebookId;
         // A filtered or bounded list cannot prove that the open note was deleted.
         if (!((preserveSelection || selectionChanged) && selectedNote)) {
-          if (!live.dirty) selectedNote = null;
+          if (!live.dirty && !live.pendingTag) selectedNote = null;
         }
         let ranks = live.notebookOrder;
         const freshOrder = orderIdleAtStart && !ordering.pending && orderRevision === ordering.revision && snapshot.notebookOrder !== undefined;
@@ -527,7 +527,7 @@ export function createNotesStore(options: NotesStoreOptions) {
           const currentState = get();
           return current() && selection === noteSelectionSequence && view === editorViewRevision &&
             !currentState.dirty && !currentState.editorLocked && !currentState.transferBusy && !currentState.pendingNote &&
-            !currentState.attachmentTarget && !currentState.editorConflict &&
+            !currentState.pendingTag && !currentState.attachmentTarget && !currentState.editorConflict &&
             editorFingerprint(currentState) === editor &&
             currentState.selectedNote === state.selectedNote &&
             currentState.selectedNote?.id === state.selectedNote?.id &&
@@ -569,7 +569,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     },
 
     async selectNote(summary) {
-      if (get().editorLocked || get().pendingNote) return;
+      if (get().editorLocked || get().pendingNote || get().pendingTag?.invalid) return;
       const scope = operationScope.capture();
       const request = ++noteSelectionSequence;
       const view = editorViewRevision;
@@ -577,7 +577,7 @@ export function createNotesStore(options: NotesStoreOptions) {
       const sameView = () => current() && view === editorViewRevision;
       await get().saveEditor(true);
       if (!sameView()) return;
-      if (get().dirty || get().editorLocked) { set({ loading: false }); return; }
+      if (get().dirty || get().editorLocked || get().pendingTag) { set({ loading: false }); return; }
       const editor = editorFingerprint(get());
       set({ loading: true, error: null });
       try {
@@ -588,7 +588,7 @@ export function createNotesStore(options: NotesStoreOptions) {
           summary.id,
         );
         if (!sameView() || get().editorLocked) return;
-        if (get().dirty || editorFingerprint(get()) !== editor) {
+        if (get().dirty || get().pendingTag || editorFingerprint(get()) !== editor) {
           set({ error: new Error(t("The editor changed while opening a note. Save your edits and open the link again.")) });
           return;
         }

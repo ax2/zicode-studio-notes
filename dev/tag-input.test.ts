@@ -40,7 +40,7 @@ async function openEditor() {
     await app.openNote(original.notebookId, original.id);
     await waitFor(() => expect(field()).toBeTruthy());
   } catch (error) { dispose(); throw error; }
-  return { mount, get, list, save, create, field, chips, type, key, notify, dispose };
+  return { app, gateway, mount, get, list, save, create, field, chips, type, key, notify, dispose };
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -126,5 +126,102 @@ it("waits for IME confirmation and preserves the tag if saving fails", async () 
     expect(f.chips()).toEqual(["示例", "春"]);
     f.key("s", true);
     await waitFor(async () => expect((await f.get()).tags).toEqual(["示例", "春"]));
+  } finally { f.dispose(); }
+});
+
+it("retains an overlong tag for correction through save, blur and navigation", async () => {
+  const f = await openEditor();
+  try {
+    const original = await f.get();
+    const over = "🌷".repeat(64) + "尾";
+    f.type(over);
+    expect(f.field().getAttribute("aria-invalid")).toBe("true");
+    const hint = f.field().getAttribute("aria-describedby");
+    expect(document.getElementById(hint!)?.textContent).toContain("64");
+    f.key("Enter");
+    fireEvent.blur(f.field());
+    expect(f.chips()).toEqual(["示例"]);
+    expect(f.field().value).toBe(over);
+    f.key("s", true);
+    f.key("n", true);
+    f.key("d", true);
+    expect(await f.app.canDeactivate()).toBe(false);
+    expect(f.save).not.toHaveBeenCalled();
+    expect(f.create).not.toHaveBeenCalled();
+    expect(await f.get()).toEqual(original);
+    f.type("🌷".repeat(64));
+    expect(f.field().hasAttribute("aria-invalid")).toBe(false);
+    f.key("s", true);
+    await waitFor(async () => expect((await f.get()).tags).toEqual(["示例", "🌷".repeat(64)]));
+    expect(await f.app.canDeactivate()).toBe(true);
+  } finally { f.dispose(); }
+});
+
+it("keeps the invalid field when a previously requested note arrives", async () => {
+  const f = await openEditor();
+  let resume!: () => void;
+  const paused = new Promise<void>(resolve => { resume = resolve; });
+  try {
+    const before = await f.get();
+    const { sceneId, workspaceId } = target;
+    const { note } = await f.gateway.create(sceneId, workspaceId, before.notebookId, {
+      title: "另一本", content: "相邻的笔记", tags: [],
+    });
+    const get = f.gateway.get.bind(f.gateway);
+    const delayed = vi.spyOn(f.gateway, "get").mockImplementationOnce(async (...args) => {
+      await paused;
+      return get(...args);
+    });
+    const opening = f.app.openNote(note.notebookId, note.id);
+    await waitFor(() => expect(delayed).toHaveBeenCalledOnce());
+    f.type("新".repeat(65));
+    resume();
+    await opening;
+    expect(f.field().value).toBe("新".repeat(65));
+    expect(f.mount.querySelector<HTMLInputElement>(".notes-title-input")?.value).toBe(before.title);
+    expect(f.save).not.toHaveBeenCalled();
+  } finally { resume(); f.dispose(); }
+});
+
+it("accepts tag 20, rejects 21, and allows an existing tag or a removal", async () => {
+  const f = await openEditor();
+  try {
+    for (let i = 2; i <= 20; i++) {
+      f.type("植物" + i);
+      f.key("Enter");
+    }
+    expect(f.chips()).toHaveLength(20);
+    f.type("植物20");
+    f.key("Enter");
+    expect(f.field().value).toBe("");
+    expect(f.chips()).toHaveLength(20);
+    f.type("松树");
+    f.key(",");
+    expect(f.field().value).toBe("松树");
+    expect(f.chips()).toHaveLength(20);
+    expect(f.mount.querySelector("[role=alert]")?.textContent).toContain("20");
+    f.key("s", true);
+    expect(f.save).not.toHaveBeenCalled();
+    fireEvent.click(f.mount.querySelector('[data-tag-chip="植物2"] button')!);
+    expect(f.field().hasAttribute("aria-invalid")).toBe(false);
+    f.key("s", true);
+    await waitFor(async () => expect((await f.get()).tags).toContain("松树"));
+    expect((await f.get()).tags).toHaveLength(20);
+    expect((await f.get()).tags).not.toContain("植物2");
+  } finally { f.dispose(); }
+});
+
+it("prevents invalid tag lists from bypassing the form in the development gateway", async () => {
+  const f = await openEditor();
+  try {
+    const original = await f.get();
+    const { sceneId, workspaceId } = target;
+    const tags = Array.from({ length: 21 }, (_, index) => "花" + index);
+    await expect(f.gateway.save(sceneId, workspaceId, { ...original, tags })).rejects.toThrow("20");
+    await expect(f.gateway.create(sceneId, workspaceId, original.notebookId, {
+      title: "无效标签", content: "正文", tags: ["🌻".repeat(65)],
+    })).rejects.toThrow("64");
+    expect(await f.get()).toEqual(original);
+    expect(await f.list()).toHaveLength(1);
   } finally { f.dispose(); }
 });

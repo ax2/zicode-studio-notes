@@ -33,7 +33,7 @@ export function createEditorTransition({
   return {
     async prepare(creation?: symbol): Promise<EditorTransition | null> {
       const scope = capture();
-      const active = () => scope.isCurrent() && get().pendingNote?.id === creation;
+      const active = () => scope.isCurrent() && get().pendingNote?.id === creation && !get().pendingTag?.invalid;
       if (!active() || get().editorLocked || get().transferBusy) return null;
       const previous = get();
       try {

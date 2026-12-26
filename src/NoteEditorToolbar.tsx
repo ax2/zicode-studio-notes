@@ -16,9 +16,10 @@ function focusMenuItem(item: HTMLElement | null) {
 
 export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: Note }) {
   const preview = store(state => state.preview);
-  const pendingTag = store(state => !!state.commitTagInput);
+  const pendingTag = store(state => !!state.pendingTag);
+  const invalidTag = store(state => !!state.pendingTag?.invalid);
   const dirty = store(state => state.dirty) || pendingTag;
-  const saveDisabled = (store(state => state.saveDisabled) && !pendingTag) || !dirty;
+  const saveDisabled = (store(state => state.saveDisabled) && !pendingTag) || !dirty || invalidTag;
   const savedState = store(state => state.saveState);
   const saveState = pendingTag && (savedState === "idle" || savedState === "saved") ? "dirty" : savedState;
   const editorLocked = store(state => state.editorLocked);
@@ -94,7 +95,7 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
           <ToolbarButton label={t("Save")} icon={ICONS.save} className="notes-save" variant="ui-button--primary"
             ariaDisabled={saveDisabled} busy={saveState === "saving"} hint="Ctrl+S"
             onClick={() => {
-              if (!saveDisabled && store.getState().commitTagInput?.() !== false) void store.getState().saveEditor();
+              if (!saveDisabled && store.getState().pendingTag?.commit() !== false) void store.getState().saveEditor();
             }} />
           <span className="notes-save-state" data-save-state={saveState} aria-live="polite">{status}</span>
           <ToolbarButton label={t("More actions")} icon={ICONS.more} className="notes-more-btn" variant="ui-button--ghost"

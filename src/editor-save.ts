@@ -46,7 +46,7 @@ export function createNoteEditorSave({
     if (!scope.isCurrent()) return;
     const draft = get();
     const note = draft.selectedNote;
-    if (!note || !draft.dirty) return;
+    if (!note || !draft.dirty || draft.pendingTag?.invalid) return;
     draft.cancelAutosave();
     if (titleTooLong(draft.draftTitle)) {
       set({ saveDisabled: true, saveState: "failed", error: draft.error ?? new NoteTitleLimitError() });

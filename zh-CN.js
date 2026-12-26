@@ -216,6 +216,9 @@ export default {
   "Note saved": "笔记已保存",
   "Duplicate note": "创建副本",
   "Note duplicated": "已创建副本",
+  "A note can have up to {count} tags. Remove a tag or cancel this entry.":
+    "每篇笔记最多 {count} 个标签。请移除一个已有标签，或取消本次输入。",
+  "Use 1 to {count} characters per tag.": "每个标签需包含 1 至 {count} 个字符。",
   "This page is already in your notes": "该页面已存在于笔记中",
   "Capture preview": "采集预览",
   "Extracted content": "提取到的内容",

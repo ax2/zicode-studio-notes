@@ -42,7 +42,8 @@ export function createNewNoteAction({ get, set, capture, guard, gateway, localiz
   let untouched: Note | undefined;
   return async function newNote(destination?: string) {
     const previous = get();
-    if (previous.pendingNote || previous.editorLocked || previous.transferBusy || previous.externalImport) return;
+    if (previous.pendingNote || previous.pendingTag?.invalid || previous.editorLocked ||
+        previous.transferBusy || previous.externalImport) return;
     // Only coalesce repeated shortcuts in the same, still untouched editor.
     if (!destination && untouched && previous.selectedNote === untouched && !previous.dirty &&
         previous.mode === "library" && !previous.preview && previous.selectedNotebookId === untouched.notebookId) {
