@@ -1,0 +1,50 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from "vitest";
+
+const scope = ["programming", "standalone"] as const;
+
+afterEach(() => {
+  vi.doUnmock("./library/import");
+  vi.resetModules();
+});
+
+it("loads the library importer once, only after the first library selection", async () => {
+  const load = vi.fn(async () => vi.importActual("./library/import"));
+  vi.doMock("./library/import", load);
+  const { createGateway } = await import("./gateway");
+  const api = createGateway(false);
+  const snapshot = async () => (await api.list(...scope, {})).snapshot!;
+  const book = (await snapshot()).notebooks[0];
+  const { note } = await api.create(...scope, book.id, { title: "冬日" });
+  await api.save(...scope, { ...note, content: "整理行李。" });
+  await api.importMarkdown(...scope, book.id, "计划.md", "# 路线\n\n河畔");
+  const before = await snapshot();
+  expect(load).not.toHaveBeenCalled();
+
+  const file = new File(["山间"], "游记.txt");
+  const preview = await api.importExternal!(...scope, file);
+  expect(load).toHaveBeenCalledOnce();
+  expect(await snapshot()).toEqual(before);
+  await api.importExternal!(...scope, file, preview.digest, book.id);
+  expect((await snapshot()).notes).toHaveLength(before.notes.length + 1);
+  const other = Object.assign(new File(["傍晚"], "夜色.md"), { webkitRelativePath: "记录/夜色.md" });
+  await api.importFolder!(...scope, [other]);
+  expect(load).toHaveBeenCalledOnce();
+});
+
+it("keeps normal editing available when loading the local import module fails", async () => {
+  vi.doMock("./library/import", () => { throw new Error("unavailable chunk"); });
+  const { createGateway } = await import("./gateway");
+  const api = createGateway(false);
+  const list = async () => (await api.list(...scope, {})).snapshot!;
+  const before = await list();
+  const file = new File(["正文"], "资料.txt");
+  const folder = Object.assign(new File(["正文"], "资料.md"), { webkitRelativePath: "目录/资料.md" });
+  await expect(api.importExternal!(...scope, file)).rejects.toThrow(/导出|export/i);
+  await expect(api.importFolder!(...scope, [folder])).rejects.toThrow(/导出|export/i);
+  expect(await list()).toEqual(before);
+  const { notebookId, id } = before.notes[0];
+  const read = async () => (await api.get(...scope, notebookId, id)).note;
+  await api.save(...scope, { ...await read(), content: "继续编辑。" });
+  expect((await read()).content).toBe("继续编辑。");
+});

@@ -8,11 +8,15 @@ import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
 import { readStudioMarkdown } from "./studio-markdown";
-import { hasImports, importLibrary } from "./library/import";
-import { readJoplin } from "./library/joplin";
-import { readFolder } from "./library/folder";
-import { readDocument } from "./library/document";
-import { readEvernote } from "./library/evernote";
+
+async function loadImportTools() {
+  try {
+    return await import("./library/import-tools");
+  } catch {
+    // Reloading automatically would discard the standalone in-memory library.
+    throw new Error(t("Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes."));
+  }
+}
 
 type State = {
   books: Notebook[];
@@ -249,11 +253,12 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     }),
     importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, readStudioMarkdown(file, content)),
     importExternal: async (_, __, file, digest, target, strategy) => {
-      const library = /\.(?:txt|html?)$/i.test(file.name) ? await readDocument(file)
-        : /\.enex$/i.test(file.name) ? await readEvernote(file) : await readJoplin(file);
+      const { hasImports, importLibrary, readExternal } = await loadImportTools();
+      const library = await readExternal(file);
       return access(hasImports, state => importLibrary(state, library, digest, strategy, target));
     },
     importFolder: async (_, __, files, digest, strategy) => {
+      const { hasImports, importLibrary, readFolder } = await loadImportTools();
       const library = await readFolder(files);
       return access(hasImports, state => importLibrary(state, library, digest, strategy));
     },
