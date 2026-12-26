@@ -1,0 +1,126 @@
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { t } from "@zicode/studio-sdk";
+import { NoteTransferActions, NotesImportPreview } from "../src/NoteTransferActions";
+import { createNotesStore, type ExternalNotesPreview } from "../src/notesStore";
+import { createGateway } from "./gateway";
+
+afterEach(cleanup);
+
+function sample(): ExternalNotesPreview {
+  return {
+    digest: "first",
+    preview: [
+      { id: "one", title: "旅行", noteCount: 1, attachmentCount: 0, titleExists: false },
+      { id: "two", title: "苏州", parentId: "one", noteCount: 0, attachmentCount: 0, titleExists: true },
+      { id: "three", title: "散步", parentId: "two", noteCount: 2, attachmentCount: 3, titleExists: true, conflicts: [
+        { title: "平江路", sameTitle: true, sameContent: false, existingNotebook: "散步", existingTitle: "平江路" },
+      ] },
+      { id: "four", title: "杭州", parentId: "one", noteCount: 3, attachmentCount: 2, titleExists: false },
+      { id: "five", title: "散步", parentId: "four", noteCount: 0, attachmentCount: 0, titleExists: false },
+    ],
+    warnings: ["原始链接已保留"],
+  };
+}
+
+async function setup(report = sample()) {
+  const file = new File(["example"], "手册.jex");
+  const gateway = createGateway(false);
+  const chooseFile = vi.fn(async () => file);
+  const read = vi.fn<NonNullable<typeof gateway.importExternal>>().mockResolvedValue(report);
+  const store = createNotesStore({
+    isolated: true, gateway: { ...gateway, importExternal: read }, chooseFile, notify: vi.fn(),
+    getTarget: () => ({ sceneId: "programming", workspaceId: "library-preview" }),
+  });
+  await store.getState().load();
+  await store.getState().selectNote(store.getState().snapshot.notes[0]);
+  const view = render(<><NoteTransferActions store={store} /><NotesImportPreview store={store} /></>);
+  const button = (key: string) => view.getByRole("button", { name: t(key) }) as HTMLButtonElement;
+  fireEvent.click(button("Import Joplin library (.jex)"));
+  const region = await view.findByRole("region", { name: t("Notes import preview") });
+  expect(chooseFile).toHaveBeenCalledWith(".jex");
+  return { file, store, read, view, panel: within(region), button };
+}
+
+it("summarizes the entire library and distinguishes duplicate leaf names without filtering the import", async () => {
+  const { panel, button, read, file } = await setup();
+  expect(panel.getByRole("heading")).toBe(document.activeElement);
+  expect(panel.getAllByRole("definition").map(node => node.textContent)).toEqual(["5", "6", "5", "1"]);
+  expect(panel.getByText("原始链接已保留").closest("details")?.open).toBe(true);
+  expect(panel.getByText("旅行 / 杭州 / 散步")).toBeTruthy();
+  fireEvent.click(button("Conflicts only"));
+  expect(panel.queryByText("旅行 / 杭州 / 散步")).toBeNull();
+  expect(panel.getByText("旅行 / 苏州 / 散步")).toBeTruthy();
+  const input = panel.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "杭州" } });
+  expect(panel.getByText(t("No matching notebooks"))).toBeTruthy();
+  expect(panel.getByRole("status").textContent).toContain("0 / 5");
+  fireEvent.click(button("Show all notebooks"));
+  expect(panel.getByText("旅行 / 杭州 / 散步")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "苏州" } });
+  expect(panel.getByRole("status").textContent).toContain("2 / 5");
+  fireEvent.click(button("Import new copies"));
+  await waitFor(() => expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file, "first", undefined));
+});
+
+it("disallows skip on incomplete review and preserves the open editor on cancellation", async () => {
+  const { panel, button, read, store } = await setup({ ...sample(), duplicateReviewIncomplete: true });
+  const before = store.getState().selectedNote;
+  expect(panel.queryByRole("button", { name: t("Skip conflicting notes") })).toBeNull();
+  expect(button("Import new copies")).toBeTruthy();
+  await act(() => store.getState().commitExternalImport(undefined, "skip"));
+  fireEvent.click(button("Cancel"));
+  await act(() => store.getState().commitExternalImport());
+  expect(store.getState().selectedNote).toBe(before);
+  expect(store.getState().externalImport).toBeNull();
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("requires renewed consent after a stale preview and commits once even on repeated clicks", async () => {
+  const { store, panel, button, read, file } = await setup();
+  const before = store.getState().selectedNote;
+  const stale = "The selected files or existing notes changed after preview. Preview the import again.";
+  read.mockRejectedValueOnce(Object.assign(new Error(stale), { code: "invalid_parameters" }));
+  fireEvent.click(button("Import new copies"));
+  expect((await panel.findByRole("alert")).textContent).toBe(t(stale));
+  expect(panel.queryByRole("button", { name: t("Import new copies") })).toBeNull();
+  const refreshed = { ...sample(), digest: "second" };
+  read.mockResolvedValueOnce(refreshed);
+  fireEvent.click(button("Refresh preview"));
+  await waitFor(() => expect(store.getState().externalImport?.report).toBe(refreshed));
+  expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file);
+  let finish!: () => void;
+  read.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ...refreshed, notebooks: [], skippedNotes: 1 });
+  }));
+  const skip = button("Skip conflicting notes");
+  fireEvent.click(skip);
+  expect(skip.disabled).toBe(true);
+  expect(button("Cancel").disabled).toBe(true);
+  fireEvent.click(skip);
+  store.getState().cancelExternalImport();
+  await waitFor(() => expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file, "second", undefined, "skip"));
+  expect(store.getState().externalImport?.report).toBe(refreshed);
+  await act(async () => finish());
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(store.getState().externalImport).toBeNull();
+  expect(store.getState().selectedNote).toBe(before);
+});
+
+it("bounds the initial list and makes every remaining notebook and conflict reachable", async () => {
+  const book = sample().preview[2];
+  const crowded = { ...book, noteCount: 60, conflicts: Array.from({ length: 60 }, (_, index) => ({
+    ...book.conflicts![0], title: "日记 " + index,
+  })) };
+  const { panel, button } = await setup({ ...sample(), preview: [
+    crowded, ...Array.from({ length: 40 }, (_, i) => ({ ...sample().preview[0], id: "row-" + i, title: "卷 " + i })),
+  ] });
+  expect(panel.queryByText("卷 39")).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: new RegExp(t("Show more notebooks")) }));
+  expect(panel.getByText("卷 39")).toBeTruthy();
+  fireEvent.click(button("Conflicts only"));
+  expect(panel.queryByText("日记 59")).toBeNull();
+  fireEvent.click(button("Show more conflicts"));
+  fireEvent.click(button("Show more conflicts"));
+  expect(panel.getByText("日记 59")).toBeTruthy();
+});

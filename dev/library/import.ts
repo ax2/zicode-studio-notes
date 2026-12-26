@@ -1,0 +1,73 @@
+import { t } from "@zicode/studio-sdk";
+import type { Note, Notebook } from "../../src/notesLogic";
+import type { ExternalNotesPreview } from "../../src/notesStore";
+import { invalidLibrary, noteBytes, snapshotBytes, tooLarge, type Library } from "./model";
+import { review, type Collection } from "./review";
+
+export type ImportResult = ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number };
+
+function materialize(library: Library, skip: Map<string, Note>) {
+  const books = new Map(library.books.map(book => [book.key, book]));
+  const needed = new Set<string>();
+  const ids = new Map<string, string>();
+  const destinations = new Map<string, Pick<Note, "notebookId" | "id">>(skip);
+  for (const book of library.books) {
+    ids.set(book.key, crypto.randomUUID());
+    if (!skip.size || book.notes.some(note => !skip.has(note.key))) needed.add(book.key);
+    for (const note of book.notes) {
+      if (!skip.has(note.key)) destinations.set(note.key, { id: crypto.randomUUID(), notebookId: ids.get(book.key)! });
+    }
+  }
+  for (const key of needed) {
+    const parent = books.get(key)?.parent;
+    if (parent) needed.add(parent);
+  }
+  const destination = (key: string) => {
+    const ref = destinations.get(key);
+    return ref && "zicode-note://" + ref.notebookId + "/" + ref.id;
+  };
+  const notebooks: Notebook[] = [];
+  const notes: Note[] = [];
+  const now = new Date().toISOString();
+  for (const book of library.books) {
+    if (!needed.has(book.key)) continue;
+    notebooks.push({ id: ids.get(book.key)!, title: book.title, parentId: book.parent ? ids.get(book.parent) : null });
+    for (const note of book.notes) {
+      if (skip.has(note.key)) continue;
+      const content = library.relink(note, destination);
+      if (new TextEncoder().encode(content).length > noteBytes) tooLarge();
+      notes.push({
+        ...destinations.get(note.key)!, title: note.title, content, tags: note.tags,
+        createdAt: note.createdAt ?? now, updatedAt: note.updatedAt ?? note.createdAt ?? now,
+        version: crypto.randomUUID(),
+      });
+    }
+  }
+  return { notebooks, notes };
+}
+
+// The gateway supplies a private clone and commits it once, using the same
+// native revision guard as ordinary edits. Preview and all-skipped runs are reads.
+export async function importLibrary(
+  state: Collection, library: Library, confirmed?: string, strategy?: "skip",
+): Promise<ImportResult> {
+  if (strategy && !confirmed) invalidLibrary();
+  const { report, matches } = await review(library, state);
+  if (confirmed === undefined) return report;
+  if (confirmed !== report.digest) {
+    throw Object.assign(new Error("The selected files or existing notes changed after preview. Preview the import again."), {
+      code: "invalid_parameters",
+    });
+  }
+  const skip = strategy === "skip" ? matches : new Map<string, Note>();
+  const { notebooks, notes } = materialize(library, skip);
+  if (notebooks.length) {
+    state.books.push(...notebooks);
+    state.notes.unshift(...notes);
+    // Reserve space for the native command envelope in either standalone mode.
+    if (new TextEncoder().encode(JSON.stringify(state)).length + 128 > snapshotBytes) tooLarge();
+  }
+  return { ...report, notebooks, skippedNotes: skip.size };
+}
+
+export const hasImports = (result: ImportResult) => !!result.notebooks?.length;

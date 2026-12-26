@@ -81,3 +81,64 @@ button.notes-notebook-more { display: none; }
 .notes-tag-branch[open] summary::before { transform: rotate(90deg); }
 .notes-tag-branch small { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 .notes-tag-branch ul { list-style: none; margin: 0; padding-inline-start: var(--space-4); }
+
+/* Shared library import review. Keep the action row outside the scrolling list. */
+.notes-review {
+  container: notes-review / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.notes-review :is(h1, p, dl, dd, ul) { margin: 0; }
+.notes-review h1:focus { outline: none; }
+.notes-review header, .notes-review-tools, .notes-review-book > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.notes-review header, .notes-review strong, .notes-review dd { color: var(--text-primary); }
+.notes-review header span, .notes-review :is(ul, dt, p), .notes-review-book span { font-size: var(--font-size-sm); }
+.notes-review header span { color: var(--text-secondary); }
+.notes-review-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  background: var(--bg-glass);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+}
+.notes-review dd { font-size: var(--font-size-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.notes-review summary { cursor: pointer; color: var(--warning); }
+.notes-review ul { padding-inline-start: var(--space-5); }
+.notes-review-warnings {
+  border-inline-start: var(--focus-ring-width) solid var(--warning);
+  padding-inline-start: var(--space-3);
+}
+.notes-review-warnings ul { max-block-size: 20vh; overflow-y: auto; }
+.notes-review-tools { align-items: center; gap: var(--space-2); }
+.notes-review-tools input { flex: 1; min-width: min(100%, 14em); }
+.notes-review-tools .ui-button { white-space: normal; height: auto; }
+.notes-review-tools [aria-pressed="true"] { color: var(--accent-text); background: var(--accent-subtle); }
+.notes-review .ui-input { max-width: 100%; }
+.notes-review-list, .notes-review footer { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
+.notes-review-books {
+  max-block-size: 43vh;
+  overflow-y: auto;
+  border-block: 1px solid var(--border);
+  scrollbar-gutter: stable;
+}
+.notes-review-books > p, .notes-review-book { padding-block: var(--space-2); }
+.notes-review-book + .notes-review-book { border-block-start: 1px solid var(--border); }
+.notes-review-book > div > span:last-child { margin-inline-start: auto; }
+.notes-review-book details { margin-block-start: var(--space-1); }
+.notes-review-book details summary { font-size: var(--font-size-sm); }
+@container notes-review (max-width: 27rem) {
+  .notes-review-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .notes-review-tools input { flex-basis: 100%; }
+  .notes-review-book > div { display: grid; gap: var(--space-1); }
+  .notes-review-book > div > span:last-child { margin-inline-start: 0; }
+}

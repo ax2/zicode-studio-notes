@@ -76,7 +76,9 @@ export function NotePreview({
     if (content !== renderedContent.current) {
       const source = wikilinkMarkdown(content);
       const colors = noteTextColors(source);
-      article.innerHTML = renderMarkdown(source, colors.protect);
+      const html = renderMarkdown(source, colors.protect);
+      if (store.getState().isolated) renderIsolated(article, html);
+      else article.innerHTML = html;
       colors.restore(article);
       rewriteAttachmentUrls(article, store);
       initImageLightbox(article);
@@ -128,6 +130,21 @@ export function NotePreview({
       />
     </div>
   );
+}
+
+function renderIsolated(article: HTMLElement, html: string) {
+  // An inert fragment prevents Joplin resource IDs and relative file paths
+  // from turning into requests against the development server.
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const image of template.content.querySelectorAll("img")) {
+    if (image.getAttribute("src")?.startsWith("data:image/")) continue;
+    const label = image.alt ? image.alt + " · " : "";
+    image.replaceWith("[" + label + t("Image not imported") + "]");
+  }
+  for (const link of template.content.querySelectorAll('a[href^=":/"]'))
+    link.replaceWith(link.textContent + " · " + t("Link unavailable"));
+  article.replaceChildren(template.content);
 }
 
 function rewriteAttachmentUrls(container: HTMLElement, store: NotesStore) {

@@ -1,0 +1,49 @@
+import { t } from "@zicode/studio-sdk";
+
+export interface SourceNote {
+  key: string;
+  title: string;
+  content: string;
+  tags: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SourceBook {
+  key: string;
+  title: string;
+  parent?: string;
+  notes: SourceNote[];
+}
+
+export interface Library {
+  books: SourceBook[];
+  warnings: string[];
+  // Replace only resolved references, after the destination IDs have been assigned.
+  relink(note: SourceNote, destination: (key: string) => string | undefined): string;
+}
+
+export const noteBytes = 1024 * 1024;
+export const snapshotBytes = 4 * noteBytes;
+export const maxItems = 4096;
+
+export function invalidLibrary(): never {
+  throw new Error(t("The library is damaged or has an invalid notebook structure."));
+}
+
+export function tooLarge(): never {
+  throw new Error(t("This library exceeds the standalone import limits. Try a smaller selection or use Studio Desktop."));
+}
+
+export function validTitle(value: string) {
+  if (!value.trim() || value.length > 400 || [...value].length > 200 || /[\0\r\n]/.test(value)) invalidLibrary();
+  return value;
+}
+
+export function noNotes(): never {
+  throw new Error(t("No supported notes found. Choose a library with readable text notes."));
+}
+
+export function warning(message: string, count: number) {
+  return message.replace("{count}", String(count));
+}

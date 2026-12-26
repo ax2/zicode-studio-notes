@@ -111,12 +111,16 @@ export function createNoteTransfers({
 
   async function selectFolder(scope: NotesOperationScope) {
     if (!gateway.importFolder) return;
-    set({ externalImport: null });
     const selected = await chooseFolder();
-    const files = selected.filter((file) =>
-      file.webkitRelativePath && !file.webkitRelativePath.split("/").slice(1).some((part) => part.startsWith(".")),
-    );
     if (!scope.isCurrent() || !selected.length) return;
+    set({ externalImport: null });
+    // Never silently discard traversal segments as if they were hidden directories.
+    if (selected.some(file => !file.webkitRelativePath ||
+        file.webkitRelativePath.split("/").some(part => !part || part === "." || part === "..")))
+      throw new Error(t("The library is damaged or has an invalid notebook structure."));
+    const files = selected.filter((file) =>
+      !file.webkitRelativePath.split("/").slice(1).some((part) => part.startsWith(".")),
+    );
     if (!files.length || files.length > 4_096 || files.reduce((size, file) => size + file.size, 0) > 64 * 1024 * 1024)
       throw new Error(t("Import folder must contain 1 to 4,096 files within 64 MiB"));
     const name = files[0].webkitRelativePath.split("/")[0];
@@ -127,6 +131,8 @@ export function createNoteTransfers({
   async function commitExternal(scope: NotesOperationScope, targetNotebookId?: string, strategy?: "skip") {
     const selection = get().externalImport;
     if (!selection) return;
+    if (strategy && (targetNotebookId || selection.report.duplicateReviewIncomplete ||
+        !selection.report.preview.some(book => book.conflicts?.length))) return;
     if (targetNotebookId && (Array.isArray(selection.source) ||
         !selection.report.targetNotebooks?.some(({ id }) => id === targetNotebookId))) {
       throw new Error(t("The import destination is no longer available"));
@@ -139,11 +145,16 @@ export function createNoteTransfers({
       : await gateway.importExternal?.(scope.sceneId, scope.workspaceId, selection.source, selection.report.digest, targetNotebookId, ...duplicateStrategy);
     if (!response) return;
     if (!scope.isCurrent()) return;
-    const preserveEditor = get().dirty || editorFingerprint(get()) !== editor;
+    const preserveEditor = get().dirty || editorFingerprint(get()) !== editor ||
+      !(response.note || response.notebooks?.length);
     set({ externalImport: null });
-    if (!preserveEditor && (response.note || response.notebooks?.length)) {
+    if (!preserveEditor) {
+      const first = response.notebooks?.[0]?.id;
+      const expanded = new Set(get().expandedNotebookIds);
+      if (first) expanded.add(first);
       set({
-        selectedNotebookId: response.note?.notebookId ?? response.notebooks?.[0]?.id ?? null,
+        selectedNotebookId: response.note?.notebookId ?? first ?? null,
+        ...(get().isolated && { mode: "library", query: "", selectedTag: null, sourceOnly: false, expandedNotebookIds: expanded }),
         selectedNote: null,
         dirty: false,
       });
@@ -194,13 +205,25 @@ export function createNoteTransfers({
 
   return {
     selectExternalImport: () => run(async (scope) => {
-      const file = await chooseFile(".jex,.enex,.html,.htm,.txt,.md,.markdown,.zicode-notes");
+      const file = await chooseFile(get().isolated ? ".jex" : ".jex,.enex,.html,.htm,.txt,.md,.markdown,.zicode-notes");
       if (file) await previewExternal(scope, file);
     }),
     openAssociatedFile: (file: File) => run((scope) => previewExternal(scope, file)),
     selectFolderImport: () => run(selectFolder),
+    refreshExternalImport: () => run(async scope => {
+      const selection = get().externalImport;
+      if (!selection) return;
+      const { source } = selection;
+      const report = Array.isArray(source)
+        ? await gateway.importFolder?.(scope.sceneId, scope.workspaceId, source)
+        : await gateway.importExternal?.(scope.sceneId, scope.workspaceId, source);
+      if (report && scope.isCurrent() && selection === get().externalImport)
+        set({ externalImport: { ...selection, report } });
+    }),
     commitExternalImport: (targetNotebookId?: string, strategy?: "skip") => run((scope) => commitExternal(scope, targetNotebookId, strategy)),
-    cancelExternalImport: () => set({ externalImport: null }),
+    cancelExternalImport: () => {
+      if (!get().transferBusy && get().externalImport) set({ externalImport: null, error: null });
+    },
     importBackup: () => run((scope) => importBackup(false, scope), "restoreError"),
     importAllBackup: () => run((scope) => importBackup(true, scope), "restoreError"),
     exportBackup: () => run((scope) => exportBackup(false, scope)),
