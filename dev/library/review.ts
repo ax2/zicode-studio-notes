@@ -1,7 +1,7 @@
 import type { Note, Notebook } from "../../src/notesLogic";
 import type { ExternalNotesPreview } from "../../src/notesStore";
-import { notebookPath } from "../../src/notebook-tree";
 import { textPrefix } from "../../src/note-text";
+import { reviewDestinations } from "./destinations";
 import { hasAmbiguousLinks, indexDuplicates } from "./duplicates";
 import { invalidLibrary, noteBytes, tooLarge, type Library } from "./model";
 
@@ -40,17 +40,6 @@ async function digest(value: unknown) {
   return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function destinations(books: Notebook[]) {
-  const byId = new Map(books.map(book => [book.id, book]));
-  const counts = new Map<string, number>();
-  return books.map(({ id }) => {
-    const path = notebookPath(id, byId);
-    const count = (counts.get(path) ?? 0) + 1;
-    counts.set(path, count);
-    return { id, title: count === 1 ? path : path + " (" + count + ")" };
-  });
-}
-
 export async function review(library: Library, state: Collection) {
   const current = paths(state.books);
   const titles = new Map(state.books.map(book => [book.id, book.title]));
@@ -85,12 +74,12 @@ export async function review(library: Library, state: Collection) {
   // during confirmation should not invalidate the user's review.
   const { matches } = duplicates;
   const ambiguousLinks = hasAmbiguousLinks(library, matches);
-  const targetNotebooks = library.singleDocument ? destinations(state.books) : undefined;
   const first = library.books[0]?.notes[0];
+  const destinations = library.singleDocument && first ? reviewDestinations(state.books, state.notes, first) : undefined;
   const report: ExternalNotesPreview = {
-    digest: await digest([library.books, library.warnings, preview, duplicates.versions(), targetNotebooks, ambiguousLinks]),
+    digest: await digest([library.books, library.warnings, preview, duplicates.versions(), destinations, ambiguousLinks]),
     ...(ambiguousLinks && { ambiguousLinks }),
-    preview, warnings: library.warnings, targetNotebooks,
+    preview, warnings: library.warnings, targetNotebooks: destinations?.targetNotebooks,
     sample: library.singleDocument && first
       ? { title: first.title, text: textPrefix(first.content, 420, "…") }
       : undefined,
