@@ -231,10 +231,15 @@ export function createNoteTransfers({
         downloadFile(`${safeFileName(title)}.md`, content, "text/markdown");
         return;
       }
-      if (typeof navigator.clipboard?.writeText !== "function")
-        throw new Error(t("Clipboard access is not available"));
-      await navigator.clipboard.writeText(content);
-      if (current()) notify(t("Copied"));
+      const unchanged = () => current() && get().draftTitle === state.draftTitle &&
+        get().draftTags === state.draftTags;
+      try {
+        await navigator.clipboard.writeText(content);
+      } catch {
+        if (unchanged()) throw new Error(t("Could not copy Markdown. Check clipboard access and try again."));
+        return;
+      }
+      if (unchanged()) notify(t("Copied"));
     });
   }
 

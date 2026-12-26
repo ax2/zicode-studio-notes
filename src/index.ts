@@ -34,6 +34,7 @@ export interface NotesAppHandle {
 }
 
 type NotesAppOptions = NotesStoreOptions & {
+  clearNotice?: () => void;
   enablePinnedNotesTray?: () => boolean;
   listenToSyncChanges?: (onChange: (workspaceId: unknown) => void) => Promise<() => void>;
 };
@@ -50,6 +51,13 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
     ? createDesktopShortcutRepository(nativeShortcuts)
     : createShortcutRepository());
   const store = createNotesStore({ ...options, draftRepository, shortcutRepository });
+  const stopNoticeReset = options.clearNotice && store.subscribe((state, previous) => {
+    if ((state.transferBusy && !previous.transferBusy) ||
+        state.selectedNote?.id !== previous.selectedNote?.id ||
+        state.selectedNote?.notebookId !== previous.selectedNote?.notebookId) {
+      options.clearNotice?.();
+    }
+  });
   const { invoke } = options;
   const trayScope = () => {
     const target = options.getTarget?.();
@@ -253,6 +261,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", pulse);
       stopSyncRefresh();
+      stopNoticeReset?.();
       stopTray?.();
       tray?.dispose();
       unlistenSyncChanges?.();

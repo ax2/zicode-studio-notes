@@ -1,6 +1,5 @@
 import { setLocale } from "@zicode/studio-sdk";
 import { setupNotesApp } from "../src";
-import { defaultChooseFile, defaultChooseFolder } from "../src/transfer-files";
 import { createGateway } from "./gateway";
 
 const native = import.meta.env.MODE === "native";
@@ -24,14 +23,7 @@ function clearNotice() {
 const app = setupNotesApp({
   gateway: createGateway(native),
   isolated: true,
-  chooseFile(accept) {
-    clearNotice();
-    return defaultChooseFile(accept);
-  },
-  chooseFolder() {
-    clearNotice();
-    return defaultChooseFolder();
-  },
+  clearNotice,
   getTarget: () => ({ sceneId: "programming", workspaceId: native ? "dev-native" : "dev-memory" }),
   notify(message) {
     status.textContent = message;

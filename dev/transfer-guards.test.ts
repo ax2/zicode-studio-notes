@@ -1,4 +1,5 @@
 import { waitFor } from "@testing-library/react";
+import { t } from "@zicode/studio-sdk";
 import { afterEach, expect, it, vi } from "vitest";
 import { setupNotesApp } from "../src";
 import { createNotesStore, type ExternalNotesPreview } from "../src/notesStore";
@@ -152,5 +153,65 @@ it("drops a pending download when the target changes even if both workspaces use
     await download;
     expect(downloadFile).not.toHaveBeenCalled();
     expect(store.getState().transferBusy).toBe(false);
+  } finally { store.getState().destroy(); }
+});
+
+it("reports a denied clipboard request once, keeps the editor, and permits a successful retry", async () => {
+  const { store, writeText, notify, downloadFile } = await selected();
+  const content = store.getState().draftContent;
+  try {
+    writeText.mockRejectedValueOnce(new DOMException("fixture details", "NotAllowedError"));
+    await store.getState().copyNote();
+    expect(notify).not.toHaveBeenCalled();
+    expect(store.getState().error?.message).toBe(t("Could not copy Markdown. Check clipboard access and try again."));
+    expect(store.getState().transferBusy).toBe(false);
+    expect(store.getState().draftContent).toBe(content);
+    await store.getState().copyNote();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(content));
+    expect(notify).toHaveBeenCalledExactlyOnceWith(t("Copied"));
+    expect(store.getState().error).toBeNull();
+    expect(downloadFile).not.toHaveBeenCalled();
+  } finally { store.getState().destroy(); }
+});
+
+it.each(["success", "rejection"])("ignores late clipboard %s after selection changes", async result => {
+  const { store, writeText, notify, downloadFile } = await selected();
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve, reject) => {
+    finish = () => result === "success" ? resolve() : reject(new Error("late rejection"));
+  });
+  writeText.mockReturnValue(pending);
+  try {
+    const action = store.getState().copyNote();
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(notify).not.toHaveBeenCalled();
+    await store.getState().copyNote();
+    await store.getState().downloadNote();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(downloadFile).not.toHaveBeenCalled();
+    const next = { ...store.getState().selectedNote!, id: "next" };
+    const error = new Error("Other note");
+    store.setState({ selectedNote: next, error });
+    finish();
+    await action;
+    expect(store.getState().error).toBe(error);
+    expect(store.getState().transferBusy).toBe(false);
+    expect(notify).not.toHaveBeenCalled();
+  } finally { store.getState().destroy(); }
+});
+
+it("does not silently save or transfer a whitespace-only draft", async () => {
+  const { store, writeText, downloadFile, options, notify } = await selected();
+  const save = vi.spyOn(options.gateway, "save");
+  try {
+    store.getState().setDraft({ content: " \n\t\u3000" });
+    await store.getState().copyNote();
+    await store.getState().downloadNote();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(downloadFile).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    expect(store.getState().dirty).toBe(true);
   } finally { store.getState().destroy(); }
 });

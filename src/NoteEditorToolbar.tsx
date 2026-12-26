@@ -3,6 +3,7 @@ import { PageHeaderActions } from "@zicode/studio-sdk";
 import { t } from "@zicode/studio-sdk";
 import { isImeComposing } from "@zicode/studio-sdk";
 import { NoteReferenceButton } from "./NoteReferenceButton";
+import { canExportNote } from "./note-transfer";
 import { Icon } from "./NotesControls";
 import { ICONS, type Note } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
@@ -14,10 +15,8 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
   const saveState = store(state => state.saveState);
   const editorLocked = store(state => state.editorLocked);
   const draftTitle = store(state => state.draftTitle);
-  const hasContent = store(state => Boolean(state.draftContent.trim()));
+  const canExport = store(canExportNote);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const moreId = useId();
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -62,7 +61,6 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
     };
   }, [closeMore, menuButtons, moreOpen]);
 
-  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
   const status = saveState === "saving" ? t("Saving…") : saveState === "failed" ? t("Save failed")
     : dirty ? t("Unsaved changes") : t("Saved");
 
@@ -107,26 +105,23 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
         variant="ui-button--ghost"
         hint="Ctrl+Shift+D"
         role="menuitem"
-        disabled={!hasContent}
+        disabled={!canExport}
         onClick={() => {
           closeMore(true);
           void store.getState().downloadNote();
         }}
       />
       <ToolbarButton
-        label={copiedMarkdown ? t("Copied") : t("Copy Markdown")}
+        label={t("Copy Markdown")}
         icon={ICONS.copy}
         className="notes-copy-note"
         variant="ui-button--ghost"
         hint="Ctrl+Shift+C"
         role="menuitem"
-        disabled={!hasContent}
+        disabled={!canExport}
         onClick={() => {
           closeMore(true);
           void store.getState().copyNote();
-          setCopiedMarkdown(true);
-          if (copyTimer.current) clearTimeout(copyTimer.current);
-          copyTimer.current = setTimeout(() => setCopiedMarkdown(false), 2000);
         }}
       />
       <NoteReferenceButton key={`${note.notebookId}/${note.id}`} note={note} title={draftTitle} role="menuitem"
@@ -138,7 +133,7 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
         variant="ui-button--ghost"
         hint="Ctrl+D"
         role="menuitem"
-        disabled={!hasContent}
+        disabled={!canExport}
         onClick={() => {
           closeMore(true);
           void store.getState().duplicateNote();
