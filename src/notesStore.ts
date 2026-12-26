@@ -53,12 +53,14 @@ export interface ExternalNotesPreview {
       title: string;
       sameTitle: boolean;
       sameContent: boolean;
+      candidateCount?: number;
       existingNotebook: string;
       existingTitle: string;
     }> | null;
   }>;
   warnings: string[];
   duplicateReviewIncomplete?: boolean;
+  ambiguousLinks?: boolean;
   sample?: { title: string; text: string };
   targetNotebooks?: Pick<Notebook, "id" | "title">[];
 }

@@ -2,6 +2,7 @@ import type { Note, Notebook } from "../../src/notesLogic";
 import type { ExternalNotesPreview } from "../../src/notesStore";
 import { notebookPath } from "../../src/notebook-tree";
 import { textPrefix } from "../../src/note-text";
+import { hasAmbiguousLinks, indexDuplicates } from "./duplicates";
 import { invalidLibrary, noteBytes, tooLarge, type Library } from "./model";
 
 export type Collection = { books: Notebook[]; notes: Note[] };
@@ -55,31 +56,21 @@ export async function review(library: Library, state: Collection) {
   const titles = new Map(state.books.map(book => [book.id, book.title]));
   const existing = new Set([...current.values()].map(path => path.key));
   const incoming = paths(library.books.map(book => ({ id: book.key, title: book.title, parentId: book.parent })), true);
-  const byTitle = new Map<string, Note>();
-  const byContent = new Map<string, Note>();
-  const matches = new Map<string, Note>();
-  for (const note of state.notes) {
-    const path = current.get(note.notebookId);
-    if (path) {
-      const title = path.key + normalize(note.title);
-      if (!byTitle.has(title)) byTitle.set(title, note);
-    }
-    if (note.content.trim() && !byContent.has(note.content)) byContent.set(note.content, note);
-  }
+  const duplicates = indexDuplicates(state.notes, id => current.get(id)?.key);
   const preview: ExternalNotesPreview["preview"] = library.books.map(book => {
     const path = incoming.get(book.key)!.key;
     const conflicts = [];
     for (const note of book.notes) {
       if (note.tags.length > 20 || note.tags.some(tag => !tag.trim() || tag.length > 128 || [...tag].length > 64) ||
           new TextEncoder().encode(note.content).length > noteBytes) tooLarge();
-      const sameTitle = byTitle.get(path + normalize(note.title));
-      const match = sameTitle ?? byContent.get(note.content);
-      if (!match) continue;
-      matches.set(note.key, match);
+      const found = duplicates.find(path, note);
+      if (!found) continue;
+      const { match, count, sameTitle, sameContent } = found;
       conflicts.push({
-        title: note.title, sameTitle: !!sameTitle, sameContent: !!note.content.trim() && note.content === match.content,
-        existingNotebook: current.get(match.notebookId)?.display ?? titles.get(match.notebookId) ?? "",
-        existingTitle: match.title,
+        title: note.title, sameTitle, sameContent,
+        existingNotebook: match ? current.get(match.notebookId)?.display ?? titles.get(match.notebookId) ?? "" : "",
+        existingTitle: match?.title ?? "",
+        ...(!match && { candidateCount: count }),
       });
     }
     return {
@@ -92,11 +83,13 @@ export async function review(library: Library, state: Collection) {
   });
   // Include only relevant existing records. Saving an unrelated open draft
   // during confirmation should not invalidate the user's review.
-  const versions = [...matches].map(([key, note]) => [key, note.notebookId, note.id, note.version]);
+  const { matches } = duplicates;
+  const ambiguousLinks = hasAmbiguousLinks(library, matches);
   const targetNotebooks = library.singleDocument ? destinations(state.books) : undefined;
   const first = library.books[0]?.notes[0];
   const report: ExternalNotesPreview = {
-    digest: await digest([library.books, library.warnings, preview, versions, targetNotebooks]),
+    digest: await digest([library.books, library.warnings, preview, duplicates.versions(), targetNotebooks, ambiguousLinks]),
+    ...(ambiguousLinks && { ambiguousLinks }),
     preview, warnings: library.warnings, targetNotebooks,
     sample: library.singleDocument && first
       ? { title: first.title, text: textPrefix(first.content, 420, "…") }

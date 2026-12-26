@@ -6,11 +6,12 @@ import { review, type Collection } from "./review";
 
 export type ImportResult = ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number; note?: Note };
 
-function materialize(library: Library, skip: Map<string, Note>) {
+function materialize(library: Library, skip: Map<string, Note | null>) {
   const books = new Map(library.books.map(book => [book.key, book]));
   const needed = new Set<string>();
   const ids = new Map<string, string>();
-  const destinations = new Map<string, Pick<Note, "notebookId" | "id">>(skip);
+  const destinations = new Map<string, Pick<Note, "notebookId" | "id">>();
+  for (const [key, note] of skip) if (note) destinations.set(key, note);
   for (const book of library.books) {
     ids.set(book.key, crypto.randomUUID());
     if (!skip.size || book.notes.some(note => !skip.has(note.key))) needed.add(book.key);
@@ -61,6 +62,8 @@ export async function importLibrary(
       code: "invalid_parameters",
     });
   }
+  if (strategy === "skip" && report.ambiguousLinks)
+    throw new Error(t("Some links have multiple possible destinations. Import copies to keep links within this batch."));
   const skip = strategy === "skip" ? matches : new Map<string, Note>();
   const { notebooks, notes } = materialize(library, skip);
   if (target) {

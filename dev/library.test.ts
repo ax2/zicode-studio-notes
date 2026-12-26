@@ -102,6 +102,54 @@ it("skips an entire duplicate tree, reuses skipped destinations, and separately 
   expect((await note(copied.find(n => n.title === "索引")!)).content).toContain(newTarget.notebookId + "/" + newTarget.id);
 });
 
+it.each(["JEX", "Markdown"])("links skipped %s targets by exact content regardless of order and blocks ambiguous links", async format => {
+  const { api, folder, jex, list, note } = setup();
+  const load = (body: string, linked = false, digest?: string, skip?: "skip") => {
+    const files = [markdown("集市/花市.md", body)];
+    const members = [item(1, 2, "集市"), item(2, 1, "花市\n\n" + body, "parent_id: " + id(1) + "\n")];
+    if (linked) {
+      files.push(markdown("集市/约定.md", "[见面](花市.md)"));
+      members.push(item(3, 1, "约定\n\n[见面](:/" + id(2) + ")", "parent_id: " + id(1) + "\n"));
+    }
+    return format === "JEX" ? jex(archive(tar(...members)), digest, skip) : folder(files, digest, skip);
+  };
+  const add = async (body: string) => {
+    await load(body, false, (await load(body)).digest);
+    return note((await list()).notes[0]);
+  };
+  const east = await add("东门见");
+  const west = await add("西门见");
+  const review = await load("东门见", true);
+  expect(review.preview[0].conflicts?.[0]).toMatchObject({ sameTitle: true, sameContent: true });
+  const ambiguous = await load("南门见", true);
+  expect(ambiguous.ambiguousLinks).toBe(true);
+  expect(ambiguous.preview[0].conflicts?.[0]).toMatchObject({ candidateCount: 2 });
+  const before = await list();
+  await expect(load("南门见", true, ambiguous.digest, "skip")).rejects.toThrow();
+  expect(await list()).toEqual(before);
+
+  // A second identical destination invalidates an earlier unique match.
+  const other = await add("东门见");
+  await expect(load("东门见", true, review.digest, "skip")).rejects.toMatchObject({ code: "invalid_parameters" });
+  const repeated = await load("东门见", true);
+  expect(repeated.ambiguousLinks).toBe(true);
+  // Skipping everything is still a safe no-op when no new link needs a destination.
+  const only = await load("东门见");
+  expect(only.ambiguousLinks).toBeFalsy();
+  expect((await load("东门见", false, only.digest, "skip")).skippedNotes).toBe(1);
+  await api.delete(...scope, other);
+  const current = await load("东门见", true);
+  expect((await load("东门见", true, current.digest, "skip")).skippedNotes).toBe(1);
+  const linked = await note((await list()).notes[0]);
+  expect(linked.content).toBe("[见面](zicode-note://" + east.notebookId + "/" + east.id + ")");
+  expect(await note(east)).toEqual(east);
+  expect(await note(west)).toEqual(west);
+  const copies = await load("南门见", true, (await load("南门见", true)).digest);
+  const rows = (await list()).notes.filter(row => row.notebookId === copies.notebooks![0].id);
+  const target = rows.find(n => n.title === "花市")!;
+  expect((await note(rows.find(n => n.title === "约定")!)).content).toContain(target.notebookId + "/" + target.id);
+});
+
 it("reports orphaned notebooks, unfiled notes and unresolved links, and rejects empty libraries", async () => {
   const { jex } = setup();
   const file = archive(tar(item(2, 2, "孤立", "parent_id: " + id(9) + "\n"),

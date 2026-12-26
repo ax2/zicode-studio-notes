@@ -344,6 +344,8 @@ export default {
   "Same title exists": "已存在同名笔记本",
   "Conflicting notes": "有重复风险的笔记",
   "Same note title in this notebook": "同笔记本路径下有同名笔记",
+  "{count} existing notes match": "匹配到 {count} 篇已有笔记",
+  "Some links have multiple possible destinations. Import copies to keep links within this batch.": "部分链接有多个可能的目标。全部另建副本，可让链接指向本批次的笔记。",
   "Same content and linked attachments": "正文和引用的附件相同",
   "The duplicate scan is incomplete. You can still import copies.": "未能检查全部笔记，仍可导入为副本。",
   "Skip conflicting notes": "跳过有重复风险的笔记",

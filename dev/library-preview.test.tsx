@@ -109,6 +109,23 @@ it("requires renewed consent after a stale preview and commits once even on repe
   expect(store.getState().selectedNote).toBe(before);
 });
 
+it("offers copies or cancellation when skipping would have to guess a link target", async () => {
+  const report = sample();
+  report.ambiguousLinks = true;
+  const conflict = report.preview[2].conflicts![0];
+  conflict.candidateCount = 2;
+  const { store, panel, button, read, file } = await setup(report);
+  try {
+    expect(panel.getByRole("status").textContent).toBe(t("Some links have multiple possible destinations. Import copies to keep links within this batch."));
+    expect(panel.getByText(t("{count} existing notes match").replace("{count}", "2"), { exact: false })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: t("Skip conflicting notes") })).toBeNull();
+    await store.getState().commitExternalImport(undefined, "skip");
+    expect(read).toHaveBeenCalledTimes(1);
+    fireEvent.click(button("Import new copies"));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file, report.digest, undefined));
+  } finally { store.getState().destroy(); }
+});
+
 it("bounds the initial list and makes every remaining notebook and conflict reachable", async () => {
   const book = sample().preview[2];
   const crowded = { ...book, noteCount: 60, conflicts: Array.from({ length: 60 }, (_, index) => ({

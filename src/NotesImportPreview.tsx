@@ -34,7 +34,9 @@ function Conflicts({ book, open, isolated }: { book: Book; open: boolean; isolat
             <strong>{note.title}</strong>
             {note.sameTitle && <> · {t("Same note title in this notebook")}</>}
             {note.sameContent && <> · {t(isolated ? "Same text" : "Same content and linked attachments")}</>}
-            <span> · {note.existingNotebook} / {note.existingTitle}</span>
+            <span> · {note.candidateCount
+              ? t("{count} existing notes match").replace("{count}", String(note.candidateCount))
+              : note.existingNotebook + " / " + note.existingTitle}</span>
           </li>
         ))}
       </ul>
@@ -147,7 +149,7 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
   useLayoutEffect(() => { title.current?.focus(); }, []);
   const summary = useMemo(() => summarize(report.preview), [report.preview]);
   const hasRisk = !target && (summary.conflicts > 0 || report.duplicateReviewIncomplete);
-  const allowSkip = hasRisk && !report.duplicateReviewIncomplete;
+  const allowSkip = hasRisk && !report.duplicateReviewIncomplete && !report.ambiguousLinks;
   const destination = report.targetNotebooks?.find(book => book.id === target);
   const { commitExternalImport, cancelExternalImport, refreshExternalImport } = store.getState();
   return (
@@ -188,6 +190,9 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
           ? t("Add one note to “{name}”. Existing notes will not change.").replace("{name}", () => destination.title)
           : t("Import creates new copies. Existing notebooks keep their content.")}</p>
         {report.duplicateReviewIncomplete && <p role="status">{t("The duplicate scan is incomplete. You can still import copies.")}</p>}
+        {report.ambiguousLinks && <p role="status" className="notes-review-warnings">
+          {t("Some links have multiple possible destinations. Import copies to keep links within this batch.")}
+        </p>}
         {error && <p className="notes-form-error" role="alert">{error.message}</p>}
         <div className="notes-review-tools">
           {error ? <button type="button" className="ui-button ui-button--primary" disabled={busy}
