@@ -1,0 +1,123 @@
+import { webcrypto } from "node:crypto";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createGateway } from "./gateway";
+import { id, item, tar, type Member } from "./jex-fixture";
+import { readHtml } from "./library/markup";
+import { noteBytes } from "./library/model";
+
+const scope = ["programming", "jex-html"] as const;
+beforeEach(() => vi.stubGlobal("crypto", webcrypto));
+afterEach(() => vi.unstubAllGlobals());
+
+const markdown = "从北门右转。\n\n\x60<p>示例</p>\x60\n\n<a href=\":/" + id(2) + "\">保留示例</a>";
+const info = "parent_id: " + id(1) + "\nmarkup_language: 2\n";
+const body = [
+  "<h2>周末</h2><p>从<strong>北门</strong>出发。</p><ul><li>车票</li><li>清水</li></ul>",
+  '<p>查看<a href=":/' + id(3) + '">候车室 [北门]</a>与<a href="https://example.invalid/map">地图</a>。</p>',
+  '<p><a href="file:///not-a-real-note">其他文件</a></p><img src=":/' + id(4) + '" alt="站台图">',
+  "<style>omitted-style</style><script>omitted-script</script><div hidden>omitted-hidden</div>",
+  '<code>[示例](:/' + id(3) + ')</code>',
+].join("");
+const extra = item(7, 1, '返程\n\n<p>点击<a href=":/' + id(3) + '">北门</a></p>', info);
+
+function archive(html = body, ...more: Member[]) {
+  const data = new Uint8Array(tar(
+    item(1, 2, "旅行"),
+    item(2, 1, "行前通知\n\n" + html, info + "user_created_time: 2025-05-01T08:30:00Z\n"),
+    item(3, 1, "候车室\n\n" + markdown, "parent_id: " + id(1) + "\nmarkup_language: 1\n"),
+    item(4, 4, "站台图"), ["resources/" + id(4) + ".png", "example"],
+    item(5, 5, "出行"), item(6, 6, "", "note_id: " + id(2) + "\ntag_id: " + id(5) + "\n"),
+    ...more,
+  ));
+  return Object.assign(new File([data], "路线.jex"), { arrayBuffer: async () => data.slice().buffer });
+}
+
+function setup() {
+  const api = createGateway(false);
+  const load = (file: File, digest?: string, mode?: "skip") =>
+    api.importExternal!(...scope, file, digest, undefined, mode);
+  const list = async () => (await api.list(...scope, {})).snapshot!.notes;
+  const get = async (title: string, book?: string) => {
+    const note = (await list()).find(n => n.title === title && (!book || book === n.notebookId))!;
+    return (await api.get(...scope, note.notebookId, note.id)).note;
+  };
+  return { load, list, get };
+}
+
+it("converts only HTML notes and binds their links to this JEX without loading markup into the page", async () => {
+  const { load, list, get } = setup();
+  const before = await list();
+  const file = archive();
+  const review = await load(file);
+  expect(await list()).toEqual(before);
+  const snippet = review.preview[0].entries?.[0].snippet;
+  expect(snippet).toContain("周末 从北门出发。");
+  expect(snippet).toContain("候车室 [北门]");
+  expect(snippet).not.toMatch(/:\/|omitted|<h2>|\*\*/);
+  expect(review.warnings.join(" ")).toMatch(/HTML.*Markdown/);
+  expect(review.warnings.join(" ")).toMatch(/媒体|图片|media/);
+  expect(review.warnings.join(" ")).toMatch(/链接无法转换|unsupported link/);
+  expect(review.warnings.join(" ")).toMatch(/Studio/);
+  await load(file, review.digest);
+  const note = await get("行前通知");
+  const target = await get("候车室");
+  expect(target.content).toBe(markdown);
+  expect(note).toMatchObject({ tags: ["出行"], createdAt: "2025-05-01T08:30:00.000Z" });
+  expect(note.content).toContain("## 周末");
+  expect(note.content).toContain("从**北门**出发。");
+  expect(note.content).toContain("- 车票\n- 清水");
+  expect(note.content).toContain("[候车室 \\[北门\\]](zicode-note://" + target.notebookId + "/" + target.id + ")");
+  expect(note.content).toContain("[地图](https://example.invalid/map)");
+  expect(note.content).toContain("其他文件");
+  expect(note.content).toContain("站台图");
+  expect(note.content).toContain("\x60[示例](:/" + id(3) + ")\x60");
+  expect(note.content).not.toMatch(/omitted-|<img|file:|<a |<h2>/);
+  expect(document.querySelector("img,script,style")).toBeNull();
+  expect(readHtml('<a href=":/' + id(3) + '">北门</a>')).toMatchObject({ content: "北门", unsupportedLinks: 1 });
+});
+
+it.each(["skip", "copies"])("chooses the correct target when importing %s", async strategy => {
+  const { load, get } = setup();
+  const first = archive();
+  await load(first, (await load(first)).digest);
+  const original = await get("候车室");
+  const next = archive(body, extra);
+  const review = await load(next);
+  const result = await load(next, review.digest, strategy === "skip" ? "skip" : undefined);
+  const book = result.notebooks![0].id;
+  const target = strategy === "skip" ? original : await get("候车室", book);
+  expect((await get("返程", book)).content).toBe("点击[北门](zicode-note://" + target.notebookId + "/" + target.id + ")");
+  expect(await get("候车室", original.notebookId)).toEqual(original);
+});
+
+it("rejects stale conversions, excessive nesting and oversized raw or converted bodies without writing", async () => {
+  const { load, list } = setup();
+  const before = await list();
+  const review = await load(archive());
+  await expect(load(archive("<p>修改后</p>"), review.digest)).rejects.toMatchObject({ code: "invalid_parameters" });
+  for (const text of ["<section>".repeat(70) + "深层", "<style>" + "x".repeat(noteBytes) + "</style>", "_".repeat(noteBytes / 2 + 1)]) {
+    await expect(load(archive(text))).rejects.toThrow();
+  }
+  expect(await list()).toEqual(before);
+});
+
+it("never converts locked or deleted entries and warns about an unavailable link without guessing", async () => {
+  const { load, list, get } = setup();
+  const file = archive('<p>请看<a href=":/' + id(8) + '">旧稿</a></p>',
+    item(8, 1, "锁定\n\n" + "<div>".repeat(100), info + "is_locked: 1\n"),
+    item(9, 1, "已删除\n\n" + "<div>".repeat(100), info + "deleted_time: 100\n"));
+  const review = await load(file);
+  expect(review.warnings.join(" ")).toMatch(/链接找不到目标|unresolved link/);
+  await load(file, review.digest);
+  expect(await list()).toHaveLength(3);
+  expect((await get("行前通知")).content).toBe("请看[旧稿](:/" + id(8) + ")");
+});
+
+it("warns before keeping metadata alone when an HTML body has no readable text", async () => {
+  const { load, get } = setup();
+  const file = archive("<style>hidden</style><div hidden>hidden</div>");
+  const review = await load(file);
+  expect(review.warnings.join(" ")).toMatch(/没有可读正文|no readable text/i);
+  await load(file, review.digest);
+  expect(await get("行前通知")).toMatchObject({ title: "行前通知", content: "", tags: ["出行"] });
+});

@@ -5,6 +5,7 @@ export interface SourceNote {
   key: string;
   title: string;
   content: string;
+  previewText?: string;
   tags: string[];
   createdAt?: string;
   updatedAt?: string;
