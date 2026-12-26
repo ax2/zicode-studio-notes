@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { t } from "@zicode/studio-sdk";
+import { getLocale, t } from "@zicode/studio-sdk";
 import { notebookPath } from "./notebook-tree";
-import type { ExternalNotesPreview, NotesStore } from "./notesStore";
+import type { ExternalNotesPreview, NotesState, NotesStore } from "./notesStore";
 
 type Book = ExternalNotesPreview["preview"][number];
 const pageSize = 24;
@@ -137,10 +137,12 @@ function ReviewList({ summary, isolated }: { summary: ReturnType<typeof summariz
 export function NotesImportPreview({ store }: { store: NotesStore }) {
   const external = store(state => state.externalImport);
   if (!external) return null;
-  return <Review store={store} name={external.name} report={external.report} />;
+  return <Review store={store} selection={external} />;
 }
 
-function Review({ store, name, report }: { store: NotesStore; name: string; report: ExternalNotesPreview }) {
+function Review({ store, selection }: { store: NotesStore; selection: NonNullable<NotesState["externalImport"]> }) {
+  const { name, report } = selection;
+  const locale = getLocale();
   const busy = store(state => state.transferBusy);
   const error = store(state => state.error);
   const isolated = store(state => state.isolated);
@@ -160,6 +162,11 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
   const hasRisk = !target && (summary.conflicts > 0 || report.duplicateReviewIncomplete);
   const allowSkip = hasRisk && !report.duplicateReviewIncomplete && !report.ambiguousLinks;
   const { commitExternalImport, cancelExternalImport, refreshExternalImport } = store.getState();
+  useLayoutEffect(() => {
+    // Standalone warnings and media placeholders are part of the reviewed content.
+    // Refresh the preview only. The user still has to confirm the new report.
+    if (isolated && !busy && !error && selection.locale !== locale) void refreshExternalImport();
+  }, [isolated, busy, error, selection.locale, locale, refreshExternalImport]);
   return (
     <section className="notes-state-panel ui-card notes-review" aria-label={t("Notes import preview")} aria-busy={busy}>
       <header>

@@ -73,6 +73,7 @@ export interface ExternalNotesPreview {
 interface ExternalNotesSelection {
   source: File | File[];
   name: string;
+  locale: string;
   report: ExternalNotesPreview;
 }
 
@@ -604,7 +605,7 @@ export function createNotesStore(options: NotesStoreOptions) {
           selectedNote: note,
           selectedNotebookId: note.notebookId,
           expandedNotebookIds: revealNotebook(get().snapshot.notebooks, note.notebookId, get().expandedNotebookIds),
-          expandedNavSections: new Map(get().expandedNavSections).set(t("Notebooks"), true),
+          expandedNavSections: new Map(get().expandedNavSections).set("Notebooks", true),
           dirty: false,
           preview: true,
           mode: "library",
