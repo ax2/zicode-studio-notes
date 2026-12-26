@@ -1,6 +1,7 @@
 import type { Note, Notebook, TrashEntry } from "../src/notesLogic";
 import { matchesNoteReference } from "../src/note-reference";
-import { textPrefix } from "../src/note-text";
+import { iconIssue, textPrefix } from "../src/note-text";
+import { tagListError } from "../src/note-tags";
 import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
@@ -102,8 +103,10 @@ function take(state: State, notebook: string, key: string, expected?: TrashExpec
   state.trash.splice(state.trash.indexOf(entry), 1);
   return entry;
 }
-function validate(title: string) {
+function validate(title: string, icon?: string) {
   if (!title.trim() || [...title].length > 200) fail("invalid_parameters");
+  const issue = iconIssue(icon);
+  if (issue) throw new Error(issue);
 }
 
 export function createGateway(native: boolean, send: typeof fetch = fetch): NotesGatewayLike {
@@ -138,7 +141,9 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
   const unsupported = async () => { throw new Error("此功能需要 Studio 桌面端 / Requires Studio Desktop"); };
   const create: NotesGatewayLike["create"] = (_, __, notebookId, params) => access(true, state => {
     book(state, notebookId);
-    validate(params.title);
+    validate(params.title, params.icon);
+    const tagError = tagListError(params.tags ?? []);
+    if (tagError) throw new Error(tagError);
     const note = { content: "", tags: [], ...params, notebookId, id: id(), version: id(), createdAt: now(), updatedAt: now() };
     state.notes.unshift(note);
     return { note };
@@ -159,7 +164,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     get: (_, __, b, n) => access(false, state => ({ note: find(state, b, n) })),
     knowledge: async () => ({ snapshot: { links: [], similar: [] } }),
     createNotebook: (_, __, params) => access(true, state => {
-      validate(params.title);
+      validate(params.title, params.icon);
       if (params.parentId) book(state, params.parentId);
       const notebook = { ...params, id: id() };
       state.books.push(notebook);
@@ -170,7 +175,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       state.order = order;
     }),
     updateNotebook: (_, __, {notebookId, ...params}) => access(true, state => {
-      validate(params.title);
+      validate(params.title, params.icon);
       const target = book(state, notebookId);
       if (params.parentId) {
         book(state, params.parentId);
@@ -193,7 +198,9 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     }),
     create,
     save: (_, __, input) => access(true, state => {
-      validate(input.title);
+      validate(input.title, input.icon);
+      const tagError = tagListError(input.tags ?? []);
+      if (tagError) throw new Error(tagError);
       const note = findForWrite(state, input.notebookId, input.id, input.version);
       // Only a move can change the history used to resolve a recovery link.
       const { previousNotebookIds: _history, ...fields } = input;

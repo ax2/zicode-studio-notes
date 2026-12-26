@@ -54,6 +54,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
   const stopNoticeReset = options.clearNotice && store.subscribe((state, previous) => {
     if ((state.transferBusy && !previous.transferBusy) ||
         (state.error && state.error !== previous.error) ||
+        (state.pendingTag && !previous.pendingTag) ||
         (state.pendingNote && !previous.pendingNote) ||
         (state.dirty && !previous.dirty) ||
         state.selectedNote?.id !== previous.selectedNote?.id ||
@@ -165,7 +166,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
     const blocked = state.externalImport || state.editorLocked || state.transferBusy || state.pendingNote;
     const shortcut = (action: () => void) => {
       event.preventDefault();
-      if (!blocked) action();
+      if (!blocked && state.pendingTag?.commit() !== false) action();
     };
     if (key === "s" && state.pendingNote) {
       event.preventDefault();

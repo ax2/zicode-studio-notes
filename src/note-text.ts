@@ -14,9 +14,18 @@ export function titleTooLong(value: string) {
 export const titleLimitMessage = () =>
   t("Shorten the title to {count} characters or fewer to save this note.").replace("{count}", String(maxTitleCharacters));
 
-export class NoteTitleLimitError extends Error {
-  constructor() { super(titleLimitMessage()); }
+export function iconIssue(icon = "") {
+  const value = icon.trim();
+  if (value.length > 16 || [...value].length > 8) return t("Use up to 8 characters for the icon.");
+  if (/[\p{Cc}\p{Cs}]/u.test(value)) return t("Remove control characters from the icon.");
+  return "";
 }
+
+export function noteFieldIssue(title: string, icon: string) {
+  return titleTooLong(title) ? titleLimitMessage() : iconIssue(icon);
+}
+
+export class NoteFieldError extends Error {}
 
 // Limits on UI text and filenames are UTF-16 lengths. Omit the entire
 // grapheme containing the first excluded unit, even for a multi-emoji sequence.
