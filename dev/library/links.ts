@@ -13,7 +13,7 @@ export function mapLinks(content: string, resolve: (target: string, wiki: boolea
     }
     if (fence || /^( {4}|\t)/.test(line)) return line;
     if (!line.trim()) ticks = 0;
-    return line.replace(/\\.|\x60+|!?\[\[([^[\]\r\n]+)\]\]|!?(\[[^[\]\r\n]*\])\(([^()\r\n]+)\)/g,
+    return line.replace(/\\.|\x60+|!?\[\[([^[\]\r\n]+)\]\]|!?(\[(?:\\.|[^\\[\]\r\n])*\])\(([^()\r\n]+)\)/g,
       (match, wiki: string | undefined, label: string | undefined, target: string | undefined) => {
         if (match[0] === "\x60") {
           if (!ticks) ticks = match.length;

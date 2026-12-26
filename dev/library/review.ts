@@ -66,7 +66,7 @@ export async function review(library: Library, state: Collection) {
       id: book.key, title: book.title, parentId: book.parent, noteCount: book.notes.length,
       attachmentCount: 0, titleExists: existing.has(path), conflicts,
       entries: library.singleDocument ? undefined : book.notes.map(note => ({
-        title: note.title, snippet: textPrefix(note.content.trim(), 120, "…").replace(/\s+/g, " "),
+        title: note.title, snippet: textPrefix((note.previewText ?? note.content).trim(), 120, "…").replace(/\s+/g, " "),
       })),
     };
   });

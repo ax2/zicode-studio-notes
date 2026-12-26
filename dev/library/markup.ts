@@ -25,7 +25,7 @@ function literal(value: string) {
 
 // Read from a detached template or a parsed ENML document. No source
 // element, attribute, script or stylesheet is inserted into the application.
-export function convertMarkup(root: DocumentFragment | Element) {
+export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: RegExp) {
   let media = 0, encrypted = 0, unsupportedLinks = 0, nodes = 0;
   function render(node: Node, depth: number, verbatim: boolean, ordinal?: number): string {
     if (++nodes > 60_000 || depth > 64) tooLarge();
@@ -65,7 +65,8 @@ export function convertMarkup(root: DocumentFragment | Element) {
       return name === "pre" ? "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n" : fence + body + fence;
     }
     if (name === "a") {
-      const href = link(element.getAttribute("href"));
+      const raw = element.getAttribute("href")?.trim() ?? "";
+      const href = localNoteLink?.test(raw) ? raw : link(raw);
       if (href) return "[" + text + "](" + href + ")";
       if (element.hasAttribute("href")) unsupportedLinks++;
       return body;
@@ -86,9 +87,9 @@ export function convertMarkup(root: DocumentFragment | Element) {
   return { content, media, encrypted, unsupportedLinks };
 }
 
-export function readHtml(text: string) {
+export function readHtml(text: string, localNoteLink?: RegExp) {
   const template = document.createElement("template");
   template.innerHTML = text;
   const title = template.content.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim();
-  return { title, ...convertMarkup(template.content) };
+  return { title, ...convertMarkup(template.content, localNoteLink) };
 }

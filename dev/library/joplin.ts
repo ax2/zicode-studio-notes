@@ -1,7 +1,19 @@
 import { t } from "@zicode/studio-sdk";
+import { textPrefix } from "../../src/note-text";
+import { stripMarkdown } from "../../src/notesLogic";
 import { jexItems } from "./jex-archive";
 import { mapLinks } from "./links";
+import { readHtml } from "./markup";
 import { invalidLibrary, noNotes, noteBytes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceBook } from "./model";
+
+const joplinLink = /^:\/[\da-f]{32}$/i;
+
+function htmlPreview(content: string) {
+  // Keep readable link text, even when the label contains escaped brackets.
+  const start = textPrefix(content, 1024, "…")
+    .replace(/\[((?:\\.|[^\\[\]\r\n])*)\]\(:\/[\da-f]{32}\)/gi, "$1");
+  return textPrefix(stripMarkdown(start).replace(/\\([\\[\]*_\x60])/g, "$1"), 120, "…");
+}
 
 function readItem(text: string, id: string) {
   // Only the final contiguous property block is metadata. A note may itself
@@ -42,7 +54,9 @@ export async function readJoplin(file: File): Promise<Library> {
   const tagNames = new Map<string, string>();
   const tags = new Map<string, Set<string>>();
   let unsupported = 0, resources = 0, locked = 0, orphaned = 0, missingLinks = 0, metadata = 0;
-  let textBytes = 0;
+  let html = 0, emptyHtml = 0, media = 0, unsupportedLinks = 0, encrypted = 0;
+  let textBytes = 0, convertedBytes = 0;
+  const encoder = new TextEncoder();
   for (const entry of jexItems(bytes)) {
     if (!entry.id) {
       if (entry.resource) resources++;
@@ -61,11 +75,27 @@ export async function readJoplin(file: File): Promise<Library> {
       continue;
     }
     switch (get("type_")) {
-      case "1":
-        textBytes += new TextEncoder().encode(item.content).length;
-        if (textBytes > snapshotBytes) tooLarge();
+      case "1": {
+        let size = encoder.encode(item.content).length;
+        textBytes += size;
+        if (size > noteBytes || textBytes > snapshotBytes) tooLarge();
+        // Markdown may itself contain HTML examples. Only convert explicitly
+        // marked HTML and keep Joplin IDs until duplicate handling is decided.
+        if (get("markup_language") === "2") {
+          const page = readHtml(item.content, joplinLink);
+          html++;
+          if (!page.content) emptyHtml++;
+          media += page.media;
+          unsupportedLinks += page.unsupportedLinks;
+          encrypted += page.encrypted;
+          item.content = page.content;
+          size = encoder.encode(item.content).length;
+        }
+        convertedBytes += size;
+        if (size > noteBytes || convertedBytes > snapshotBytes) tooLarge();
         notes.set(key, item);
         break;
+      }
       case "2":
         books.set(key, { key, title: validTitle(title), parent: parent || undefined, notes: [] });
         break;
@@ -103,17 +133,23 @@ export async function readJoplin(file: File): Promise<Library> {
       else unsupported++;
     }
     mapLinks(content, (target, wiki) => {
-      if (!wiki && /^:\/[\da-f]{32}$/i.test(target) && !notes.has(target.slice(2).toLowerCase())) missingLinks++;
+      if (!wiki && joplinLink.test(target) && !notes.has(target.slice(2).toLowerCase())) missingLinks++;
       return undefined;
     });
     books.get(bookKey)!.notes.push({
       key, title: validTitle(title), content, tags: [...names],
+      previewText: get("markup_language") === "2" ? htmlPreview(content) : undefined,
       createdAt: timestamp(get("user_created_time"), get("created_time")),
       updatedAt: timestamp(get("user_updated_time"), get("updated_time")),
     });
   }
   const warnings: string[] = [];
-  if (resources || metadata) warnings.push(warning(t("{count} attachment(s) need Studio Desktop. Only text will be imported."), Math.max(resources, metadata)));
+  if (html) warnings.push(warning(t("Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change."), html));
+  if (emptyHtml) warnings.push(warning(t("HTML notes with no readable text ({count}) will keep their titles and metadata only."), emptyHtml));
+  if (media) warnings.push(warning(t("Skipped HTML media references ({count})."), media));
+  if (unsupportedLinks) warnings.push(warning(t("Kept the text of {count} unsupported link(s)."), unsupportedLinks));
+  if (encrypted) warnings.push(warning(t("Skipped {count} encrypted section(s)."), encrypted));
+  if (resources || metadata) warnings.push(warning(t("Attachments requiring Studio Desktop ({count}). Only text will be imported."), Math.max(resources, metadata)));
   if (locked) warnings.push(warning(t("Skipped {count} locked or encrypted item(s)."), locked));
   if (unsupported) warnings.push(warning(t("Skipped {count} unsupported or deleted item(s)."), unsupported));
   if (orphaned) warnings.push(warning(t("{count} item(s) have no matching parent and will be placed at the top level."), orphaned));
@@ -121,6 +157,6 @@ export async function readJoplin(file: File): Promise<Library> {
   return {
     books: [...books.values()], warnings,
     relink: (note, destination) => mapLinks(note.content, (target, wiki) =>
-      !wiki && /^:\/[\da-f]{32}$/i.test(target) ? destination(target.slice(2).toLowerCase()) : undefined),
+      !wiki && joplinLink.test(target) ? destination(target.slice(2).toLowerCase()) : undefined),
   };
 }
