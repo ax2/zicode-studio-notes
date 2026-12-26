@@ -11,6 +11,7 @@ import { iconIssue, NoteFieldError, NoteSizeError, titleLimitMessage, titleTooLo
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
+import { NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
 import { useNoteLinkTargets } from "./note-link-targets";
 import { PendingNoteEditor } from "./PendingNoteEditor";
 import { restoreNewNoteFocus } from "./new-note";
@@ -47,7 +48,6 @@ import { Select } from "@zicode/studio-sdk";
 import { NotesImportPreview, NoteTransferActions } from "./NoteTransferActions";
 import {
   buildChildrenByParent,
-  DEFAULT_NOTE_ICON,
   DEFAULT_NOTEBOOK_ICON,
   estimateReadingMinutes,
   formatDate,
@@ -1129,16 +1129,9 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     return () => document.removeEventListener("selectionchange", sync);
   }, [preview]);
 
-  const linkSuggestions = linkOpen && linkTargets
-    ? linkTargets
-        .filter((candidate) => candidate.id !== note.id)
-        .filter((candidate) => {
-          const needle = linkQuery.trim().toLowerCase();
-          return !needle || candidate.title.toLowerCase().includes(needle);
-        })
-        .sort((left, right) => left.title.localeCompare(right.title))
-        .slice(0, 8)
-    : [];
+  const linkListId = useId();
+  const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery);
+  const highlighted = activeLinkIndex < linkSuggestions.length ? activeLinkIndex : 0;
 
   const dismissLink = () => {
     linkAnchor.current = null;
@@ -1168,20 +1161,20 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     setActiveLinkIndex(0);
   };
 
-  const insertLink = (title: string) => {
+  const insertLink = (markdown: string) => {
     const textarea = contentRef.current;
     if (!textarea || !linkAtCaret(textarea)) { dismissLink(); return; }
     const { value, selectionStart: cursor } = textarea;
     const match = value.slice(0, cursor).match(/\[\[([^\]\n]*)$/);
     if (!match) return;
     const start = cursor - match[0].length;
-    const next = `${value.slice(0, start)}[[${title}]]${value.slice(cursor)}`;
+    const next = value.slice(0, start) + markdown + value.slice(cursor);
     setDraft({ content: next });
     dismissLink();
-    const cursorAfter = start + title.length + 4;
+    const cursorAfter = start + markdown.length;
     window.requestAnimationFrame(() => {
       const el = contentRef.current;
-      if (!el) return;
+      if (el !== textarea || el.value !== next) return;
       el.focus();
       el.setSelectionRange(cursorAfter, cursorAfter);
     });
@@ -1510,6 +1503,9 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
         <textarea
           ref={attachContent}
           className="notes-content-input"
+          aria-autocomplete="list"
+          aria-controls={linkSuggestions.length ? linkListId : undefined}
+          aria-activedescendant={linkSuggestions.length ? linkListId + "-" + highlighted : undefined}
           aria-invalid={invalidSize || undefined}
           aria-describedby={invalidSize ? sizeHintId : undefined}
           value={draftContent}
@@ -1597,7 +1593,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
               (event.key === "Tab" || event.key === "Enter")
             ) {
               event.preventDefault();
-              insertLink(linkSuggestions[activeLinkIndex]?.title ?? linkSuggestions[0].title);
+              insertLink(linkSuggestions[highlighted].markdown);
             } else if (
               event.key === "Enter" &&
               !event.shiftKey &&
@@ -1696,33 +1692,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             }
           }}
         ></textarea>
-        {linkOpen && linkSuggestions.length > 0 ? (
-          <div
-            className="notes-link-suggestions"
-            role="listbox"
-            aria-label={t("Link to note")}
-          >
-            {linkSuggestions.map((suggestion, index) => (
-              <button
-                key={suggestion.id}
-                type="button"
-                className={`notes-link-suggestion${
-                  index === activeLinkIndex ? " is-active" : ""
-                }`}
-                role="option"
-                aria-selected={index === activeLinkIndex}
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => setActiveLinkIndex(index)}
-                onClick={() => insertLink(suggestion.title)}
-              >
-                <span className="notes-link-suggestion-icon" aria-hidden="true">
-                  {suggestion.icon || DEFAULT_NOTE_ICON}
-                </span>
-                <span translate="no">{suggestion.title}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <NoteLinkSuggestions id={linkListId} choices={linkSuggestions} active={highlighted}
+          highlight={setActiveLinkIndex} choose={insertLink} />
         </>
       )}
       {(editorConflict || (editorCopyPaused && !editorLocked)) && dirty ? (

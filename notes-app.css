@@ -1696,6 +1696,10 @@
 
 .notes-link-suggestions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex-shrink: 0;
+  max-block-size: min(32dvh, calc(6 * var(--control-height-lg)));
+  overflow-y: auto;
   gap: var(--space-0-5);
   margin-top: var(--space-1);
   padding: var(--space-1);
@@ -1729,6 +1733,17 @@
 
 .notes-link-suggestion-icon {
   flex: 0 0 auto;
+}
+
+.notes-link-suggestion > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notes-link-suggestion small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
 }
 
 .notes-preview {
@@ -2119,6 +2134,10 @@ body.notes-dragging .notes-result-item {
   .notes-content-input,
   .notes-preview {
     min-height: min(46dvh, 360px);
+  }
+
+  .notes-content-input:has(+ .notes-link-suggestions) {
+    min-height: min(28dvh, calc(5 * var(--control-height-lg)));
   }
 }
 

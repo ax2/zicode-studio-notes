@@ -1,5 +1,5 @@
 import { t } from "@zicode/studio-sdk";
-import type { Note, Notebook, TrashEntry } from "../src/notesLogic";
+import type { Note, Notebook, NoteSummary, TrashEntry } from "../src/notesLogic";
 import { matchesNoteReference } from "../src/note-reference";
 import { iconIssue, NoteSizeError, textPrefix } from "../src/note-text";
 import { checkNoteFileSize } from "./note-file-size";
@@ -161,15 +161,19 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
   return {
     list: (_, __, filter) => access(false, state => {
       const query = filter.query?.trim().toLocaleLowerCase();
-      const notes = state.notes.filter(n => (!filter.notebookId || n.notebookId === filter.notebookId) &&
-        (!filter.tag || n.tags.includes(filter.tag)) && (!filter.sourceOnly || !!n.source) &&
-        (!query || [n.title, n.content, ...n.tags].join(" ").toLocaleLowerCase().includes(query)));
-      const titles = state.notes.map(({ id, notebookId, title, icon, tags }) => ({ id, notebookId, title, icon, tags }));
+      const notes: NoteSummary[] = [];
+      const linkTargets = state.notes.map(({ content, ...note }) => {
+        const summary = { ...note, snippet: textPrefix(content, 120) };
+        if ((!filter.notebookId || note.notebookId === filter.notebookId) &&
+          (!filter.tag || note.tags.includes(filter.tag)) && (!filter.sourceOnly || note.source) &&
+          (!query || [note.title, content, ...note.tags].join(" ").toLocaleLowerCase().includes(query))) {
+          notes.push(summary);
+        }
+        return summary;
+      });
       return { snapshot: {
         notebooks: state.books.map(b => ({ ...b, noteCount: state.notes.filter(n => n.notebookId === b.id).length })),
-        notes: notes.map(({content, ...n}) => ({...n, snippet: textPrefix(content, 120)})),
-        taggedNotes: titles,
-        linkTargets: titles,
+        notes, linkTargets, taggedNotes: linkTargets,
         tags: [...new Set(state.notes.flatMap(n => n.tags))], notebookOrder: state.order,
       } };
     }),
