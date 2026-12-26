@@ -3,6 +3,7 @@ import { matchesNoteReference } from "../src/note-reference";
 import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
+import { readStudioMarkdown } from "./studio-markdown";
 
 type State = {
   books: Notebook[];
@@ -225,7 +226,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       pruneDeletedBooks(state);
       return { emptied: count - state.trash.length };
     }),
-    importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, {title: file.replace(/\.md$/i, ""), content}),
+    importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, readStudioMarkdown(file, content)),
     capture: unsupported, capturePreview: unsupported, summarize: unsupported, uploadAttachment: unsupported,
     attachmentUrl: () => "", exportBackup: unsupported, exportAllBackup: unsupported,
     importBackup: unsupported, importAllBackup: unsupported, rebuild: unsupported,

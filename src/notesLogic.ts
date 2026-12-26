@@ -940,10 +940,8 @@ export function sortNotesByRelevance<T extends { title: string }>(notes: T[], qu
 /** Minimal YAML frontmatter for a portable single-note Markdown export. */
 export function noteFrontmatter(title: string, tags: string[], source?: string): string {
   const lines = ["---", `title: ${JSON.stringify(title)}`];
-  if (tags.length > 0) {
-    lines.push("tags:");
-    for (const tag of tags) lines.push(`  - ${tag}`);
-  }
+  // A JSON string array is also a YAML flow sequence, even for tags like "true" or "a # b".
+  if (tags.length > 0) lines.push(`tags: ${JSON.stringify(tags)}`);
   if (source) {
     lines.push(`source: ${JSON.stringify(source)}`);
   }

@@ -153,7 +153,20 @@ try {
     assert.deepEqual((await api.get(...scope, book, note.id)).note, other);
     assert.deepEqual((await api.listTrash(...scope)).trash, []);
   });
-  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move and nested trash recovery");
+  const markdown = '---\ntitle: "中文笔记"\ntags: ["2026","a # b"]\n---\n\n# 回读\n\n';
+  const imported = await session("first", async ({api}) => {
+    const {note: copy} = await api.importMarkdown(...scope, latest.notebookId, "renamed.MARKDOWN", markdown);
+    assert.notEqual(copy.id, latest.id);
+    assert.equal(copy.title, "中文笔记");
+    assert.deepEqual(copy.tags, ["2026", "a # b"]);
+    assert.equal(copy.content, "\n# 回读\n\n");
+    return copy;
+  });
+  await session("first", async ({api}) => {
+    assert.deepEqual((await api.get(...scope, imported.notebookId, imported.id)).note, imported);
+    assert.deepEqual((await api.get(...scope, latest.notebookId, latest.id)).note, latest);
+  });
+  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery and Markdown import");
 } finally {
   assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});
