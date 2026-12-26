@@ -264,6 +264,8 @@ export default {
   "Remove tag": "移除标签",
   Tag: "标签",
   "Choose an icon": "选择图标",
+  "Use up to 8 characters for the icon.": "图标最多可用 8 个字符。",
+  "Remove control characters from the icon.": "请移除图标中的控制字符。",
   "Confirm delete": "确认删除",
   "No notes match this tag yet.": "该标签下还没有笔记。",
   "No web clips yet. Capture a public page to collect it here.":

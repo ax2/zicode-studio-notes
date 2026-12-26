@@ -1,4 +1,5 @@
 import { NotesSyncTab } from "@zicode/studio-sdk";
+import { IconWarning, NoteIconInput } from "./NoteIconInput";
 import { TagEditor } from "./TagEditor";
 import { NoteTagTree } from "./NoteTagTree";
 import { NoteFormatOverflow } from "./NoteFormatOverflow";
@@ -6,7 +7,7 @@ import { NoteEditorToolbar, ToolbarButton } from "./NoteEditorToolbar";
 import { isTreeItemVisible } from "./tree-navigation";
 import { notebookSubtreeIds } from "./notebook-tree";
 import { isMissingNoteError } from "./note-reference";
-import { NoteTitleLimitError, titleLimitMessage, titleTooLong } from "./note-text";
+import { iconIssue, NoteFieldError, titleLimitMessage, titleTooLong } from "./note-text";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
@@ -27,7 +28,7 @@ import { TrashView } from "./TrashView";
 
 export { markUnresolvedWikilinks, wikilinkMarkdown } from "./note-links";
 
-import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FirstRunGuide } from "@zicode/studio-sdk";
 import { getLocale, t } from "@zicode/studio-sdk";
 import { isImeComposing } from "@zicode/studio-sdk";
@@ -47,7 +48,6 @@ import {
   buildChildrenByParent,
   DEFAULT_NOTE_ICON,
   DEFAULT_NOTEBOOK_ICON,
-  EMOJI_GROUPS,
   estimateReadingMinutes,
   formatDate,
   formatRelativeTime,
@@ -494,6 +494,7 @@ function NotebookEditForm({ store, notebook }: { store: NotesStore; notebook: No
       className="notes-notebook-edit-form"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (iconIssue(icon)) return;
         setError(null);
         const form = event.currentTarget;
         const revision = draftRevision.current;
@@ -512,23 +513,9 @@ function NotebookEditForm({ store, notebook }: { store: NotesStore; notebook: No
     >
       <label htmlFor="notes-edit-icon">
         <span>{t("Icon")}</span>
-        <div className="notes-icon-box">
-          <EmojiPicker
-            onPick={(value) => edit(setIcon, value)}
-            label={t("Choose an icon")}
-            trigger={
-              <input
-                id="notes-edit-icon"
-                className="notes-field-input"
-                maxLength={8}
-                title={t("Choose an icon")}
-                value={icon}
-                onChange={(event) => edit(setIcon, event.target.value)}
-              />
-            }
-          />
-        </div>
+        <NoteIconInput id="notes-edit-icon" notebook value={icon} onChange={value => edit(setIcon, value)} />
       </label>
+      <IconWarning id="notes-edit-icon" value={icon} />
       <label className="notes-field">
         <span>{t("Notebook name")}</span>
         <input
@@ -561,167 +548,13 @@ function NotebookEditForm({ store, notebook }: { store: NotesStore; notebook: No
         <button
           type="submit"
           className="ui-button ui-button--primary"
-          disabled={loading}
+          disabled={loading || !!iconIssue(icon)}
           aria-busy={loading}
         >
           {t("Save notebook")}
         </button>
       </div>
     </form>
-  );
-}
-
-function EmojiPicker({
-  onPick,
-  label,
-  trigger,
-}: {
-  onPick(emoji: string): void;
-  label: string;
-  trigger: React.ReactElement<{
-    onFocus?: (event: React.FocusEvent<HTMLElement>) => void;
-    onClick?: (event: React.MouseEvent<HTMLElement>) => void;
-    "aria-haspopup"?: string;
-    "aria-expanded"?: boolean;
-  }>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [category, setCategory] = useState(0);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const gridRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLElement | null>(null);
-  const restoringFocusRef = useRef(false);
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const picker = containerRef.current;
-      const anchor = picker?.closest(".notes-icon-box");
-      if (
-        picker &&
-        !picker.contains(event.target as Node) &&
-        !anchor?.contains(event.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const picker = containerRef.current;
-      if (!picker) return;
-      const focusables = Array.from(
-        picker.querySelectorAll<HTMLElement>("button:not([disabled])"),
-      );
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey) {
-        if (active === first || !picker.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !picker.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-      restoringFocusRef.current = true;
-      triggerRef.current?.focus();
-      window.setTimeout(() => {
-        restoringFocusRef.current = false;
-      }, 0);
-    };
-  }, [open]);
-  const emojis = EMOJI_GROUPS[category]?.[1] ?? [];
-  useEffect(() => {
-    if (!open) return;
-    gridRef.current
-      ?.querySelectorAll<HTMLButtonElement>(".notes-emoji-cell")[activeIndex]
-      ?.focus();
-  }, [open, activeIndex]);
-  const onGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (emojis.length === 0) return;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      event.preventDefault();
-      setActiveIndex((index) => (index + 1) % emojis.length);
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      event.preventDefault();
-      setActiveIndex((index) => (index - 1 + emojis.length) % emojis.length);
-    }
-  };
-  return (
-    <>
-      {cloneElement(trigger, {
-        "aria-haspopup": "dialog",
-        "aria-expanded": open,
-        onFocus: (event: React.FocusEvent<HTMLElement>) => {
-          triggerRef.current = event.currentTarget;
-          if (!restoringFocusRef.current) setOpen(true);
-        },
-        onClick: (event: React.MouseEvent<HTMLElement>) => {
-          triggerRef.current = event.currentTarget;
-          setOpen(true);
-        },
-      })}
-      {open ? (
-        <div ref={containerRef} className="notes-emoji-picker" role="dialog" aria-label={label}>
-          <div className="notes-emoji-tabs">
-            {EMOJI_GROUPS.map(([name], index) => (
-              <button
-                key={name}
-                type="button"
-                className={`notes-emoji-tab${index === category ? " active" : ""}`}
-                onClick={() => {
-                  setCategory(index);
-                  setActiveIndex(0);
-                  requestAnimationFrame(() => {
-                    gridRef.current
-                      ?.querySelector<HTMLButtonElement>(".notes-emoji-cell")
-                      ?.focus();
-                  });
-                }}
-              >
-                {t(name)}
-              </button>
-            ))}
-          </div>
-          <div
-            ref={gridRef}
-            className="notes-emoji-grid"
-            role="listbox"
-            aria-label={label}
-            onKeyDown={onGridKeyDown}
-          >
-            {emojis.map((emoji, index) => (
-              <button
-                key={emoji}
-                type="button"
-                role="option"
-                aria-selected={index === activeIndex}
-                className={`notes-emoji-cell${index === activeIndex ? " active" : ""}`}
-                tabIndex={index === activeIndex ? 0 : -1}
-                onClick={() => {
-                  onPick(emoji);
-                  setOpen(false);
-                }}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </>
   );
 }
 
@@ -868,6 +701,7 @@ function NotebookForm({ store }: { store: NotesStore }) {
         className="notes-form"
         onSubmit={async (event) => {
           event.preventDefault();
+          if (iconIssue(icon)) return;
           setError(null);
           try {
             await store.getState().createNotebook(title, icon, parentId || null);
@@ -882,23 +716,9 @@ function NotebookForm({ store }: { store: NotesStore }) {
         </label>
         <label htmlFor="notes-new-icon">
           <span>{t("Icon")}</span>
-          <div className="notes-icon-box">
-            <EmojiPicker
-              onPick={setIcon}
-              label={t("Choose an icon")}
-              trigger={
-                <input
-                  id="notes-new-icon"
-                  className="notes-field-input"
-                  maxLength={8}
-                  title={t("Choose an icon")}
-                  value={icon}
-                  onChange={(event) => setIcon(event.target.value)}
-                />
-              }
-            />
-          </div>
+          <NoteIconInput id="notes-new-icon" notebook value={icon} onChange={setIcon} />
         </label>
+        <IconWarning id="notes-new-icon" value={icon} />
         <div className="notes-form-field">
           <span>{t("Parent notebook")}</span>
           <Select
@@ -920,7 +740,7 @@ function NotebookForm({ store }: { store: NotesStore }) {
           <button type="button" className="ui-button ui-button--secondary" onClick={() => store.getState().setMode("library")}>
             {t("Cancel")}
           </button>
-          <button type="submit" className="ui-button ui-button--primary" disabled={loading} aria-busy={loading}>
+          <button type="submit" className="ui-button ui-button--primary" disabled={loading || !!iconIssue(icon)} aria-busy={loading}>
             {t("Create notebook")}
           </button>
         </div>
@@ -1221,6 +1041,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   }, [noteKey]);
   const titleRef = useRef<HTMLInputElement | null>(null);
   const titleHintId = useId();
+  const iconId = useId();
   const invalidTitle = titleTooLong(draftTitle);
   const previewRef = useRef<HTMLElement | null>(null);
   const [outlineCollapsed, setOutlineCollapsed] = useState(true);
@@ -1240,7 +1061,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     const state = store.getState();
     if (state.dirty) state.scheduleAutosave();
   };
-  const editText = (patch: { title: string } | { content: string }) => {
+  const editText = (patch: { title: string } | { content: string } | { icon: string }) => {
     setDraft(patch);
     if (composingRef.current) store.getState().cancelAutosave();
   };
@@ -1435,23 +1256,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
       {!hidden && <NoteEditorToolbar store={store} note={note} />}
       {error && saveState !== "failed" && <div className="notes-error-banner" role="alert">{error.message}</div>}
       <div className="notes-title-row">
-        <div className="notes-icon-box">
-          <EmojiPicker
-            onPick={(emoji) => setDraft({ icon: emoji })}
-            label={t("Choose an icon")}
-            trigger={
-              <input
-                className="notes-icon-input"
-                value={draftIcon}
-                placeholder={DEFAULT_NOTE_ICON}
-                maxLength={8}
-                aria-label={t("Icon")}
-                title={t("Choose an icon")}
-                onChange={(event) => setDraft({ icon: event.target.value })}
-              />
-            }
-          />
-        </div>
+        <NoteIconInput id={iconId} value={draftIcon} onChange={icon => editText({ icon })}
+          onCompositionStart={startComposition} onCompositionEnd={endComposition} />
         <input
           ref={titleRef}
           className="notes-title-input"
@@ -1480,6 +1286,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
         />
         <PinButton store={store} note={note} />
       </div>
+      <IconWarning id={iconId} value={draftIcon} />
       {invalidTitle && <div className="notes-error-banner" id={titleHintId} role="alert">{titleLimitMessage()}</div>}
       <TagEditor
         key={`tags-${noteKey}`}
@@ -1925,7 +1732,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
           </span>
         </div>
       ) : null}
-      {saveState === "failed" && error && !(error instanceof NoteTitleLimitError) &&
+      {saveState === "failed" && error && !(error instanceof NoteFieldError) &&
         <div className="notes-error-banner" role="alert">{error.message}</div>}
       <footer className="notes-editor-footer">
         {pasteNotice?.noteKey === noteKey && <p className="ui-muted" role="status">{pasteNotice.message}</p>}

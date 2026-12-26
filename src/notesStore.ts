@@ -13,7 +13,7 @@ import { createEditorMutations } from "./editor-mutations";
 import { createEditorNavigation } from "./editor-navigation";
 import { createNewNoteAction, type NewNoteCaret, type PendingNote } from "./new-note";
 import { createNoteEditorSave, editorFingerprint } from "./editor-save";
-import { NoteTitleLimitError, titleTooLong } from "./note-text";
+import { NoteFieldError, noteFieldIssue } from "./note-text";
 import { createEditorTransition } from "./editor-transition";
 import { notesImportError } from "./import-errors";
 import { createNoteRelationships, watchNoteRelationshipSelection } from "./note-relationships";
@@ -766,7 +766,8 @@ export function createNotesStore(options: NotesStoreOptions) {
 
     setDraft(patch) {
       if (get().editorLocked) return;
-      const corrected = patch.title !== undefined && get().error instanceof NoteTitleLimitError && !titleTooLong(patch.title);
+      const corrected = get().error instanceof NoteFieldError &&
+        !noteFieldIssue(patch.title ?? get().draftTitle, patch.icon ?? get().draftIcon);
       set({
         ...(corrected && { error: null, saveState: "dirty" }),
         draftTitle: patch.title ?? get().draftTitle,
