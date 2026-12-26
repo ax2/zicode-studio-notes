@@ -1,0 +1,160 @@
+import { webcrypto } from "node:crypto";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createGateway } from "./gateway";
+import { noteBytes } from "./library/model";
+
+const scope = ["programming", "local-files"] as const;
+beforeEach(() => vi.stubGlobal("crypto", webcrypto));
+afterEach(() => vi.unstubAllGlobals());
+
+function file(name: string, source: string | Uint8Array) {
+  const bytes = typeof source === "string" ? new TextEncoder().encode(source) : source;
+  const data = new File([new Uint8Array(bytes)], name);
+  return Object.assign(data, { arrayBuffer: async () => new Uint8Array(bytes).buffer });
+}
+
+function setup() {
+  const api = createGateway(false);
+  return {
+    api,
+    list: async () => (await api.list(...scope, {})).snapshot!,
+    get: async (location: { notebookId: string; id: string }) => (await api.get(...scope, location.notebookId, location.id)).note,
+    load: (file: File, digest?: string, target?: string, strategy?: "skip") =>
+      api.importExternal!(...scope, file, digest, target, strategy),
+  };
+}
+
+it("previews UTF-16 text and appends to the selected path without changing its existing notes", async () => {
+  const { api, list, load, get } = setup();
+  const original = await list();
+  const parent = original.notebooks[0];
+  const { notebook } = await api.createNotebook(...scope, { title: "随手记", parentId: parent.id });
+  const { note: existing } = await api.create(...scope, notebook.id, { title: "摘录", content: "旧文", tags: ["原件"] });
+  const text = "\n第一行\r\n第二行\n\n";
+  const source = file("摘录.TXT", Buffer.from("\ufeff" + text, "utf16le"));
+  const before = await list();
+  const preview = await load(source);
+  expect(preview.sample).toEqual({ title: "摘录", text });
+  expect(preview.targetNotebooks).toContainEqual({ id: notebook.id, title: parent.title + " / 随手记" });
+  expect(await list()).toEqual(before);
+  const added = await load(source, preview.digest, notebook.id);
+  expect(added.notebooks).toEqual([]);
+  expect(added.note).toMatchObject({ title: "摘录", content: text, notebookId: notebook.id });
+  expect(added.note?.id).not.toBe(existing.id);
+  expect((await list()).notebooks).toHaveLength(before.notebooks.length);
+  expect(await get(existing)).toEqual(existing);
+  expect(await get(added.note!)).toEqual(added.note);
+});
+
+it("requires a new preview after changing a destination and refuses unsupported paths or mismatched files", async () => {
+  const { api, load, list } = setup();
+  const { notebook } = await api.createNotebook(...scope, { title: "草稿" });
+  const source = file("计划.txt", "明日安排");
+  const report = await load(source);
+  await expect(load(source, report.digest, "missing")).rejects.toThrow();
+  await expect(load(source, report.digest, notebook.id, "skip")).rejects.toThrow();
+  await expect(load(file("计划.txt", "变更"), report.digest, notebook.id)).rejects.toThrow();
+  await api.updateNotebook(...scope, { notebookId: notebook.id, title: "改名", icon: "📘" });
+  await expect(load(source, report.digest, notebook.id)).rejects.toMatchObject({ code: "invalid_parameters" });
+  const updated = await load(source);
+  await api.deleteNotebook(...scope, notebook.id);
+  const before = await list();
+  await expect(load(source, updated.digest, notebook.id)).rejects.toMatchObject({ code: "invalid_parameters" });
+  expect(await list()).toEqual(before);
+});
+
+it("creates a separate document book and checks duplicates when no destination is chosen", async () => {
+  const { list, load } = setup();
+  const source = file("样本.txt", "完整正文");
+  const first = await load(source, (await load(source)).digest);
+  expect(first.notebooks?.[0]).toMatchObject({ title: "样本", id: first.note?.notebookId });
+  const before = await list();
+  const next = await load(source);
+  expect(next.preview[0].conflicts?.[0]).toMatchObject({ sameTitle: true, sameContent: true });
+  expect(await load(source, next.digest, undefined, "skip")).toMatchObject({ notebooks: [], skippedNotes: 1 });
+  expect(await list()).toEqual(before);
+});
+
+it("converts detached HTML to readable Markdown without retaining active elements or local URLs", async () => {
+  const { load } = setup();
+  const page = [
+    "<!doctype html><html><head><title>  路线   计划  </title><style>not-for-notes</style></head><body>",
+    "<h2>准备</h2><p>记得 <b>带伞</b> &amp; <em>相机</em>。</p><ol><li>出发</li><li>归来</li></ol>",
+    '<a href="https://example.invalid/a(b)">参考</a><a href="file:///private">不可用</a>',
+    '<a href="javascript:alert(1)">失效</a><img src="/probe" alt="松树">',
+    '<iframe src="/not-for-notes"></iframe><script>not-for-notes()</script><p hidden>not-for-notes</p>',
+    '<pre><code>const x = 5 &lt; 7;</code></pre></body></html>',
+  ].join("");
+  const source = file("计划.HTM", page);
+  const preview = await load(source);
+  expect(preview.warnings).toHaveLength(3);
+  const { note } = await load(source, preview.digest);
+  expect(note?.title).toBe("路线 计划");
+  for (const fragment of ["## 准备", "**带伞** & *相机*", "1. 出发\n2. 归来",
+    "[参考](https://example.invalid/a%28b%29)", "不可用", "失效", "松树", "const x = 5 < 7;"])
+    expect(note?.content).toContain(fragment);
+  expect(note?.content).not.toMatch(/not-for-notes|file:|javascript:|\/probe|<script|<iframe/);
+});
+
+it("rejects binary, incorrectly encoded, oversize and empty sources without writing", async () => {
+  const { load, list } = setup();
+  const before = await list();
+  for (const document of [file("坏.txt", new Uint8Array([255])), file("空.txt", ""),
+    file("坏.htm", "a\0b"), file("过大.txt", "x".repeat(noteBytes + 1)),
+    file("空.html", "<script>doNotInclude()</script>"), file("超深.html", "<div>".repeat(70) + "层级")])
+    await expect(load(document)).rejects.toThrow();
+  expect(await list()).toEqual(before);
+});
+
+const header = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE en-export SYSTEM "https://xml.evernote.com/pub/evernote-export4.dtd">';
+const body = '<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note>' +
+  '<div>窗边&nbsp;植物</div><div><en-todo checked="true"/>换水</div><div><en-todo/>施肥</div>' +
+  '<en-media hash="test"/><en-crypt>not-in-output</en-crypt><p>末尾段落</p></en-note>';
+function item(title: string, content: string, fields = "") {
+  return "<note><title>" + title + "</title><content><![CDATA[" + content + "]]></content>" + fields + "</note>";
+}
+const first = item("北窗", body, "<created>20240405T060708Z</created><updated>20261205T030405Z</updated>" +
+  "<tag>花草</tag><tag>周末</tag><tag>花草</tag><resource><data>YQ==</data></resource>");
+const second = item("清单", "<en-note>下周计划</en-note>", "<created>20260230T000000Z</created>");
+const exportFile = (items: string) => file("花房.ENEX", header + "<en-export>" + items + "</en-export>");
+
+it("converts ENML checklists and reports omitted resources, protected text and invalid dates", async () => {
+  const { load, get, list } = setup();
+  const source = exportFile(first + second);
+  const before = await list();
+  const report = await load(source);
+  expect(report.preview).toMatchObject([{ title: "花房", noteCount: 2, attachmentCount: 0 }]);
+  expect(report.targetNotebooks).toBeUndefined();
+  expect(report.warnings).toHaveLength(4);
+  expect(await list()).toEqual(before);
+  await expect(load(source, report.digest, before.notebooks[0].id)).rejects.toThrow();
+  await load(source, report.digest);
+  const saved = await list();
+  const plant = await get(saved.notes[0]);
+  expect(plant).toMatchObject({ title: "北窗", tags: ["花草", "周末"], createdAt: "2024-04-05T06:07:08.000Z", updatedAt: "2026-12-05T03:04:05.000Z" });
+  expect(plant.content).toContain("窗边 植物");
+  expect(plant.content).toContain("- [x] 换水");
+  expect(plant.content).toContain("- [ ] 施肥");
+  expect(plant.content).toContain("末尾段落");
+  expect(JSON.stringify(saved)).not.toMatch(/not-in-output|YQ==/);
+  expect(plant.content).not.toMatch(/not-in-output|YQ==|<en-/);
+  const again = await load(source);
+  expect(await load(source, again.digest, undefined, "skip")).toMatchObject({ skippedNotes: 2 });
+  expect(await list()).toEqual(saved);
+  const added = await load(source, again.digest);
+  expect(added.notebooks?.[0].id).not.toBe(plant.notebookId);
+  expect(await get(plant)).toEqual(plant);
+});
+
+it("rejects invalid XML, untrusted declarations and malformed later notes without partial imports", async () => {
+  const { list, load } = setup();
+  const before = await list();
+  for (const invalid of [
+    exportFile(""), exportFile(first + item("缺失", "<en-note><p>未关闭</en-note>")),
+    exportFile(first + "<note><title>空内容</title></note>"),
+    file("外部.enex", '<!DOCTYPE en-export SYSTEM "https://example.invalid/not-allowed"><en-export>' + first + "</en-export>"),
+    exportFile(first + item("不支持", '<!DOCTYPE en-note [<!ENTITY a "no">]><en-note>&a;</en-note>')),
+    file("损坏.enex", "<en-export>" + first), file("跳过.enex", '<feed>' + first + '</feed>'),
+  ]) await expect(load(invalid)).rejects.toThrow();
+  expect(await list()).toEqual(before);
+});

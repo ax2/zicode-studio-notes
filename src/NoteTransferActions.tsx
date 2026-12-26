@@ -18,7 +18,11 @@ export function NoteTransferActions({ store }: { store: NotesStore }) {
   if (state.isolated) return <div aria-busy={busy}>
     {action(t("Import Markdown into this notebook"), state.importMarkdown, !book)}
     {state.canImportFolder && action(t("Import Markdown folder"), state.selectFolderImport)}
-    {state.canImportJoplin && action(t("Import Joplin library (.jex)"), state.selectExternalImport)}
+    {state.canImportFile && <>
+      {action(t("Import text or HTML"), () => state.selectExternalImport("document"))}
+      {action(t("Import Joplin library (.jex)"), state.selectExternalImport)}
+      {action(t("Import Evernote notes (.enex)"), () => state.selectExternalImport("evernote"))}
+    </>}
     {action(t("Export note as Markdown"), state.downloadNote, !note)}
     {busy && <p role="status">{t("Notes import or export in progress…")}</p>}
   </div>;

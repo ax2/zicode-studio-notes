@@ -1,9 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
+import { notebookPath } from "./notebook-tree";
 import type { ExternalNotesPreview, NotesStore } from "./notesStore";
 
 type Book = ExternalNotesPreview["preview"][number];
 const pageSize = 24;
+const searchablePath = (path: string) => path.toLowerCase().split("/").map(part => part.trim()).join("/");
 
 function summarize(preview: Book[]) {
   const byId = new Map(preview.map(book => [book.id, book]));
@@ -12,18 +14,8 @@ function summarize(preview: Book[]) {
     notes += book.noteCount;
     attachments += book.attachmentCount;
     conflicts += book.conflicts?.length ?? 0;
-    const parents: string[] = [];
-    const seen = new Set([book.id]);
-    let id = book.parentId;
-    while (id && !seen.has(id)) {
-      seen.add(id);
-      const parent = byId.get(id);
-      if (!parent) break;
-      parents.unshift(parent.title);
-      id = parent.parentId;
-    }
-    const path = [...parents, book.title].join(" / ");
-    return { book, path, search: path.toLowerCase() };
+    const path = notebookPath(book.id, byId);
+    return { book, path, search: searchablePath(path) };
   });
   return { notes, attachments, conflicts, rows };
 }
@@ -52,24 +44,58 @@ function Conflicts({ book, open, isolated }: { book: Book; open: boolean; isolat
   );
 }
 
+function Entries({ book, expand }: { book: Book; expand: boolean }) {
+  const [limit, setLimit] = useState(pageSize);
+  const [open, setOpen] = useState(expand);
+  if (!book.entries?.length) return null;
+  return (
+    <details className="notes-review-entries" open={open}
+      onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>{t("Preview notes")} ({book.entries.length})</summary>
+      {open && <>
+        <ul>
+          {book.entries.slice(0, limit).map(({ title, snippet }, index) =>
+            <li key={index}><strong>{title}</strong>{snippet && <span>{snippet}</span>}</li>)}
+        </ul>
+        {book.entries.length > limit && <button type="button" className="ui-button ui-button--secondary"
+          onClick={() => setLimit(limit + pageSize)}>{t("Show more notes")}</button>}
+      </>}
+    </details>
+  );
+}
+
 function ReviewList({ summary, isolated }: { summary: ReturnType<typeof summarize>; isolated: boolean }) {
   const [query, setQuery] = useState("");
   const [onlyConflicts, setOnlyConflicts] = useState(false);
   const [limit, setLimit] = useState(pageSize);
   const search = query.trim().toLowerCase();
+  const pathQuery = searchablePath(search);
   const filtered = !!search || onlyConflicts;
-  const rows = summary.rows.filter(({ book, search: path }) =>
-    (!onlyConflicts || book.conflicts?.length) && path.includes(search));
+  const byNote = summary.rows.some(row => row.book.entries?.length);
+  const placeholder = t(byNote ? "Find a path or note title" : "Find a notebook by path");
+  const rows = summary.rows.flatMap(row => {
+    const { book } = row;
+    if (onlyConflicts && !book.conflicts?.length) return [];
+    if (row.search.includes(pathQuery)) return [row];
+    if (!byNote) return [];
+    const matches = ({ title }: { title: string }) => title.toLowerCase().includes(search);
+    const conflicts = book.conflicts?.filter(matches);
+    const entries = book.entries?.filter(matches);
+    if (!(onlyConflicts ? conflicts : entries)?.length) return [];
+    return [{ ...row, book: { ...book, entries, conflicts } }];
+  });
+  const visibleNotes = rows.reduce((count, { book }) =>
+    count + (onlyConflicts ? book.conflicts?.length ?? 0 : book.entries?.length ?? book.noteCount), 0);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
   }, [search, onlyConflicts]);
   return (
     <div className="notes-review-list">
-      {(summary.rows.length > 1 || summary.conflicts > 0) && (
+      {(summary.rows.length > 1 || summary.conflicts > 0 || (byNote && summary.notes > 8)) && (
         <div className="notes-review-tools">
           <input type="search" className="ui-input" value={query}
-            placeholder={t("Find a notebook by path")} aria-label={t("Find a notebook by path")}
+            placeholder={placeholder} aria-label={placeholder}
             onChange={event => { setQuery(event.target.value); setLimit(pageSize); }} />
           {summary.conflicts > 0 && <button type="button" className="ui-button ui-button--secondary"
             aria-pressed={onlyConflicts} onClick={() => { setOnlyConflicts(!onlyConflicts); setLimit(pageSize); }}>
@@ -81,7 +107,10 @@ function ReviewList({ summary, isolated }: { summary: ReturnType<typeof summariz
           </button>}
         </div>
       )}
-      {filtered && <p role="status">{rows.length} / {summary.rows.length} · {t("Filters change the preview only. Import applies to the whole selection.")}</p>}
+      {filtered && <p role="status">
+        {t("Notebooks")} {rows.length} / {summary.rows.length} · {t("Notes")} {visibleNotes} / {summary.notes}
+        {" · "}{t("Filters change the preview only. Import applies to the whole selection.")}
+      </p>}
       <div ref={list} className="notes-review-books" role="group" aria-label={t("Notebooks")} tabIndex={0}>
         {!rows.length && <p>{t("No matching notebooks")}</p>}
         {rows.slice(0, limit).map(({ book, path }) => (
@@ -91,6 +120,8 @@ function ReviewList({ summary, isolated }: { summary: ReturnType<typeof summariz
               {book.titleExists && <span>{t("Same title exists")}</span>}
               <span>{t("Notes")} {book.noteCount}{book.attachmentCount > 0 && <> · {t("Attachments")} {book.attachmentCount}</>}</span>
             </div>
+            {!onlyConflicts && <Entries key={search} book={book}
+              expand={!!search || (summary.rows.length === 1 && summary.notes <= 8 && !summary.conflicts)} />}
             <Conflicts book={book} open={onlyConflicts || summary.conflicts <= 8} isolated={isolated} />
           </div>
         ))}
@@ -117,6 +148,7 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
   const summary = useMemo(() => summarize(report.preview), [report.preview]);
   const hasRisk = !target && (summary.conflicts > 0 || report.duplicateReviewIncomplete);
   const allowSkip = hasRisk && !report.duplicateReviewIncomplete;
+  const destination = report.targetNotebooks?.find(book => book.id === target);
   const { commitExternalImport, cancelExternalImport, refreshExternalImport } = store.getState();
   return (
     <section className="notes-state-panel ui-card notes-review" aria-label={t("Notes import preview")} aria-busy={busy}>
@@ -124,12 +156,17 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
         <h1 ref={title} tabIndex={-1}>{t("Notes import preview")}</h1>
         <span>{name}</span>
       </header>
-      <dl className="notes-review-totals">
+      {report.sample ? (
+        <div className="notes-review-sample">
+          <strong>{report.sample.title}</strong>
+          <p>{report.sample.text}</p>
+        </div>
+      ) : <dl className="notes-review-totals">
         <div><dt>{t("Notebooks")}</dt><dd>{report.preview.length}</dd></div>
         <div><dt>{t("Notes")}</dt><dd>{summary.notes}</dd></div>
         <div><dt>{t("Attachments to import")}</dt><dd>{summary.attachments}</dd></div>
         <div><dt>{t("Possible duplicates")}</dt><dd>{summary.conflicts}{report.duplicateReviewIncomplete && "+"}</dd></div>
-      </dl>
+      </dl>}
       {report.warnings.length > 0 && (
         <details open className="notes-review-warnings">
           <summary>{t("Items requiring review")} ({report.warnings.length})</summary>
@@ -137,7 +174,7 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
         </details>
       )}
       {Boolean(report.targetNotebooks?.length) && (
-        <label>
+        <label className="notes-review-destination">
           {t("Import into notebook")}{" "}
           <select className="ui-input" disabled={busy} value={target} onChange={event => setTarget(event.target.value)}>
             <option value="">{t("Create a new notebook")}</option>
@@ -147,7 +184,9 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
       )}
       {!target && <ReviewList summary={summary} isolated={isolated} />}
       <footer>
-        <p>{t(target ? "A new note will be added to the selected notebook." : "Import creates new copies. Existing notebooks keep their content.")}</p>
+        <p>{destination
+          ? t("Add one note to “{name}”. Existing notes will not change.").replace("{name}", () => destination.title)
+          : t("Import creates new copies. Existing notebooks keep their content.")}</p>
         {report.duplicateReviewIncomplete && <p role="status">{t("The duplicate scan is incomplete. You can still import copies.")}</p>}
         {error && <p className="notes-form-error" role="alert">{error.message}</p>}
         <div className="notes-review-tools">

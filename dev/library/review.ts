@@ -1,9 +1,15 @@
 import type { Note, Notebook } from "../../src/notesLogic";
 import type { ExternalNotesPreview } from "../../src/notesStore";
+import { notebookPath } from "../../src/notebook-tree";
 import { invalidLibrary, noteBytes, tooLarge, type Library } from "./model";
 
 export type Collection = { books: Notebook[]; notes: Note[] };
 const normalize = (value: string) => value.trim().toLowerCase();
+
+function excerpt(value: string, length: number) {
+  if (value.length <= length) return value;
+  return value.slice(0, length).replace(/[\ud800-\udbff]$/, "") + "…";
+}
 
 function paths(books: Notebook[], incoming = false) {
   const byId = new Map(books.map(book => [book.id, book]));
@@ -35,6 +41,17 @@ async function digest(value: unknown) {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function destinations(books: Notebook[]) {
+  const byId = new Map(books.map(book => [book.id, book]));
+  const counts = new Map<string, number>();
+  return books.map(({ id }) => {
+    const path = notebookPath(id, byId);
+    const count = (counts.get(path) ?? 0) + 1;
+    counts.set(path, count);
+    return { id, title: count === 1 ? path : path + " (" + count + ")" };
+  });
 }
 
 export async function review(library: Library, state: Collection) {
@@ -72,14 +89,22 @@ export async function review(library: Library, state: Collection) {
     return {
       id: book.key, title: book.title, parentId: book.parent, noteCount: book.notes.length,
       attachmentCount: 0, titleExists: existing.has(path), conflicts,
+      entries: library.singleDocument ? undefined : book.notes.map(note => ({
+        title: note.title, snippet: excerpt(note.content.trim(), 120).replace(/\s+/g, " "),
+      })),
     };
   });
   // Include only relevant existing records. Saving an unrelated open draft
   // during confirmation should not invalidate the user's review.
   const versions = [...matches].map(([key, note]) => [key, note.notebookId, note.id, note.version]);
+  const targetNotebooks = library.singleDocument ? destinations(state.books) : undefined;
+  const first = library.books[0]?.notes[0];
   const report: ExternalNotesPreview = {
-    digest: await digest([library.books, library.warnings, preview, versions]),
-    preview, warnings: library.warnings,
+    digest: await digest([library.books, library.warnings, preview, versions, targetNotebooks]),
+    preview, warnings: library.warnings, targetNotebooks,
+    sample: library.singleDocument && first
+      ? { title: first.title, text: excerpt(first.content, 420) }
+      : undefined,
   };
   return { report, matches };
 }

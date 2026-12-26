@@ -1,6 +1,7 @@
 import { t } from "@zicode/studio-sdk";
 import { editorFingerprint } from "./editor-save";
-import { noteFrontmatter, safeFileName } from "./notesLogic";
+import { noteFrontmatter, safeFileName, type Note, type Notebook } from "./notesLogic";
+import { revealNotebook } from "./notebook-tree";
 import { readMarkdownFile } from "./read-markdown-file";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
@@ -140,7 +141,7 @@ export function createNoteTransfers({
     if (!(await saved(scope))) return;
     const editor = editorFingerprint(get());
     const duplicateStrategy: [] | ["skip"] = strategy ? [strategy] : [];
-    const response: { notebooks?: { id: string }[]; note?: { notebookId: string }; skippedNotes?: number } | undefined = Array.isArray(selection.source)
+    const response: { notebooks?: Notebook[]; note?: Note; skippedNotes?: number } | undefined = Array.isArray(selection.source)
       ? await gateway.importFolder?.(scope.sceneId, scope.workspaceId, selection.source, selection.report.digest, ...duplicateStrategy)
       : await gateway.importExternal?.(scope.sceneId, scope.workspaceId, selection.source, selection.report.digest, targetNotebookId, ...duplicateStrategy);
     if (!response) return;
@@ -149,17 +150,23 @@ export function createNoteTransfers({
       !(response.note || response.notebooks?.length);
     set({ externalImport: null });
     if (!preserveEditor) {
-      const first = response.notebooks?.[0]?.id;
-      const expanded = new Set(get().expandedNotebookIds);
-      if (first) expanded.add(first);
+      const id = response.note?.notebookId ?? response.notebooks?.[0]?.id;
+      const opened = get().isolated ? response.note : undefined;
       set({
-        selectedNotebookId: response.note?.notebookId ?? first ?? null,
-        ...(get().isolated && { mode: "library", query: "", selectedTag: null, sourceOnly: false, expandedNotebookIds: expanded }),
-        selectedNote: null,
+        selectedNotebookId: id ?? null,
+        ...(get().isolated && id && {
+          mode: "library", query: "", selectedTag: null, sourceOnly: false, preview: true,
+          expandedNotebookIds: revealNotebook(
+            [...get().snapshot.notebooks, ...(response.notebooks ?? [])], id, get().expandedNotebookIds,
+          ),
+          expandedNavSections: new Map(get().expandedNavSections).set(t("Notebooks"), true),
+        }),
+        selectedNote: opened ?? null,
         dirty: false,
       });
+      if (opened) get().syncDraftFromNote();
     }
-    await get().load({ preserveSelection: preserveEditor });
+    await get().load({ preserveSelection: preserveEditor || !!(get().isolated && response.note) });
     if (scope.isCurrent()) {
       notify(response.skippedNotes
         ? `${t("Conflicting notes skipped")} · ${response.skippedNotes}`
@@ -204,8 +211,9 @@ export function createNoteTransfers({
   }
 
   return {
-    selectExternalImport: () => run(async (scope) => {
-      const file = await chooseFile(get().isolated ? ".jex" : ".jex,.enex,.html,.htm,.txt,.md,.markdown,.zicode-notes");
+    selectExternalImport: (kind?: "document" | "evernote") => run(async (scope) => {
+      const accept = kind === "document" ? ".txt,.html,.htm" : kind === "evernote" ? ".enex" : ".jex";
+      const file = await chooseFile(get().isolated ? accept : ".jex,.enex,.html,.htm,.txt,.md,.markdown,.zicode-notes");
       if (file) await previewExternal(scope, file);
     }),
     openAssociatedFile: (file: File) => run((scope) => previewExternal(scope, file)),

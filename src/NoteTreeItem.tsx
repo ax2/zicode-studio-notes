@@ -15,6 +15,11 @@ export function NoteTreeItem({ store, note }: { store: NotesStore; note: NoteSum
   const selectMode = store((state) => state.selectMode);
   const selectedNoteIds = store((state) => state.selectedNoteIds);
   const isSelected = selectedNoteIds.includes(referenceKey(note));
+  const current = !!selectedNote && referenceKey(selectedNote) === referenceKey(note);
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (current) row.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [current]);
   const [moveAnchor, setMoveAnchor] = useState<HTMLButtonElement | null>(null);
   const closeMove = useCallback(() => {
     setMoveAnchor(null);
@@ -84,8 +89,10 @@ export function NoteTreeItem({ store, note }: { store: NotesStore; note: NoteSum
     <div
       role="button"
       tabIndex={0}
+      ref={row}
+      aria-current={current ? "page" : undefined}
       aria-pressed={selectMode ? isSelected : undefined}
-      className={`notes-list-item notes-tree-note${selectedNote && referenceKey(selectedNote) === referenceKey(note) ? " active" : ""}${
+      className={`notes-list-item notes-tree-note${current ? " active" : ""}${
         isSelected ? " notes-selected" : ""
       }`}
       draggable={false}

@@ -57,6 +57,8 @@ it("summarizes the entire library and distinguishes duplicate leaf names without
   expect(panel.getByRole("status").textContent).toContain("0 / 5");
   fireEvent.click(button("Show all notebooks"));
   expect(panel.getByText("旅行 / 杭州 / 散步")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "苏州/散步" } });
+  expect(panel.getByRole("status").textContent).toContain("1 / 5");
   fireEvent.change(input, { target: { value: "苏州" } });
   expect(panel.getByRole("status").textContent).toContain("2 / 5");
   fireEvent.click(button("Import new copies"));
@@ -123,4 +125,18 @@ it("bounds the initial list and makes every remaining notebook and conflict reac
   fireEvent.click(button("Show more conflicts"));
   fireEvent.click(button("Show more conflicts"));
   expect(panel.getByText("日记 59")).toBeTruthy();
+});
+
+it("previews matching titles beyond the first page and keeps the complete consent digest", async () => {
+  const entries = Array.from({ length: 35 }, (_, i) => ({ title: "生长 " + i, snippet: "观察 " + i }));
+  const { button, panel, read, file } = await setup({
+    ...sample(), preview: [{ ...sample().preview[0], noteCount: entries.length, entries }],
+  });
+  const search = panel.getByRole("searchbox", { name: t("Find a path or note title") });
+  fireEvent.change(search, { target: { value: "生长 32" } });
+  expect(panel.getByText("观察 32")).toBeTruthy();
+  expect(panel.queryByText("观察 2")).toBeNull();
+  expect(panel.getByRole("status").textContent).toContain(t("Notes") + " 1 / 35");
+  fireEvent.click(button("Import the selected notes"));
+  await waitFor(() => expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file, "first", undefined));
 });
