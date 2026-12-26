@@ -254,7 +254,7 @@ describe("notes logic", () => {
     expect(conversationNoteTitle("# Heading\nBody")).toBe("Heading");
     expect(conversationNoteTitle("## Deep heading\nBody")).toBe("Deep heading");
     expect(noteFrontmatter("Roadmap", ["plugin"])).toContain('title: "Roadmap"');
-    expect(noteFrontmatter("Roadmap", ["plugin"])).toContain("  - plugin");
+    expect(noteFrontmatter("Roadmap", ["plugin"])).toContain('tags: ["plugin"]');
     expect(noteFrontmatter("Roadmap", [])).not.toContain("tags:");
     expect(noteFrontmatter("Roadmap", [], "https://example.com/article")).toContain(
       'source: "https://example.com/article"',

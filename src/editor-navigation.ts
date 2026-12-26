@@ -1,7 +1,7 @@
 import { t } from "@zicode/studio-sdk";
 import type { EditorTransitionGuard } from "./editor-transition";
 import { isMissingNoteError } from "./note-reference";
-import { DEFAULT_NOTE_ICON, DEFAULT_NOTEBOOK_ICON, parseTags } from "./notesLogic";
+import { DEFAULT_NOTE_ICON, DEFAULT_NOTEBOOK_ICON } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 
 export function createEditorNavigation({
@@ -42,7 +42,7 @@ export function createEditorNavigation({
           ? {
               title: `${state.draftTitle.trim() || note?.title} (${t("Duplicate")})`,
               content: state.draftContent,
-              tags: parseTags(state.draftTags.join(", ")),
+              tags: [...state.draftTags],
               icon: state.draftIcon.trim() || DEFAULT_NOTE_ICON,
             }
           : { title: t("Untitled note"), content: "", tags: [], icon: DEFAULT_NOTE_ICON },

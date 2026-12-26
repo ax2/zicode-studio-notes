@@ -1303,6 +1303,7 @@
 
 .notes-tag-chip {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-0-5) var(--space-2);
@@ -1367,7 +1368,7 @@
 .notes-tag-input {
   width: auto;
   min-width: 116px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: var(--control-height-sm);
   padding: 0 var(--space-2);
   border: 1px dashed var(--border);
@@ -1381,6 +1382,24 @@
   border-style: solid;
   border-color: var(--accent);
   outline: none;
+}
+
+@container notes-document (max-width: 36rem) {
+  .notes-tag-editor:has(.notes-tag-chip) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .notes-tag-editor:has(.notes-tag-chip) .notes-tag-input-icon { display: none; }
+  .notes-tag-chips:not(:empty) {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    max-block-size: calc(3 * var(--control-height-sm));
+    overflow: auto;
+    padding: var(--space-0-5);
+  }
+  .notes-tag-chip { max-inline-size: 100%; }
+  .notes-tag-chip-name { overflow-wrap: anywhere; }
+  .notes-tag-input { min-width: 0; }
 }
 
 .notes-tag-suggestions {

@@ -1,6 +1,7 @@
 import { t } from "@zicode/studio-sdk";
 import { editorFingerprint } from "./editor-save";
-import { noteFrontmatter, parseTags, safeFileName } from "./notesLogic";
+import { noteFrontmatter, safeFileName } from "./notesLogic";
+import { readMarkdownFile } from "./read-markdown-file";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
@@ -187,7 +188,7 @@ export function createNoteTransfers({
     const title = state.draftTitle.trim() || state.selectedNote.title || "note";
     return {
       title,
-      content: `${noteFrontmatter(title, parseTags(state.draftTags.join(", ")), state.selectedNote.source?.url)}${state.draftContent}`,
+      content: `${noteFrontmatter(title, state.draftTags, state.selectedNote.source?.url)}${state.draftContent}`,
     };
   }
 
@@ -213,9 +214,7 @@ export function createNoteTransfers({
         }
         const file = await chooseFile(".md,.markdown");
         if (!file || !scope.isCurrent()) return;
-        if (!file.size || file.size > 1024 * 1024)
-          throw new Error(t("Markdown import exceeds the 1 MiB limit"));
-        const content = await file.text();
+        const content = await readMarkdownFile(file);
         if (!(await saved(scope))) return;
         const editor = editorFingerprint(get());
         const response = await gateway.importMarkdown(
