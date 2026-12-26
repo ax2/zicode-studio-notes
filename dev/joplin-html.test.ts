@@ -76,6 +76,20 @@ it("converts only HTML notes and binds their links to this JEX without loading m
   expect(readHtml('<a href=":/' + id(3) + '">北门</a>')).toMatchObject({ content: "北门", unsupportedLinks: 1 });
 });
 
+it("keeps task states and numbered links to another Joplin note when importing a checklist", async () => {
+  const { load, get, list } = setup();
+  const html = '<ol start="5"><li><input type="checkbox" checked value="omitted">到站</li>' +
+    '<li><label><input type="checkbox">查看<a href=":/' + id(3) + '">候车室</a></label></li></ol>';
+  const file = archive(html);
+  const before = await list();
+  const review = await load(file);
+  expect(await list()).toEqual(before);
+  await load(file, review.digest);
+  const target = await get("候车室");
+  expect((await get("行前通知")).content).toBe("- [x] 5\\. 到站\n- [ ] 6\\. 查看[候车室](zicode-note://" +
+    target.notebookId + "/" + target.id + ")");
+});
+
 it("leaves Joplin references in multiline examples intact and still links the paragraph after them", async () => {
   const { load, get } = setup();
   const code = "\t[示例](:/" + id(3) + ")\n\n\n\n\x60\x60\x60\n\n\n";

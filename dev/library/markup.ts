@@ -1,4 +1,5 @@
 import { t } from "@zicode/studio-sdk";
+import { hidden, listItem, orderedList } from "./markup-list";
 import { MarkupTable } from "./markup-table";
 import { tooLarge } from "./model";
 
@@ -30,6 +31,7 @@ function joinProse(parts: string[]) {
   if (parts.length < 2) return parts[0] ?? "";
   let trailing = 0;
   return parts.map(part => {
+    if (trailing && part === " ") return "";
     if (trailing && part.startsWith("\n")) {
       part = part.replace(/^\n+/, breaks => breaks.slice(0, 2 - trailing));
     }
@@ -45,7 +47,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
   let media = 0, encrypted = 0, unsupportedLinks = 0, nodes = 0;
   const tables = { remaining: 32_768, simplified: false };
   let tableDepth = 0;
-  function render(node: Node, depth: number, verbatim: boolean, ordinal?: number, table?: MarkupTable): string {
+  function render(node: Node, depth: number, verbatim: boolean, counter?: ReturnType<typeof orderedList>, table?: MarkupTable): string {
     if (++nodes > 60_000 || depth > 64) tooLarge();
     if (node.nodeType === 3 || node.nodeType === 4) {
       const text = node.nodeValue ?? "";
@@ -57,7 +59,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     const element = node as Element;
     const name = element.localName?.toLowerCase() ?? "";
     const cell = name === "td" || name === "th";
-    if (omit.has(name) || (name && (element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true"))) {
+    if (omit.has(name) || (name && hidden(element))) {
       if (cell) table?.cell(element, "");
       return "";
     }
@@ -79,11 +81,12 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (grid) tableDepth++;
     if (name === "tr") table?.startRow(element);
     const parent = grid ?? (group || name === "tr" ? table : undefined);
-    let index = 0;
+    const sequence = !code && name === "ol" ? orderedList(element) : undefined;
     const pieces: string[] = [];
     for (const child of node.childNodes) {
-      const number = name === "ol" && (child as Element).localName === "li" ? ++index : undefined;
-      pieces.push(render(child, depth + 1, code, number, parent));
+      const part = render(child, depth + 1, code, sequence, parent);
+      if (!code && (name === "ol" || name === "ul") && part === " ") continue;
+      pieces.push(part);
     }
     const body = code ? pieces.join("") : joinProse(pieces);
     if (verbatim) return body;
@@ -94,6 +97,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     }
     if (group) table?.endGroup();
     if (cell && table?.cell(element, text)) return "";
+    if (name === "li") return listItem(element, text, counter);
     if (!text && !(name === "pre" && body)) return body;
     if (name === "pre" || name === "code") {
       if (tableDepth && (name === "pre" || /[|\n\x60]/.test(body))) return literal(body).replaceAll("<br>", "\\<br>");
@@ -111,10 +115,6 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (/^h[1-6]$/.test(name)) return "\n\n" + "#".repeat(Number(name[1])) + " " + text + "\n\n";
     if (name === "b" || name === "strong") return "**" + text + "**";
     if (name === "i" || name === "em") return "*" + text + "*";
-    if (name === "li") {
-      const bullet = /^- \[[ x]\]/.test(text) ? "" : ordinal ? ordinal + ". " : "- ";
-      return "\n" + bullet + text;
-    }
     if (name === "ol" || name === "ul" || blocks.has(name)) return "\n\n" + text + "\n\n";
     if (name === "td" || name === "th") return text + "  ";
     if (breakLine.has(name)) return "\n" + text + "\n";
