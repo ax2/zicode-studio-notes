@@ -6,6 +6,15 @@ import { readMarkdownFile } from "./read-markdown-file";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
+function hasVisibleContent(state: NotesState) {
+  return state.mode === "library" && !state.externalImport && !state.editorLocked &&
+    !!state.selectedNote && !!state.draftContent.trim();
+}
+
+export function canExportNote(state: NotesState) {
+  return !state.transferBusy && hasVisibleContent(state);
+}
+
 // Check the envelope before asking for consent. The host validates the full payload.
 function isNotebookExport(value: unknown) {
   if (!value || typeof value !== "object") return false;
@@ -38,9 +47,12 @@ export function createNoteTransfers({
   chooseFolder(): Promise<File[]>;
   downloadFile(name: string, content: string, type: string): void;
 }) {
-  async function run(action: (scope: NotesOperationScope) => Promise<void>, target: "error" | "restoreError" = "error") {
+  async function run(action: (scope: NotesOperationScope) => Promise<void>, kind: "review" | "restore" | "transfer" = "transfer") {
     const scope = capture();
-    if (!scope.isCurrent() || (get().transferBusy || get().editorLocked)) return;
+    const state = get();
+    if (!scope.isCurrent() || state.transferBusy || state.editorLocked) return;
+    if ((kind === "review") !== !!state.externalImport) return;
+    const target = kind === "restore" ? "restoreError" : "error";
     set({ transferBusy: true, [target]: null });
     try {
       await action(scope);
@@ -199,15 +211,36 @@ export function createNoteTransfers({
     notify(t(all ? "All notebooks backup exported" : "Readable backup exported"));
   }
 
-  async function noteMarkdown(scope: NotesOperationScope) {
-    if (!(await saved(scope))) return null;
-    const state = get();
-    if (!state.selectedNote || !state.draftContent.trim()) return null;
-    const title = state.draftTitle.trim() || state.selectedNote.title || "note";
-    return {
-      title,
-      content: `${noteFrontmatter(title, state.draftTags, state.selectedNote.source?.url)}${state.draftContent}`,
-    };
+  async function exportNote(destination: "download" | "clipboard") {
+    const initial = get();
+    if (!canExportNote(initial)) return;
+    await run(async scope => {
+      const current = () => {
+        const state = get();
+        return scope.isCurrent() && hasVisibleContent(state) && !state.dirty &&
+          state.selectedNote?.id === initial.selectedNote?.id &&
+          state.selectedNote?.notebookId === initial.selectedNote?.notebookId &&
+          state.draftContent === initial.draftContent;
+      };
+      if (!(await saved(scope)) || !current()) return;
+      const state = get();
+      const note = state.selectedNote!;
+      const title = state.draftTitle.trim() || note.title || "note";
+      const content = noteFrontmatter(title, state.draftTags, note.source?.url) + state.draftContent;
+      if (destination === "download") {
+        downloadFile(`${safeFileName(title)}.md`, content, "text/markdown");
+        return;
+      }
+      const unchanged = () => current() && get().draftTitle === state.draftTitle &&
+        get().draftTags === state.draftTags;
+      try {
+        await navigator.clipboard.writeText(content);
+      } catch {
+        if (unchanged()) throw new Error(t("Could not copy Markdown. Check clipboard access and try again."));
+        return;
+      }
+      if (unchanged()) notify(t("Copied"));
+    });
   }
 
   return {
@@ -227,13 +260,13 @@ export function createNoteTransfers({
         : await gateway.importExternal?.(scope.sceneId, scope.workspaceId, source);
       if (report && scope.isCurrent() && selection === get().externalImport)
         set({ externalImport: { ...selection, report } });
-    }),
-    commitExternalImport: (targetNotebookId?: string, strategy?: "skip") => run((scope) => commitExternal(scope, targetNotebookId, strategy)),
+    }, "review"),
+    commitExternalImport: (targetNotebookId?: string, strategy?: "skip") => run((scope) => commitExternal(scope, targetNotebookId, strategy), "review"),
     cancelExternalImport: () => {
       if (!get().transferBusy && get().externalImport) set({ externalImport: null, error: null });
     },
-    importBackup: () => run((scope) => importBackup(false, scope), "restoreError"),
-    importAllBackup: () => run((scope) => importBackup(true, scope), "restoreError"),
+    importBackup: () => run((scope) => importBackup(false, scope), "restore"),
+    importAllBackup: () => run((scope) => importBackup(true, scope), "restore"),
     exportBackup: () => run((scope) => exportBackup(false, scope)),
     exportAllBackup: () => run((scope) => exportBackup(true, scope)),
     importMarkdown: () =>
@@ -268,20 +301,7 @@ export function createNoteTransfers({
         await get().load();
         if (scope.isCurrent()) notify(t("Markdown imported"));
       }),
-    downloadNote: () =>
-      run(async (scope) => {
-        const note = await noteMarkdown(scope);
-        if (note && scope.isCurrent())
-          downloadFile(`${safeFileName(note.title)}.md`, note.content, "text/markdown");
-      }),
-    copyNote: () =>
-      run(async (scope) => {
-        const note = await noteMarkdown(scope);
-        if (!note || !scope.isCurrent()) return;
-        if (typeof navigator.clipboard?.writeText !== "function")
-          throw new Error(t("Clipboard access is not available"));
-        await navigator.clipboard.writeText(note.content);
-        if (scope.isCurrent()) notify(t("Copied"));
-      }),
+    downloadNote: () => exportNote("download"),
+    copyNote: () => exportNote("clipboard"),
   };
 }

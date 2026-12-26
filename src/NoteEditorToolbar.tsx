@@ -1,11 +1,18 @@
-import { type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { PageHeaderActions } from "@zicode/studio-sdk";
 import { t } from "@zicode/studio-sdk";
 import { isImeComposing } from "@zicode/studio-sdk";
 import { NoteReferenceButton } from "./NoteReferenceButton";
+import { canExportNote } from "./note-transfer";
+import { positionNoteMenu } from "./position-note-menu";
 import { Icon } from "./NotesControls";
 import { ICONS, type Note } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
+
+function focusMenuItem(item: HTMLElement | null) {
+  item?.focus({ preventScroll: true });
+  item?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
 
 export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: Note }) {
   const preview = store(state => state.preview);
@@ -14,10 +21,8 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
   const saveState = store(state => state.saveState);
   const editorLocked = store(state => state.editorLocked);
   const draftTitle = store(state => state.draftTitle);
-  const hasContent = store(state => Boolean(state.draftContent.trim()));
+  const canExport = store(canExportNote);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const moreId = useId();
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -30,9 +35,14 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
     moreMenuRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
   ), []);
 
+  useLayoutEffect(() => {
+    if (moreOpen && moreButtonRef.current && moreMenuRef.current)
+      return positionNoteMenu(moreButtonRef.current, moreMenuRef.current);
+  }, [moreOpen]);
+
   useEffect(() => {
     if (!moreOpen) return;
-    (menuButtons()[0] ?? moreMenuRef.current)?.focus({ preventScroll: true });
+    focusMenuItem(menuButtons()[0] ?? moreMenuRef.current);
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!moreMenuRef.current?.contains(target) && !moreButtonRef.current?.contains(target)) closeMore();
@@ -51,7 +61,7 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
       const active = document.activeElement;
       if (!moreMenuRef.current?.contains(active) || active === (event.shiftKey ? first : last)) {
         event.preventDefault();
-        (event.shiftKey ? last : first).focus({ preventScroll: true });
+        focusMenuItem(event.shiftKey ? last : first);
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -62,7 +72,6 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
     };
   }, [closeMore, menuButtons, moreOpen]);
 
-  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
   const status = saveState === "saving" ? t("Saving…") : saveState === "failed" ? t("Save failed")
     : dirty ? t("Unsaved changes") : t("Saved");
 
@@ -98,7 +107,7 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
         event.preventDefault();
         const current = items.indexOf(document.activeElement as HTMLButtonElement);
         const offset = event.key === "ArrowDown" ? 1 : -1;
-        items[(current + offset + items.length) % items.length]?.focus({ preventScroll: true });
+        focusMenuItem(items[(current + offset + items.length) % items.length]);
       }}>
       <ToolbarButton
         label={t("Download Markdown")}
@@ -107,26 +116,23 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
         variant="ui-button--ghost"
         hint="Ctrl+Shift+D"
         role="menuitem"
-        disabled={!hasContent}
+        disabled={!canExport}
         onClick={() => {
           closeMore(true);
           void store.getState().downloadNote();
         }}
       />
       <ToolbarButton
-        label={copiedMarkdown ? t("Copied") : t("Copy Markdown")}
+        label={t("Copy Markdown")}
         icon={ICONS.copy}
         className="notes-copy-note"
         variant="ui-button--ghost"
         hint="Ctrl+Shift+C"
         role="menuitem"
-        disabled={!hasContent}
+        disabled={!canExport}
         onClick={() => {
           closeMore(true);
           void store.getState().copyNote();
-          setCopiedMarkdown(true);
-          if (copyTimer.current) clearTimeout(copyTimer.current);
-          copyTimer.current = setTimeout(() => setCopiedMarkdown(false), 2000);
         }}
       />
       <NoteReferenceButton key={`${note.notebookId}/${note.id}`} note={note} title={draftTitle} role="menuitem"
@@ -138,7 +144,7 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
         variant="ui-button--ghost"
         hint="Ctrl+D"
         role="menuitem"
-        disabled={!hasContent}
+        disabled={!canExport}
         onClick={() => {
           closeMore(true);
           void store.getState().duplicateNote();

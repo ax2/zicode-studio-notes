@@ -906,13 +906,7 @@ export function conversationNoteTitle(value: string): string {
   return title.length > 60 ? `${title.slice(0, 60)}…` : title;
 }
 
-export function safeFileName(value: string): string {
-  return String(value || "notes")
-    .replace(/[\\/:*?"<>|]+/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120);
-}
+export { safeFileName } from "./note-file-name";
 
 export function stripMarkdown(text: string): string {
   return String(text || "")

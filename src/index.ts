@@ -34,6 +34,7 @@ export interface NotesAppHandle {
 }
 
 type NotesAppOptions = NotesStoreOptions & {
+  clearNotice?: () => void;
   enablePinnedNotesTray?: () => boolean;
   listenToSyncChanges?: (onChange: (workspaceId: unknown) => void) => Promise<() => void>;
 };
@@ -50,6 +51,13 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
     ? createDesktopShortcutRepository(nativeShortcuts)
     : createShortcutRepository());
   const store = createNotesStore({ ...options, draftRepository, shortcutRepository });
+  const stopNoticeReset = options.clearNotice && store.subscribe((state, previous) => {
+    if ((state.transferBusy && !previous.transferBusy) ||
+        state.selectedNote?.id !== previous.selectedNote?.id ||
+        state.selectedNote?.notebookId !== previous.selectedNote?.notebookId) {
+      options.clearNotice?.();
+    }
+  });
   const { invoke } = options;
   const trayScope = () => {
     const target = options.getTarget?.();
@@ -145,53 +153,33 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
 
   const handleKeydown = (event: KeyboardEvent) => {
     if (document.body.dataset.activePlugin !== "com.zicode.notes" || isImeComposing(event)) return;
-    if (store.getState().mode === "sync-settings") return;
+    const state = store.getState();
+    if (state.mode === "sync-settings" && !state.externalImport) return;
     const meta = event.ctrlKey || event.metaKey;
     if (!meta) return;
     const key = event.key.toLowerCase();
-    if (key === "s") {
+    // Consume only Notes shortcuts. Native selection, copy and IME input still work in a review.
+    const blocked = state.externalImport || state.editorLocked || state.transferBusy;
+    const shortcut = (action: () => void) => {
       event.preventDefault();
-      void store.getState().saveEditor();
-      return;
-    }
-    if (!event.shiftKey && key === "e") {
-      event.preventDefault();
-      store.getState().setPreview(!store.getState().preview);
-      return;
-    }
-    if (!event.shiftKey && key === "n") {
-      event.preventDefault();
-      void store.getState().newNote();
-      return;
-    }
-    if (!event.shiftKey && key === "d") {
-      event.preventDefault();
-      if (!store.getState().draftContent.trim()) return;
-      void store.getState().duplicateNote();
-      return;
-    }
-    if (event.shiftKey && key === "c") {
-      event.preventDefault();
-      void store.getState().copyNote();
-      return;
-    }
-    if (event.shiftKey && key === "d") {
-      event.preventDefault();
-      void store.getState().downloadNote();
-      return;
-    }
-    if (event.shiftKey && key === "t") {
-      event.preventDefault();
-      void store.getState().openTrash();
-      return;
-    }
+      if (!blocked) action();
+    };
+    if (key === "s") return shortcut(() => void state.saveEditor());
+    if (!event.shiftKey && key === "e") return shortcut(() => state.setPreview(!state.preview));
+    if (!event.shiftKey && key === "n") return shortcut(() => void state.newNote());
+    if (!event.shiftKey && key === "d") return shortcut(() => {
+      if (state.mode === "library" && state.draftContent.trim()) void state.duplicateNote();
+    });
+    if (event.shiftKey && key === "c") return shortcut(() => void state.copyNote());
+    if (event.shiftKey && key === "d") return shortcut(() => void state.downloadNote());
+    if (event.shiftKey && key === "t") return shortcut(() => void state.openTrash());
     if (!options.isolated && key === "enter" && !event.shiftKey) {
-      const note = store.getState().selectedNote;
-      if (!note) return;
-      if (!store.getState().draftContent.trim()) return;
+      const note = state.selectedNote;
+      if (!note || !state.draftContent.trim()) return;
       event.preventDefault();
+      if (blocked || state.mode !== "library") return;
       let selection = "";
-      if (store.getState().preview) {
+      if (state.preview) {
         const windowSelection = window.getSelection();
         const preview = document.querySelector(".notes-preview");
         if (
@@ -212,7 +200,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
             .trim();
         }
       }
-      void store.getState().discussInChat(note, selection);
+      void state.discussInChat(note, selection);
     }
   };
   document.addEventListener("keydown", handleKeydown);
@@ -273,6 +261,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", pulse);
       stopSyncRefresh();
+      stopNoticeReset?.();
       stopTray?.();
       tray?.dispose();
       unlistenSyncChanges?.();
