@@ -4,7 +4,7 @@ import type { ExternalNotesPreview } from "../../src/notesStore";
 import { invalidLibrary, noteBytes, snapshotBytes, tooLarge, type Library } from "./model";
 import { review, type Collection } from "./review";
 
-export type ImportResult = ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number };
+export type ImportResult = ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number; note?: Note };
 
 function materialize(library: Library, skip: Map<string, Note>) {
   const books = new Map(library.books.map(book => [book.key, book]));
@@ -50,8 +50,10 @@ function materialize(library: Library, skip: Map<string, Note>) {
 // native revision guard as ordinary edits. Preview and all-skipped runs are reads.
 export async function importLibrary(
   state: Collection, library: Library, confirmed?: string, strategy?: "skip",
+  target?: string,
 ): Promise<ImportResult> {
   if (strategy && !confirmed) invalidLibrary();
+  if (target !== undefined && (!library.singleDocument || !confirmed || strategy || !target)) invalidLibrary();
   const { report, matches } = await review(library, state);
   if (confirmed === undefined) return report;
   if (confirmed !== report.digest) {
@@ -61,13 +63,18 @@ export async function importLibrary(
   }
   const skip = strategy === "skip" ? matches : new Map<string, Note>();
   const { notebooks, notes } = materialize(library, skip);
-  if (notebooks.length) {
+  if (target) {
+    if (notes.length !== 1 || !report.targetNotebooks?.some(book => book.id === target)) invalidLibrary();
+    notes[0].notebookId = target;
+    notebooks.length = 0;
+  }
+  if (notebooks.length || notes.length) {
     state.books.push(...notebooks);
     state.notes.unshift(...notes);
     // Reserve space for the native command envelope in either standalone mode.
     if (new TextEncoder().encode(JSON.stringify(state)).length + 128 > snapshotBytes) tooLarge();
   }
-  return { ...report, notebooks, skippedNotes: skip.size };
+  return { ...report, notebooks, skippedNotes: skip.size, note: library.singleDocument ? notes[0] : undefined };
 }
 
-export const hasImports = (result: ImportResult) => !!result.notebooks?.length;
+export const hasImports = (result: ImportResult) => !!result.note || !!result.notebooks?.length;

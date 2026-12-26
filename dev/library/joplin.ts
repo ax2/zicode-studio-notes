@@ -32,7 +32,7 @@ function timestamp(...values: string[]) {
 }
 
 export async function readJoplin(file: File): Promise<Library> {
-  if (!/\.jex$/i.test(file.name)) throw new Error(t("Choose a Joplin .jex file."));
+  if (!/\.jex$/i.test(file.name)) throw new Error(t("Choose a TXT, HTML, JEX or ENEX file."));
   if (file.size > 70 * noteBytes) tooLarge();
   const bytes = new Uint8Array(await file.arrayBuffer().catch(() => {
     throw new Error(t("Could not read the Joplin file. Choose it again and retry."));

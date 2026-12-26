@@ -7,6 +7,8 @@ import { readStudioMarkdown } from "./studio-markdown";
 import { hasImports, importLibrary } from "./library/import";
 import { readJoplin } from "./library/joplin";
 import { readFolder } from "./library/folder";
+import { readDocument } from "./library/document";
+import { readEvernote } from "./library/evernote";
 
 type State = {
   books: Notebook[];
@@ -231,9 +233,9 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     }),
     importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, readStudioMarkdown(file, content)),
     importExternal: async (_, __, file, digest, target, strategy) => {
-      if (target !== undefined) fail("invalid_parameters");
-      const library = await readJoplin(file);
-      return access(hasImports, state => importLibrary(state, library, digest, strategy));
+      const library = /\.(?:txt|html?)$/i.test(file.name) ? await readDocument(file)
+        : /\.enex$/i.test(file.name) ? await readEvernote(file) : await readJoplin(file);
+      return access(hasImports, state => importLibrary(state, library, digest, strategy, target));
     },
     importFolder: async (_, __, files, digest, strategy) => {
       const library = await readFolder(files);

@@ -19,6 +19,7 @@ export interface SourceBook {
 export interface Library {
   books: SourceBook[];
   warnings: string[];
+  singleDocument?: boolean;
   // Replace only resolved references, after the destination IDs have been assigned.
   relink(note: SourceNote, destination: (key: string) => string | undefined): string;
 }

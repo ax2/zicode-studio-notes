@@ -48,6 +48,7 @@ export interface ExternalNotesPreview {
     noteCount: number;
     attachmentCount: number;
     titleExists: boolean;
+    entries?: Array<{ title: string; snippet: string }>;
     conflicts?: Array<{
       title: string;
       sameTitle: boolean;
@@ -58,6 +59,7 @@ export interface ExternalNotesPreview {
   }>;
   warnings: string[];
   duplicateReviewIncomplete?: boolean;
+  sample?: { title: string; text: string };
   targetNotebooks?: Pick<Notebook, "id" | "title">[];
 }
 
@@ -185,7 +187,7 @@ export interface ProjectInfo {
 
 export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   readonly isolated: boolean;
-  readonly canImportJoplin: boolean;
+  readonly canImportFile: boolean;
   readonly canImportFolder: boolean;
   workflowBusy: NoteWorkflow | null;
   canDeactivate(): Promise<boolean>;
@@ -309,7 +311,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   exportAllBackup(): Promise<void>;
   importBackup(): Promise<void>;
   importAllBackup(): Promise<void>;
-  selectExternalImport(): Promise<void>;
+  selectExternalImport(kind?: "document" | "evernote"): Promise<void>;
   openAssociatedFile(file: File): Promise<void>;
   selectFolderImport(): Promise<void>;
   refreshExternalImport(): Promise<void>;
@@ -395,7 +397,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     shortcuts = createNoteShortcuts({ get, set, capture: operationScope.capture, gateway, repository: options.shortcutRepository ?? createShortcutRepository(), notify });
     return {
     isolated: options.isolated === true,
-    canImportJoplin: !!gateway.importExternal,
+    canImportFile: !!gateway.importExternal,
     canImportFolder: !!gateway.importFolder,
     ...recovery.actions,
     ...shortcuts.actions,

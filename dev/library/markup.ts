@@ -1,0 +1,94 @@
+import { t } from "@zicode/studio-sdk";
+import { tooLarge } from "./model";
+
+const omit = new Set([
+  "base", "head", "link", "meta", "script", "style", "title", "template", "noscript", "svg", "math",
+  "iframe", "object", "embed", "canvas", "input", "button", "select", "textarea", "audio", "video",
+]);
+const blocks = new Set(["p", "section", "article", "main", "header", "footer", "aside", "figure", "blockquote"]);
+const breakLine = new Set(["div", "tr", "address", "figcaption", "dt", "dd"]);
+
+function link(raw: string | null) {
+  if (!raw || !/^https?:\/\//i.test(raw)) return;
+  try {
+    const url = new URL(raw);
+    if (url.username || url.password) return;
+    return url.href.replaceAll("(", "%28").replaceAll(")", "%29");
+  } catch {
+    return;
+  }
+}
+
+function literal(value: string) {
+  return value.replace(/[\\[\]*_\x60]/g, "\\$&");
+}
+
+// Read from a detached template or a parsed ENML document. No source
+// element, attribute, script or stylesheet is inserted into the application.
+export function convertMarkup(root: DocumentFragment | Element) {
+  let media = 0, encrypted = 0, unsupportedLinks = 0, nodes = 0;
+  function render(node: Node, depth: number, verbatim: boolean, ordinal?: number): string {
+    if (++nodes > 60_000 || depth > 64) tooLarge();
+    if (node.nodeType === 3 || node.nodeType === 4) {
+      const text = node.nodeValue ?? "";
+      return verbatim ? text : literal(text.replace(/\s+/g, " "));
+    }
+    if (node.nodeType !== 1 && node.nodeType !== 11) return "";
+    const element = node as Element;
+    const name = element.localName?.toLowerCase() ?? "";
+    if (omit.has(name) || (name && (element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true"))) return "";
+    if (name === "br" || name === "hr") return "\n";
+    if (name === "en-todo") return element.getAttribute("checked") === "true" ? "- [x] " : "- [ ] ";
+    if (name === "en-crypt") {
+      encrypted++;
+      return "(" + t("Encrypted section skipped") + ")";
+    }
+    if (name === "img" || name === "en-media" || name === "picture") {
+      media++;
+      const alt = element.getAttribute("alt")?.trim();
+      return "(" + (alt ? literal(alt) + " · " : "") + t("Media skipped") + ")";
+    }
+    const code = verbatim || name === "code" || name === "pre";
+    let index = 0;
+    const pieces: string[] = [];
+    for (const child of node.childNodes) {
+      const number = name === "ol" && (child as Element).localName === "li" ? ++index : undefined;
+      pieces.push(render(child, depth + 1, code, number));
+    }
+    const body = pieces.join("");
+    if (verbatim) return body;
+    const text = body.trim();
+    if (!text) return body;
+    if (name === "pre" || name === "code") {
+      const longest = (text.match(/\x60+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
+      const fence = "\x60".repeat(Math.max(longest + 1, name === "pre" ? 3 : 1));
+      return name === "pre" ? "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n" : fence + body + fence;
+    }
+    if (name === "a") {
+      const href = link(element.getAttribute("href"));
+      if (href) return "[" + text + "](" + href + ")";
+      if (element.hasAttribute("href")) unsupportedLinks++;
+      return body;
+    }
+    if (/^h[1-6]$/.test(name)) return "\n\n" + "#".repeat(Number(name[1])) + " " + text + "\n\n";
+    if (name === "b" || name === "strong") return "**" + text + "**";
+    if (name === "i" || name === "em") return "*" + text + "*";
+    if (name === "li") {
+      const bullet = /^- \[[ x]\]/.test(text) ? "" : ordinal ? ordinal + ". " : "- ";
+      return "\n" + bullet + text;
+    }
+    if (name === "ol" || name === "ul" || blocks.has(name)) return "\n\n" + text + "\n\n";
+    if (name === "td" || name === "th") return text + "  ";
+    if (breakLine.has(name)) return "\n" + text + "\n";
+    return body;
+  }
+  const content = render(root, 0, false).replace(/\n{3,}/g, "\n\n").trim();
+  return { content, media, encrypted, unsupportedLinks };
+}
+
+export function readHtml(text: string) {
+  const template = document.createElement("template");
+  template.innerHTML = text;
+  const title = template.content.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim();
+  return { title, ...convertMarkup(template.content) };
+}

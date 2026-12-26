@@ -124,6 +124,22 @@ button.notes-notebook-more { display: none; }
 .notes-review-tools .ui-button { white-space: normal; height: auto; }
 .notes-review-tools [aria-pressed="true"] { color: var(--accent-text); background: var(--accent-subtle); }
 .notes-review .ui-input { max-width: 100%; }
+.notes-review-sample {
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-glass);
+  border-radius: var(--radius-md);
+}
+.notes-review-sample p {
+  margin-block-start: var(--space-2);
+  white-space: pre-wrap;
+  max-block-size: 24vh;
+  overflow: auto;
+}
+.notes-review-destination {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
 .notes-review-list, .notes-review footer { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
 .notes-review-books {
   max-block-size: 43vh;
@@ -136,6 +152,9 @@ button.notes-notebook-more { display: none; }
 .notes-review-book > div > span:last-child { margin-inline-start: auto; }
 .notes-review-book details { margin-block-start: var(--space-1); }
 .notes-review-book details summary { font-size: var(--font-size-sm); }
+.notes-review-entries summary { color: var(--accent-text); }
+.notes-review-entries ul { list-style: none; padding-inline-start: var(--space-3); }
+.notes-review-entries li { display: grid; margin-block-start: var(--space-2); }
 @container notes-review (max-width: 27rem) {
   .notes-review-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notes-review-tools input { flex-basis: 100%; }

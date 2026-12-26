@@ -194,6 +194,25 @@ try {
   await session("library", async ({call}) => {
     assert.deepEqual((await call(read)).data, library);
   });
+  const text = await session("library", async ({api, peer, call}) => {
+    const file = new File([Buffer.from("\ufeff第一行\r\n第二行\n", "utf16le")], "小记.txt");
+    const {notebookId} = library.state.notes[1];
+    const report = await api.importExternal(...scope, file);
+    assert.equal(report.targetNotebooks.find(row => row.id === notebookId).title, "周末 / 散步");
+    const {note} = await peer.importExternal(...scope, file, report.digest, notebookId);
+    assert.equal(note.notebookId, notebookId);
+    assert.equal(note.content, "第一行\r\n第二行\n");
+    const saved = (await call(read)).data;
+    assert.equal(saved.revision, library.revision + 1);
+    assert.deepEqual(saved.state.books, library.state.books);
+    assert.deepEqual(saved.state.notes.slice(1), library.state.notes);
+    await assert.rejects(api.importExternal(...scope, file, report.digest, notebookId), {code:"invalid_parameters"});
+    assert.deepEqual((await call(read)).data, saved);
+    return saved;
+  });
+  await session("library", async ({call}) => {
+    assert.deepEqual((await call(read)).data, text);
+  });
   console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown and library import");
 } finally {
   assert.equal(dirname(directory), tempRoot);
