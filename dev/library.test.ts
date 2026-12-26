@@ -191,7 +191,8 @@ it("imports only visible Markdown, preserves Studio tags and resolves relative, 
     markdown("日记/杭州/下午.md"), markdown("日记/绍兴/下午.md"), hidden, ignored,
   ];
   const review = await folder(source);
-  expect(review.warnings).toHaveLength(1);
+  expect(review.warnings).toHaveLength(2);
+  expect(review.warnings[1]).toMatch(/1 个双链|Wiki links with multiple matches \(1\)/);
   expect(review.preview).toHaveLength(4);
   await folder(source.reverse(), review.digest);
   for (const read of reads) expect(read).not.toHaveBeenCalled();

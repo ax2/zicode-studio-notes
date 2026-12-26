@@ -348,6 +348,7 @@ export default {
   "Skipped {count} unsupported or deleted item(s).": "已跳过 {count} 个已删除或不支持的项目。",
   "{count} item(s) have no matching parent and will be placed at the top level.": "{count} 个项目找不到上级目录，将放在顶层或默认笔记本。",
   "{count} unresolved link(s) will remain as written.": "有 {count} 个链接找不到目标，将保留原文。",
+  "Wiki links with multiple matches ({count}) will stay as written. Include a path or extension to choose the target.": "有 {count} 个双链匹配到多个文件，将保留原文。可在源文中补全路径或扩展名来指定目标。",
   "{count} non-Markdown file(s) will be skipped. Use Studio Desktop for attachments.": "将跳过 {count} 个非 Markdown 文件。如需迁移附件，请使用 Studio 桌面端。",
   "Import into notebook": "导入到笔记本",
   "Create a new notebook": "新建笔记本",
