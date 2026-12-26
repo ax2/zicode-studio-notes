@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import { convertMarkup } from "./markup";
+import { tableWarning } from "./markup-table";
 import { maxItems, noNotes, noteBytes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceNote } from "./model";
 import { readTextFile } from "./text-file";
 
@@ -53,6 +54,7 @@ export async function readEvernote(file: File): Promise<Library> {
   if (root.childElementCount > maxItems) tooLarge();
   const notes: SourceNote[] = [];
   let media = 0, encrypted = 0, links = 0, invalidDates = 0, size = 0;
+  let simplifiedTables = false;
   for (const item of root.children) {
     if (item.nodeName !== "note") invalidExport();
     const { get, tags, resources } = fields(item);
@@ -62,6 +64,7 @@ export async function readEvernote(file: File): Promise<Library> {
     media += Math.max(resources, body.media);
     encrypted += body.encrypted;
     links += body.unsupportedLinks;
+    simplifiedTables ||= body.simplifiedTables;
     const createdAt = date(get("created"));
     const updatedAt = date(get("updated"));
     if ((get("created") && !createdAt) || (get("updated") && !updatedAt)) invalidDates++;
@@ -73,6 +76,7 @@ export async function readEvernote(file: File): Promise<Library> {
   if (!notes.length) noNotes();
   const title = validTitle(file.name.replace(/\.enex$/i, "").trim() || "Evernote");
   const warnings = [t("Evernote text is converted to Markdown. Layout and styles may change.")];
+  if (simplifiedTables) warnings.push(tableWarning());
   if (media) warnings.push(warning(t("Skipped {count} media item(s)."), media));
   if (encrypted) warnings.push(warning(t("Skipped {count} encrypted section(s)."), encrypted));
   if (links) warnings.push(warning(t("Kept the text of {count} unsupported link(s)."), links));

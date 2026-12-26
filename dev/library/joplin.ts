@@ -4,6 +4,7 @@ import { stripMarkdown } from "../../src/notesLogic";
 import { jexItems } from "./jex-archive";
 import { mapLinks } from "./links";
 import { readHtml } from "./markup";
+import { tableWarning } from "./markup-table";
 import { invalidLibrary, noNotes, noteBytes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceBook } from "./model";
 
 const joplinLink = /^:\/[\da-f]{32}$/i;
@@ -55,6 +56,7 @@ export async function readJoplin(file: File): Promise<Library> {
   const tags = new Map<string, Set<string>>();
   let unsupported = 0, resources = 0, locked = 0, orphaned = 0, missingLinks = 0, metadata = 0;
   let html = 0, emptyHtml = 0, media = 0, unsupportedLinks = 0, encrypted = 0;
+  let simplifiedTables = false;
   let textBytes = 0, convertedBytes = 0;
   const encoder = new TextEncoder();
   for (const entry of jexItems(bytes)) {
@@ -86,6 +88,7 @@ export async function readJoplin(file: File): Promise<Library> {
           html++;
           if (!page.content) emptyHtml++;
           media += page.media;
+          simplifiedTables ||= page.simplifiedTables;
           unsupportedLinks += page.unsupportedLinks;
           encrypted += page.encrypted;
           item.content = page.content;
@@ -145,6 +148,7 @@ export async function readJoplin(file: File): Promise<Library> {
   }
   const warnings: string[] = [];
   if (html) warnings.push(warning(t("Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change."), html));
+  if (simplifiedTables) warnings.push(tableWarning());
   if (emptyHtml) warnings.push(warning(t("HTML notes with no readable text ({count}) will keep their titles and metadata only."), emptyHtml));
   if (media) warnings.push(warning(t("Skipped HTML media references ({count})."), media));
   if (unsupportedLinks) warnings.push(warning(t("Kept the text of {count} unsupported link(s)."), unsupportedLinks));

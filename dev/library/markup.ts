@@ -1,4 +1,5 @@
 import { t } from "@zicode/studio-sdk";
+import { MarkupTable } from "./markup-table";
 import { tooLarge } from "./model";
 
 const omit = new Set([
@@ -27,16 +28,25 @@ function literal(value: string) {
 // element, attribute, script or stylesheet is inserted into the application.
 export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: RegExp) {
   let media = 0, encrypted = 0, unsupportedLinks = 0, nodes = 0;
-  function render(node: Node, depth: number, verbatim: boolean, ordinal?: number): string {
+  const tables = { remaining: 32_768, simplified: false };
+  let tableDepth = 0;
+  function render(node: Node, depth: number, verbatim: boolean, ordinal?: number, table?: MarkupTable): string {
     if (++nodes > 60_000 || depth > 64) tooLarge();
     if (node.nodeType === 3 || node.nodeType === 4) {
       const text = node.nodeValue ?? "";
-      return verbatim ? text : literal(text.replace(/\s+/g, " "));
+      if (verbatim) return text;
+      const value = literal(text.replace(/\s+/g, " "));
+      return tableDepth ? value.replaceAll("<br>", "\\<br>") : value;
     }
     if (node.nodeType !== 1 && node.nodeType !== 11) return "";
     const element = node as Element;
     const name = element.localName?.toLowerCase() ?? "";
-    if (omit.has(name) || (name && (element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true"))) return "";
+    const cell = name === "td" || name === "th";
+    if (omit.has(name) || (name && (element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true"))) {
+      if (cell) table?.cell(element, "");
+      return "";
+    }
+    if (name === "br" && tableDepth && !verbatim) return "<br>";
     if (name === "br" || name === "hr") return "\n";
     if (name === "en-todo") return element.getAttribute("checked") === "true" ? "- [x] " : "- [ ] ";
     if (name === "en-crypt") {
@@ -49,17 +59,29 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
       return "(" + (alt ? literal(alt) + " · " : "") + t("Media skipped") + ")";
     }
     const code = verbatim || name === "code" || name === "pre";
+    const grid = !code && name === "table" ? new MarkupTable(tables) : undefined;
+    const group = name === "tbody" || name === "thead" || name === "tfoot";
+    if (grid) tableDepth++;
+    if (name === "tr") table?.startRow(element);
+    const parent = grid ?? (group || name === "tr" ? table : undefined);
     let index = 0;
     const pieces: string[] = [];
     for (const child of node.childNodes) {
       const number = name === "ol" && (child as Element).localName === "li" ? ++index : undefined;
-      pieces.push(render(child, depth + 1, code, number));
+      pieces.push(render(child, depth + 1, code, number, parent));
     }
     const body = pieces.join("");
     if (verbatim) return body;
     const text = body.trim();
+    if (grid) {
+      tableDepth--;
+      return (text ? "\n\n" + text + "\n\n" : "") + grid.finish(tableDepth > 0);
+    }
+    if (group) table?.endGroup();
+    if (cell && table?.cell(element, text)) return "";
     if (!text) return body;
     if (name === "pre" || name === "code") {
+      if (tableDepth && (name === "pre" || /[|\n\x60]/.test(body))) return literal(body).replaceAll("<br>", "\\<br>");
       const longest = (text.match(/\x60+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
       const fence = "\x60".repeat(Math.max(longest + 1, name === "pre" ? 3 : 1));
       return name === "pre" ? "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n" : fence + body + fence;
@@ -67,7 +89,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (name === "a") {
       const raw = element.getAttribute("href")?.trim() ?? "";
       const href = localNoteLink?.test(raw) ? raw : link(raw);
-      if (href) return "[" + text + "](" + href + ")";
+      if (href) return "[" + text + "](" + (tableDepth ? href.replaceAll("|", "%7C") : href) + ")";
       if (element.hasAttribute("href")) unsupportedLinks++;
       return body;
     }
@@ -84,7 +106,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     return body;
   }
   const content = render(root, 0, false).replace(/\n{3,}/g, "\n\n").trim();
-  return { content, media, encrypted, unsupportedLinks };
+  return { content, media, encrypted, unsupportedLinks, simplifiedTables: tables.simplified };
 }
 
 export function readHtml(text: string, localNoteLink?: RegExp) {

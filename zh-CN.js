@@ -309,6 +309,7 @@ export default {
   "Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change.": "将把 {count} 篇 Joplin HTML 笔记转为 Markdown，排版和样式可能变化。",
   "HTML notes with no readable text ({count}) will keep their titles and metadata only.": "有 {count} 篇 HTML 笔记没有可读正文，仅保留标题、标签和时间等信息。",
   "Skipped HTML media references ({count}).": "已跳过 HTML 中的 {count} 处媒体引用。",
+  "Merged cells keep their text in the top left. Nested tables become text within a cell.": "合并单元格的内容保留在左上角，其余位置留空。嵌套表格转为单元格内的文字。",
   "Evernote text is converted to Markdown. Layout and styles may change.": "印象笔记正文将转为 Markdown，排版和样式可能变化。",
   "This Evernote export is invalid or contains unsupported XML. No notes were imported.": "印象笔记导出文件无效或包含不支持的 XML，未导入任何笔记。",
   "Skipped {count} encrypted section(s).": "已跳过 {count} 段加密内容。",
