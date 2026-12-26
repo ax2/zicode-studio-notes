@@ -5,6 +5,18 @@ const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const REFERENCE = new RegExp(`^(${ID})/(${ID})$`, "i");
 const originalLinkTitles = new WeakMap<HTMLAnchorElement, string | null>();
 
+export const linkTitleKey = (title: string) => title.trim().toLowerCase();
+
+export function selectedNoteLink(note: NoteSummary, duplicate: boolean) {
+  const { title, notebookId, id } = note;
+  // A title that uses wiki syntax, Markdown formatting or an ID pair cannot
+  // safely represent the chosen destination by itself.
+  if (!duplicate && !/[|[\]\\()\x60*_~&<>\r\n]|https?:\/\//i.test(title) && !REFERENCE.test(title))
+    return "[[" + title + "]]";
+  const label = title.replace(/[\\[\]|\x60*_~&<>%:]/g, "\\$&");
+  return "[" + label + "](zicode-note://" + notebookId + "/" + id + ")";
+}
+
 export function resolveNoteLink(
   href: string,
   notes: NoteSummary[] | null,
@@ -25,9 +37,8 @@ export function resolveNoteLink(
   if (reference)
     return { target: { notebookId: reference[1].toLowerCase(), id: reference[2].toLowerCase() } };
   if (!notes) return {};
-  const matches = notes.filter(
-    (note) => note.title.trim().toLowerCase() === value.trim().toLowerCase(),
-  );
+  const title = linkTitleKey(value);
+  const matches = notes.filter((note) => linkTitleKey(note.title) === title);
   const local = matches.filter((note) => note.notebookId === notebookId);
   const candidates = local.length ? local : matches;
   return candidates.length === 1
