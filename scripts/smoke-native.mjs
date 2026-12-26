@@ -166,7 +166,35 @@ try {
     assert.deepEqual((await api.get(...scope, imported.notebookId, imported.id)).note, imported);
     assert.deepEqual((await api.get(...scope, latest.notebookId, latest.id)).note, latest);
   });
-  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery and Markdown import");
+  const files = [new File(["[[散步/路线]]"], "索引.md"), new File([markdown], "路线.md")];
+  Object.defineProperty(files[0], "webkitRelativePath", { value: "周末/索引.md" });
+  Object.defineProperty(files[1], "webkitRelativePath", { value: "周末/散步/路线.md" });
+  const library = await session("library", async ({api, peer, call}) => {
+    await api.list(...scope, {});
+    const before = (await call(read)).data;
+    const preview = await api.importFolder(...scope, files);
+    assert.deepEqual((await call(read)).data, before);
+    await peer.importFolder(...scope, files, preview.digest);
+    const saved = (await call(read)).data;
+    assert.equal(saved.revision, before.revision + 1);
+    assert.equal(saved.state.books.length, 3);
+    assert.equal(saved.state.notes.length, 3);
+    const [index, route] = saved.state.notes;
+    assert.equal(index.content, "[散步/路线](zicode-note://" + route.notebookId + "/" + route.id + ")");
+    assert.equal(route.title, "中文笔记");
+    assert.deepEqual(route.tags, ["2026", "a # b"]);
+    assert.deepEqual(saved.state.notes[2], before.state.notes[0]);
+    await assert.rejects(api.importFolder(...scope, files, preview.digest), {code:"invalid_parameters"});
+    const reviewed = await api.importFolder(...scope, files);
+    const result = await api.importFolder(...scope, files, reviewed.digest, "skip");
+    assert.equal(result.skippedNotes, 2);
+    assert.deepEqual((await call(read)).data, saved);
+    return saved;
+  });
+  await session("library", async ({call}) => {
+    assert.deepEqual((await call(read)).data, library);
+  });
+  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown and library import");
 } finally {
   assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});

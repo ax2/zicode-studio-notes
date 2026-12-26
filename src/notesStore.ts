@@ -184,6 +184,8 @@ export interface ProjectInfo {
 
 export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   readonly isolated: boolean;
+  readonly canImportJoplin: boolean;
+  readonly canImportFolder: boolean;
   workflowBusy: NoteWorkflow | null;
   canDeactivate(): Promise<boolean>;
   openSource?: (url: string) => Promise<void>;
@@ -309,6 +311,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   selectExternalImport(): Promise<void>;
   openAssociatedFile(file: File): Promise<void>;
   selectFolderImport(): Promise<void>;
+  refreshExternalImport(): Promise<void>;
   commitExternalImport(targetNotebookId?: string, strategy?: "skip"): Promise<void>;
   cancelExternalImport(): void;
   downloadNote(): Promise<void>;
@@ -391,6 +394,8 @@ export function createNotesStore(options: NotesStoreOptions) {
     shortcuts = createNoteShortcuts({ get, set, capture: operationScope.capture, gateway, repository: options.shortcutRepository ?? createShortcutRepository(), notify });
     return {
     isolated: options.isolated === true,
+    canImportJoplin: !!gateway.importExternal,
+    canImportFolder: !!gateway.importFolder,
     ...recovery.actions,
     ...shortcuts.actions,
     ...createWebCapture({ get, set, gateway, capture: operationScope.capture, guard, notify, localize: localizeNotesHostError }),

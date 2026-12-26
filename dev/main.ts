@@ -1,6 +1,6 @@
 import { setLocale } from "@zicode/studio-sdk";
 import { setupNotesApp } from "../src";
-import { defaultChooseFile } from "../src/transfer-files";
+import { defaultChooseFile, defaultChooseFolder } from "../src/transfer-files";
 import { createGateway } from "./gateway";
 
 const native = import.meta.env.MODE === "native";
@@ -16,14 +16,21 @@ const status = document.createElement("output");
 status.setAttribute("role", "status");
 document.querySelector("#shell")!.appendChild(status);
 let timer = 0;
+function clearNotice() {
+  // A previous success must not stay visible beside a new import error.
+  window.clearTimeout(timer);
+  status.textContent = "";
+}
 const app = setupNotesApp({
   gateway: createGateway(native),
   isolated: true,
   chooseFile(accept) {
-    // A previous success must not stay visible beside a new import error.
-    window.clearTimeout(timer);
-    status.textContent = "";
+    clearNotice();
     return defaultChooseFile(accept);
+  },
+  chooseFolder() {
+    clearNotice();
+    return defaultChooseFolder();
   },
   getTarget: () => ({ sceneId: "programming", workspaceId: native ? "dev-native" : "dev-memory" }),
   notify(message) {

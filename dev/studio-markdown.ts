@@ -5,7 +5,7 @@ function validField(value: unknown, limit: number): value is string {
 
 // Only consume the single-note format written by noteFrontmatter. Never take
 // identifiers, source provenance or other host metadata from arbitrary YAML.
-export function readStudioMarkdown(filename: string, content: string) {
+export function readStudioMarkdown(filename: string, content: string): { title: string; content: string; tags?: string[] } {
   const fallback = { title: filename.replace(/\.(md|markdown)$/i, "").trim() || filename, content };
   if (!/^---\r?\ntitle: "/.test(content)) return fallback;
   const end = /\r?\n---(?:\r?\n|$)/.exec(content);

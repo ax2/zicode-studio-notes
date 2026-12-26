@@ -4,6 +4,9 @@ import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
 import { readStudioMarkdown } from "./studio-markdown";
+import { hasImports, importLibrary } from "./library/import";
+import { readJoplin } from "./library/joplin";
+import { readFolder } from "./library/folder";
 
 type State = {
   books: Notebook[];
@@ -103,7 +106,7 @@ function validate(title: string) {
 export function createGateway(native: boolean, send: typeof fetch = fetch): NotesGatewayLike {
   let memory = seed();
   let tail = Promise.resolve();
-  function access<T>(write: boolean, fn: (s: State) => T): Promise<T> {
+  function access<T>(write: boolean | ((result: T) => boolean), fn: (s: State) => T | Promise<T>): Promise<T> {
     const run = tail.then(async () => {
       const { revision, state }: Snapshot = native ? await request(send, { kind: "read" }) : { revision: 0, state: memory };
       let next = structuredClone(state ?? memory);
@@ -119,8 +122,8 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
           next = current.state;
         }
       }
-      const result = fn(next);
-      if (write) {
+      const result = await fn(next);
+      if (typeof write === "function" ? write(result) : write) {
         if (native) await request(send, { kind: "commit", revision, state: next });
         else memory = next;
       }
@@ -227,6 +230,15 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       return { emptied: count - state.trash.length };
     }),
     importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, readStudioMarkdown(file, content)),
+    importExternal: async (_, __, file, digest, target, strategy) => {
+      if (target !== undefined) fail("invalid_parameters");
+      const library = await readJoplin(file);
+      return access(hasImports, state => importLibrary(state, library, digest, strategy));
+    },
+    importFolder: async (_, __, files, digest, strategy) => {
+      const library = await readFolder(files);
+      return access(hasImports, state => importLibrary(state, library, digest, strategy));
+    },
     capture: unsupported, capturePreview: unsupported, summarize: unsupported, uploadAttachment: unsupported,
     attachmentUrl: () => "", exportBackup: unsupported, exportAllBackup: unsupported,
     importBackup: unsupported, importAllBackup: unsupported, rebuild: unsupported,
