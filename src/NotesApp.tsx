@@ -1,4 +1,5 @@
 import { NotesSyncTab } from "@zicode/studio-sdk";
+import { TagEditor } from "./TagEditor";
 import { NoteTagTree } from "./NoteTagTree";
 import { NoteFormatOverflow } from "./NoteFormatOverflow";
 import { NoteEditorToolbar, ToolbarButton } from "./NoteEditorToolbar";
@@ -43,7 +44,6 @@ import {
 import { Select } from "@zicode/studio-sdk";
 import { NotesImportPreview, NoteTransferActions } from "./NoteTransferActions";
 import {
-  allTagSuggestions,
   buildChildrenByParent,
   DEFAULT_NOTE_ICON,
   DEFAULT_NOTEBOOK_ICON,
@@ -55,7 +55,6 @@ import {
   type Note,
   type Notebook,
   stripMarkdown,
-  TAG_ICON_FALLBACK,
   tagIcon,
 } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
@@ -930,166 +929,6 @@ function NotebookForm({ store }: { store: NotesStore }) {
   );
 }
 
-function TagEditor({
-  store,
-  tags,
-  onChange,
-}: {
-  store: NotesStore;
-  tags: string[];
-  onChange(tags: string[]): void;
-}) {
-  const snapshotTags = store((state) => state.snapshot.tags);
-  const suggestionsId = useId();
-  const [input, setInput] = useState("");
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const composingRef = useRef(false);
-  const pool = allTagSuggestions(snapshotTags).filter(
-    (name) => !tags.includes(name) && (!input.trim() || name.toLowerCase().includes(input.trim().toLowerCase())),
-  );
-  const candidate = input.trim().replace(/^#/, "");
-  if (
-    candidate &&
-    pool.length === 0 &&
-    !tags.includes(candidate) &&
-    !pool.includes(candidate)
-  ) {
-    pool.unshift(candidate);
-  }
-  const visiblePool = pool.slice(0, 16);
-  const addTag = (value: string) => {
-    const name = String(value).trim().replace(/^#/, "");
-    if (!name || tags.includes(name)) return;
-    onChange([...tags, name]);
-    setInput("");
-    setShowSuggestions(false);
-    setActiveIndex(-1);
-  };
-  return (
-    <div className="notes-tag-editor">
-      <span className="notes-tag-input-icon">{TAG_ICON_FALLBACK}</span>
-      <div className="notes-tag-chips">
-        {tags.map((tag) => (
-          <span key={tag} className="notes-tag-chip" data-tag-chip={tag}>
-            <span className="notes-tag-chip-icon">{tagIcon(tag)}</span>
-            <span className="notes-tag-chip-name" translate="no">{tag}</span>
-            <button
-              type="button"
-              className="notes-tag-chip-remove"
-              title={t("Remove tag")}
-              aria-label={`${t("Remove tag")} ${tag}`}
-              onClick={() => onChange(tags.filter((entry) => entry !== tag))}
-            >
-              <Icon svg={ICONS.close} />
-            </button>
-          </span>
-        ))}
-      </div>
-      {tags.length > 0 ? (
-        <button
-          type="button"
-          className="notes-tag-clear-all"
-          title={t("Clear all")}
-          aria-label={t("Clear all")}
-          onClick={() => onChange([])}
-        >
-          {t("Clear all")}
-        </button>
-      ) : null}
-      <input
-        ref={inputRef}
-        className="notes-tag-input"
-        placeholder={t("Add tag")}
-        aria-label={t("Add tag")}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={showSuggestions && pool.length > 0}
-        aria-controls={suggestionsId}
-        aria-activedescendant={
-          activeIndex >= 0 ? `${suggestionsId}-option-${activeIndex}` : undefined
-        }
-        autoComplete="off"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        value={input}
-        onFocus={() => setShowSuggestions(true)}
-        onChange={(event) => {
-          setInput(event.target.value);
-          setActiveIndex(-1);
-        }}
-        onCompositionStart={() => {
-          composingRef.current = true;
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false;
-        }}
-        onKeyDown={(event) => {
-          if (isImeComposing(event, composingRef.current)) return;
-          if (event.key === "Enter" || event.key === ",") {
-            event.preventDefault();
-            if (activeIndex >= 0 && visiblePool[activeIndex]) {
-              addTag(visiblePool[activeIndex]);
-            } else if (input.trim()) {
-              addTag(input);
-            }
-          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            if (visiblePool.length === 0) return;
-            setShowSuggestions(true);
-            setActiveIndex((current) => {
-              if (current < 0) return event.key === "ArrowDown" ? 0 : visiblePool.length - 1;
-              const step = event.key === "ArrowDown" ? 1 : -1;
-              return (current + step + visiblePool.length) % visiblePool.length;
-            });
-          } else if (event.key === "Backspace" && !input && tags.length) {
-            onChange(tags.slice(0, -1));
-          } else if (event.key === "Escape") {
-            setShowSuggestions(false);
-            setActiveIndex(-1);
-            (event.target as HTMLInputElement).blur();
-          }
-        }}
-        onBlur={() => {
-          // Commit the typed tag synchronously so a concurrent action (such as
-          // clicking Save) sees it; otherwise the delayed commit would land
-          // after the save and lose the tag.
-          if (input.trim()) {
-            addTag(input);
-          } else {
-            window.setTimeout(() => setShowSuggestions(false), 120);
-          }
-        }}
-      />
-      {showSuggestions && pool.length > 0 ? (
-        <div id={suggestionsId} className="notes-tag-suggestions" role="listbox" aria-label={t("Add tag")}>
-          {visiblePool.map((name, index) => (
-            <button
-              key={name}
-              type="button"
-              className="notes-tag-suggestion"
-              role="option"
-              id={`${suggestionsId}-option-${index}`}
-              aria-selected={index === activeIndex}
-              onPointerDown={(event) => event.preventDefault()}
-              onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => {
-                addTag(name);
-                inputRef.current?.focus();
-              }}
-            >
-              <span className="notes-tag-chip-icon">{tagIcon(name)}</span>
-              <span>{name}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function FilterResultsView({ store }: { store: NotesStore }) {
   const snapshot = store((state) => state.snapshot);
   const selectedTag = store((state) => state.selectedTag);
@@ -1643,6 +1482,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
       </div>
       {invalidTitle && <div className="notes-error-banner" id={titleHintId} role="alert">{titleLimitMessage()}</div>}
       <TagEditor
+        key={`tags-${noteKey}`}
         store={store}
         tags={draftTags}
         onChange={(tags) => setDraft({ tags })}

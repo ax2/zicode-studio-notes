@@ -16,9 +16,11 @@ function focusMenuItem(item: HTMLElement | null) {
 
 export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: Note }) {
   const preview = store(state => state.preview);
-  const dirty = store(state => state.dirty);
-  const saveDisabled = store(state => state.saveDisabled) || !dirty;
-  const saveState = store(state => state.saveState);
+  const pendingTag = store(state => !!state.commitTagInput);
+  const dirty = store(state => state.dirty) || pendingTag;
+  const saveDisabled = (store(state => state.saveDisabled) && !pendingTag) || !dirty;
+  const savedState = store(state => state.saveState);
+  const saveState = pendingTag && (savedState === "idle" || savedState === "saved") ? "dirty" : savedState;
   const editorLocked = store(state => state.editorLocked);
   const draftTitle = store(state => state.draftTitle);
   const canExport = store(canExportNote);
@@ -91,7 +93,9 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
         <div className="notes-editor-actions" role="group" aria-label={t("Note actions")}>
           <ToolbarButton label={t("Save")} icon={ICONS.save} className="notes-save" variant="ui-button--primary"
             ariaDisabled={saveDisabled} busy={saveState === "saving"} hint="Ctrl+S"
-            onClick={() => { if (!saveDisabled) void store.getState().saveEditor(); }} />
+            onClick={() => {
+              if (!saveDisabled && store.getState().commitTagInput?.() !== false) void store.getState().saveEditor();
+            }} />
           <span className="notes-save-state" data-save-state={saveState} aria-live="polite">{status}</span>
           <ToolbarButton label={t("More actions")} icon={ICONS.more} className="notes-more-btn" variant="ui-button--ghost"
             buttonRef={moreButtonRef} menuId={moreId} ariaExpanded={moreOpen}

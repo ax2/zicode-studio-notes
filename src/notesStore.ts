@@ -255,6 +255,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   draftIcon: string;
   draftContent: string;
   draftTags: string[];
+  commitTagInput: (() => boolean) | null;
   backlinks: NoteBacklink[];
   similarNotes: SimilarNote[];
   saveDisabled: boolean;
@@ -467,6 +468,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     draftIcon: "",
     draftContent: "",
     draftTags: [],
+    commitTagInput: null,
     relationshipLoading: false, relationshipError: null, relationshipIncomplete: false,
     backlinks: [],
     similarNotes: [],
