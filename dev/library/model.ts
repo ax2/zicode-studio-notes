@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import { maxNoteBytes } from "../../src/note-text";
+import { importMessage } from "./messages";
 
 export interface SourceNote {
   key: string;
@@ -35,7 +36,7 @@ export function invalidLibrary(): never {
 }
 
 export function tooLarge(): never {
-  throw new Error(t("This library exceeds the standalone import limits. Try a smaller selection or use Studio Desktop."));
+  throw new Error(importMessage("This library exceeds the standalone import limits. Try a smaller selection or use Studio Desktop."));
 }
 
 export function validTitle(value: string) {
@@ -44,7 +45,7 @@ export function validTitle(value: string) {
 }
 
 export function noNotes(): never {
-  throw new Error(t("No supported notes found. Choose a library with readable text notes."));
+  throw new Error(importMessage("No supported notes found. Choose a library with readable text notes."));
 }
 
 export function warning(message: string, count: number) {

@@ -1,11 +1,12 @@
 import { t } from "@zicode/studio-sdk";
+import { importMessage } from "./messages";
 import { convertMarkup } from "./markup";
 import { tableWarning } from "./markup-table";
 import { maxItems, noNotes, noteBytes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceNote } from "./model";
 import { readTextFile } from "./text-file";
 
 function invalidExport(): never {
-  throw new Error(t("This Evernote export is invalid or contains unsupported XML. No notes were imported."));
+  throw new Error(importMessage("This Evernote export is invalid or contains unsupported XML. No notes were imported."));
 }
 
 // Standard Evernote exports include a reference to the public DTD. Discard
@@ -75,11 +76,11 @@ export async function readEvernote(file: File): Promise<Library> {
   }
   if (!notes.length) noNotes();
   const title = validTitle(file.name.replace(/\.enex$/i, "").trim() || "Evernote");
-  const warnings = [t("Evernote text is converted to Markdown. Layout and styles may change.")];
+  const warnings = [importMessage("Evernote text is converted to Markdown. Layout and styles may change.")];
   if (simplifiedTables) warnings.push(tableWarning());
-  if (media) warnings.push(warning(t("Skipped {count} media item(s)."), media));
-  if (encrypted) warnings.push(warning(t("Skipped {count} encrypted section(s)."), encrypted));
-  if (links) warnings.push(warning(t("Kept the text of {count} unsupported link(s)."), links));
-  if (invalidDates) warnings.push(warning(t("Ignored invalid dates in {count} note(s)."), invalidDates));
+  if (media) warnings.push(warning(importMessage("Skipped {count} media item(s)."), media));
+  if (encrypted) warnings.push(warning(importMessage("Skipped {count} encrypted section(s)."), encrypted));
+  if (links) warnings.push(warning(importMessage("Kept the text of {count} unsupported link(s)."), links));
+  if (invalidDates) warnings.push(warning(importMessage("Ignored invalid dates in {count} note(s)."), invalidDates));
   return { books: [{ key: file.name, title, notes }], warnings, relink: note => note.content };
 }

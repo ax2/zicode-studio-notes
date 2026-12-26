@@ -48,3 +48,26 @@ it("keeps normal editing available when loading the local import module fails", 
   await api.save(...scope, { ...await read(), content: "继续编辑。" });
   expect((await read()).content).toBe("继续编辑。");
 });
+
+it("keeps importer messages out of the initial dictionary and follows the current locale", async () => {
+  const { getLocale, setLocale, t } = await import("@zicode/studio-sdk");
+  const original = getLocale();
+  const binary = "This file contains binary data.";
+  const file = new File(["a\0b"], "data.txt");
+  const files = ["note.md", "a.png", "b.pdf"].map(name =>
+    Object.assign(new File(["山间"], name), { webkitRelativePath: "夹/" + name }));
+  try {
+    setLocale("zh-CN");
+    expect(t(binary)).toBe(binary);
+    expect(t("Untitled note")).toBe("无标题笔记");
+    const { readFolder, readExternal } = await import("./library/import-tools");
+    await expect(readExternal(file)).rejects.toThrow("文件包含二进制数据，无法作为文本导入。");
+    expect((await readFolder(files)).warnings).toEqual(["将跳过 2 个非 Markdown 文件。如需迁移附件，请使用 Studio 桌面端。"]);
+
+    setLocale("en");
+    await expect(readExternal(file)).rejects.toThrow(binary);
+    expect((await readFolder(files)).warnings).toEqual(["2 non-Markdown file(s) will be skipped. Use Studio Desktop for attachments."]);
+  } finally {
+    setLocale(original);
+  }
+});

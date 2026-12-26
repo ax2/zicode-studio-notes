@@ -1,4 +1,4 @@
-import { t } from "@zicode/studio-sdk";
+import { importMessage } from "./messages";
 import { hidden, listItem, orderedList } from "./markup-list";
 import { MarkupTable } from "./markup-table";
 import { tooLarge } from "./model";
@@ -68,12 +68,12 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (name === "en-todo") return element.getAttribute("checked") === "true" ? "- [x] " : "- [ ] ";
     if (name === "en-crypt") {
       encrypted++;
-      return "(" + t("Encrypted section skipped") + ")";
+      return "(" + importMessage("Encrypted section skipped") + ")";
     }
     if (name === "img" || name === "en-media" || name === "picture") {
       media++;
       const alt = element.getAttribute("alt")?.trim();
-      return "(" + (alt ? literal(alt) + " · " : "") + t("Media skipped") + ")";
+      return "(" + (alt ? literal(alt) + " · " : "") + importMessage("Media skipped") + ")";
     }
     const code = verbatim || name === "code" || name === "pre";
     const grid = !code && name === "table" ? new MarkupTable(tables) : undefined;
