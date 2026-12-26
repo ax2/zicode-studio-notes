@@ -6,7 +6,8 @@ import { getLocale, t } from "@zicode/studio-sdk";
 import { markUnresolvedWikilinks, openNoteLink, wikilinkMarkdown } from "./note-links";
 import { NotePreviewOutline } from "./NotePreviewOutline";
 import { noteTextColors } from "./note-markdown-color";
-import { buildHeadingOutline, NOTE_PREVIEW_READING_LINE, type NoteSummary, type OutlineEntry } from "./notesLogic";
+import { buildHeadingOutline, NOTE_PREVIEW_READING_LINE, type OutlineEntry } from "./note-outline";
+import type { NoteSummary } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
 
 function keepReadingPosition(article: HTMLElement) {
