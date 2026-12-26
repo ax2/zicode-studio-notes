@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { t } from "@zicode/studio-sdk";
 import { NotesNav } from "./NotesApp";
 import { createNotesStore, type NotesGatewayLike } from "./notesStore";
 import type { Note, Notebook } from "./notesLogic";
@@ -27,7 +26,7 @@ async function fixture(notebooks = books) {
   });
   stores.push(store);
   await store.getState().load();
-  store.setState({ expandedNotebookIds: new Set(["other"]), expandedNavSections: new Map([[t("Notebooks"), false]]) });
+  store.setState({ expandedNotebookIds: new Set(["other"]), expandedNavSections: new Map([["Notebooks", false]]) });
   return { store, read };
 }
 

@@ -67,7 +67,7 @@ export function NoteShortcutSection({ store, hasRows, summaryRef, children }: {
   const unpinLabel = t("Unpin all notes");
   const confirmedLabel = pending === "recent" ? t("Clear recent list") : unpinLabel;
   return <>
-    <NavSection title={t("Quick access")} store={store} rememberAs="quick-access" titleRef={summaryRef}
+    <NavSection title="Quick access" store={store} rememberAs="quick-access" titleRef={summaryRef}
       actions={<>
         <button type="button" className="ui-icon-button ui-icon-button--sm ui-icon-button--ghost"
           title={message || refreshLabel} aria-label={refreshLabel} aria-disabled={busy || undefined}

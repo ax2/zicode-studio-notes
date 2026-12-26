@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { t } from "@zicode/studio-sdk";
+import { getLocale, setLocale, t } from "@zicode/studio-sdk";
 import { NoteTransferActions, NotesImportPreview } from "../src/NoteTransferActions";
 import { createNotesStore, type ExternalNotesPreview } from "../src/notesStore";
 import { createGateway } from "./gateway";
@@ -41,6 +41,25 @@ async function setup(report = sample()) {
   expect(chooseFile).toHaveBeenCalledWith(".jex");
   return { file, store, read, view, panel: within(region), button };
 }
+
+it("re-previews the selected file in the new language without committing it", async () => {
+  const original = getLocale();
+  const { file, store, read, view, button } = await setup();
+  try {
+    const localized = { ...sample(), warnings: ["Links preserved"], digest: "localized" };
+    read.mockResolvedValueOnce(localized);
+    setLocale("en");
+    view.rerender(<><NoteTransferActions store={store} /><NotesImportPreview store={store} /></>);
+    await waitFor(() => expect(store.getState().externalImport?.report).toBe(localized));
+    expect(view.getByText("Links preserved")).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file);
+    fireEvent.click(button("Import new copies"));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file, "localized", undefined));
+  } finally {
+    setLocale(original);
+  }
+});
 
 it("summarizes the entire library and distinguishes duplicate leaf names without filtering the import", async () => {
   const { panel, button, read, file } = await setup();

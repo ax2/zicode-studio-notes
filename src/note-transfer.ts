@@ -1,4 +1,4 @@
-import { t } from "@zicode/studio-sdk";
+import { getLocale, t } from "@zicode/studio-sdk";
 import { editorFingerprint } from "./editor-save";
 import { noteFrontmatter, safeFileName, type Note, type Notebook } from "./notesLogic";
 import { revealNotebook } from "./notebook-tree";
@@ -118,8 +118,9 @@ export function createNoteTransfers({
     set({ externalImport: null });
     if (!file.size || file.size > 70 * 1024 * 1024)
       throw new Error(t("Import file must be between 1 byte and 70 MiB"));
+    const locale = getLocale();
     const report = await gateway.importExternal(scope.sceneId, scope.workspaceId, file);
-    if (scope.isCurrent()) set({ externalImport: { source: file, name: file.name, report } });
+    if (scope.isCurrent()) set({ externalImport: { source: file, name: file.name, locale, report } });
   }
 
   async function selectFolder(scope: NotesOperationScope) {
@@ -137,8 +138,9 @@ export function createNoteTransfers({
     if (!files.length || files.length > 4_096 || files.reduce((size, file) => size + file.size, 0) > 64 * 1024 * 1024)
       throw new Error(t("Import folder must contain 1 to 4,096 files within 64 MiB"));
     const name = files[0].webkitRelativePath.split("/")[0];
+    const locale = getLocale();
     const report = await gateway.importFolder(scope.sceneId, scope.workspaceId, files);
-    if (scope.isCurrent()) set({ externalImport: { source: files, name, report } });
+    if (scope.isCurrent()) set({ externalImport: { source: files, name, locale, report } });
   }
 
   async function commitExternal(scope: NotesOperationScope, targetNotebookId?: string, strategy?: "skip") {
@@ -171,7 +173,7 @@ export function createNoteTransfers({
           expandedNotebookIds: revealNotebook(
             [...get().snapshot.notebooks, ...(response.notebooks ?? [])], id, get().expandedNotebookIds,
           ),
-          expandedNavSections: new Map(get().expandedNavSections).set(t("Notebooks"), true),
+          expandedNavSections: new Map(get().expandedNavSections).set("Notebooks", true),
         }),
         selectedNote: opened ?? null,
         dirty: false,
@@ -255,11 +257,12 @@ export function createNoteTransfers({
       const selection = get().externalImport;
       if (!selection) return;
       const { source } = selection;
+      const locale = getLocale();
       const report = Array.isArray(source)
         ? await gateway.importFolder?.(scope.sceneId, scope.workspaceId, source)
         : await gateway.importExternal?.(scope.sceneId, scope.workspaceId, source);
       if (report && scope.isCurrent() && selection === get().externalImport)
-        set({ externalImport: { ...selection, report } });
+        set({ externalImport: { ...selection, locale, report } });
     }, "review"),
     commitExternalImport: (targetNotebookId?: string, strategy?: "skip") => run((scope) => commitExternal(scope, targetNotebookId, strategy), "review"),
     cancelExternalImport: () => {

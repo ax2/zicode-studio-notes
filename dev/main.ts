@@ -1,16 +1,10 @@
-import { setLocale } from "@zicode/studio-sdk";
 import { setupNotesApp } from "../src";
 import { createGateway } from "./gateway";
+import { setupShellLanguage } from "./shell-language";
 
 const native = import.meta.env.MODE === "native";
-const zh = new URLSearchParams(location.search).get("lang") !== "en";
-setLocale(zh ? "zh-CN" : "en");
-document.documentElement.lang = zh ? "zh-CN" : "en";
+const stopLanguage = setupShellLanguage(native);
 document.body.dataset.activePlugin = "com.zicode.notes";
-const link = document.querySelector<HTMLAnchorElement>("#language")!;
-link.href = zh ? "?lang=en" : "?lang=zh-CN";
-link.textContent = zh ? "English" : "简体中文";
-document.querySelector("#mode")!.textContent = native ? "Rust · SQLite" : zh ? "内存模式 · 刷新重置" : "Memory · Resets on reload";
 const status = document.createElement("output");
 status.setAttribute("role", "status");
 document.querySelector("#shell")!.appendChild(status);
@@ -35,4 +29,9 @@ const app = setupNotesApp({
 })!;
 app.renderNavigation(document.querySelector("#directory")!);
 app.renderContent(document.querySelector("#app")!);
-import.meta.hot?.dispose(() => app.destroy());
+import.meta.hot?.dispose(() => {
+  stopLanguage();
+  clearNotice();
+  status.remove();
+  app.destroy();
+});

@@ -61,6 +61,7 @@ import {
 import type { NotesStore } from "./notesStore";
 
 export function NotesNav({ store }: { store: NotesStore }) {
+  useSyncExternalStore(subscribeNotesLocale, getLocale, getLocale);
   const reviewing = store(state => !!state.externalImport || !!state.pendingNote);
   const query = store((state) => state.query);
   const setQuery = store((state) => state.setQuery);
@@ -256,7 +257,7 @@ function NotebookSection({ store }: { store: NotesStore }) {
   const childrenByParent = buildChildrenByParent(snapshot.notebooks);
   const roots = childrenByParent.get(null) ?? [];
   return (
-    <NavSection title={t("Notebooks")} store={store} defaultExpanded actions={<>
+    <NavSection title="Notebooks" store={store} defaultExpanded actions={<>
       <IconAction className="notes-new-notebook" label={t("New notebook")} icon={ICONS.folderPlus}
         onClick={() => void store.getState().startNewNotebook()} />
       <IconAction className="notes-select-mode" label={t("Select")} pressed={selectMode} icon={ICONS.selectNotes}
@@ -564,7 +565,7 @@ function TagsSection({ store }: { store: NotesStore }) {
   const hasTags = store((state) => Boolean((state.snapshot.taggedNotes ?? state.snapshot.tags).length));
   if (!hasTags) return null;
   return (
-    <NavSection title={t("Tags")} store={store} defaultExpanded={Boolean(selectedTag)}>
+    <NavSection title="Tags" store={store} defaultExpanded={Boolean(selectedTag)}>
       <NoteTagTree store={store} />
     </NavSection>
   );
@@ -577,7 +578,7 @@ function DataManagementSection({ store }: { store: NotesStore }) {
     void store.getState().loadTrash();
   }, [store]);
   return (
-    <NavSection title={t("Data management")} store={store}>
+    <NavSection title="Data management" store={store}>
       {!isolated && <NavAction label={t("Notes cloud sync")} onClick={() => void store.getState().openSyncSettings()} />}
       <NoteTransferActions store={store} />
 
