@@ -13,12 +13,15 @@
 }
 
 .notes-more-menu {
+  --notes-menu-width: min(22rem, calc(100vw - var(--space-6)));
+  --notes-menu-offset: calc(var(--notes-menu-edge) + var(--space-1));
   position: fixed;
-  inset-block-start: calc(var(--control-height-lg) + var(--space-2));
-  inset-inline-end: var(--space-3);
+  box-sizing: border-box;
+  inset-block-start: var(--notes-menu-offset);
+  right: clamp(var(--space-3), var(--notes-menu-right), calc(100vw - var(--notes-menu-width) - var(--space-3)));
   z-index: 40;
-  inline-size: min(22rem, calc(100vw - var(--space-6)));
-  max-block-size: calc(100dvh - var(--control-height-lg) - var(--space-4));
+  inline-size: var(--notes-menu-width);
+  max-block-size: calc(100dvh - var(--notes-menu-offset) - var(--space-3));
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -28,6 +31,11 @@
   border-radius: var(--radius-md);
   background: var(--bg-solid);
   box-shadow: var(--shadow-lg);
+}
+
+.notes-more-menu[data-above] {
+  inset-block-start: auto;
+  inset-block-end: var(--notes-menu-offset);
 }
 
 .notes-more-menu .ui-button {
