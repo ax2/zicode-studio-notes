@@ -34,7 +34,9 @@ function Conflicts({ book, open, isolated }: { book: Book; open: boolean; isolat
             <strong>{note.title}</strong>
             {note.sameTitle && <> · {t("Same note title in this notebook")}</>}
             {note.sameContent && <> · {t(isolated ? "Same text" : "Same content and linked attachments")}</>}
-            <span> · {note.existingNotebook} / {note.existingTitle}</span>
+            <span> · {note.candidateCount
+              ? t("{count} existing notes match").replace("{count}", String(note.candidateCount))
+              : note.existingNotebook + " / " + note.existingTitle}</span>
           </li>
         ))}
       </ul>
@@ -135,7 +137,7 @@ function ReviewList({ summary, isolated }: { summary: ReturnType<typeof summariz
 export function NotesImportPreview({ store }: { store: NotesStore }) {
   const external = store(state => state.externalImport);
   if (!external) return null;
-  return <Review key={external.report.digest} store={store} name={external.name} report={external.report} />;
+  return <Review store={store} name={external.name} report={external.report} />;
 }
 
 function Review({ store, name, report }: { store: NotesStore; name: string; report: ExternalNotesPreview }) {
@@ -144,11 +146,13 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
   const isolated = store(state => state.isolated);
   const [target, setTarget] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => { title.current?.focus(); }, []);
+  useLayoutEffect(() => { title.current?.focus(); }, [report.digest]);
   const summary = useMemo(() => summarize(report.preview), [report.preview]);
-  const hasRisk = !target && (summary.conflicts > 0 || report.duplicateReviewIncomplete);
-  const allowSkip = hasRisk && !report.duplicateReviewIncomplete;
   const destination = report.targetNotebooks?.find(book => book.id === target);
+  const missing = !!target && !destination;
+  const risk = destination?.risk;
+  const hasRisk = !target && (summary.conflicts > 0 || report.duplicateReviewIncomplete);
+  const allowSkip = hasRisk && !report.duplicateReviewIncomplete && !report.ambiguousLinks;
   const { commitExternalImport, cancelExternalImport, refreshExternalImport } = store.getState();
   return (
     <section className="notes-state-panel ui-card notes-review" aria-label={t("Notes import preview")} aria-busy={busy}>
@@ -173,21 +177,30 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
           <ul>{report.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         </details>
       )}
-      {Boolean(report.targetNotebooks?.length) && (
+      {(missing || Boolean(report.targetNotebooks?.length)) && (
         <label className="notes-review-destination">
           {t("Import into notebook")}{" "}
           <select className="ui-input" disabled={busy} value={target} onChange={event => setTarget(event.target.value)}>
+            {missing && <option value={target} disabled>{t("Choose a notebook")}</option>}
             <option value="">{t("Create a new notebook")}</option>
             {report.targetNotebooks?.map(({ id, title }) => <option value={id} key={id}>{title}</option>)}
           </select>
         </label>
       )}
-      {!target && <ReviewList summary={summary} isolated={isolated} />}
+      {!target && <ReviewList key={report.digest} summary={summary} isolated={isolated} />}
       <footer>
-        <p>{destination
+        {missing ? <p className="notes-form-error" role="alert">{t("The import destination is no longer available")}</p>
+        : <p>{destination
           ? t("Add one note to “{name}”. Existing notes will not change.").replace("{name}", () => destination.title)
-          : t("Import creates new copies. Existing notebooks keep their content.")}</p>
+          : t("Import creates new copies. Existing notebooks keep their content.")}</p>}
+        {risk && <div role="status" className="notes-review-warnings">
+          {risk.sameTitle > 0 && <p>{t("Same title in this notebook ({count})").replace("{count}", String(risk.sameTitle))}</p>}
+          {risk.sameContent > 0 && <p>{t("Same text in this notebook ({count})").replace("{count}", String(risk.sameContent))}</p>}
+        </div>}
         {report.duplicateReviewIncomplete && <p role="status">{t("The duplicate scan is incomplete. You can still import copies.")}</p>}
+        {report.ambiguousLinks && <p role="status" className="notes-review-warnings">
+          {t("Some links have multiple possible destinations. Import copies to keep links within this batch.")}
+        </p>}
         {error && <p className="notes-form-error" role="alert">{error.message}</p>}
         <div className="notes-review-tools">
           {error ? <button type="button" className="ui-button ui-button--primary" disabled={busy}
@@ -195,8 +208,8 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
             {allowSkip && <button type="button" className="ui-button ui-button--primary" disabled={busy}
               onClick={() => void commitExternalImport(undefined, "skip")}>{t("Skip conflicting notes")}</button>}
             <button type="button" className={allowSkip ? "ui-button ui-button--secondary" : "ui-button ui-button--primary"}
-              disabled={busy} onClick={() => void commitExternalImport(target || undefined)}>
-              {t(hasRisk ? "Import new copies" : "Import the selected notes")}
+              disabled={busy || missing} onClick={() => void commitExternalImport(target || undefined)}>
+              {t(risk ? "Add as a copy" : hasRisk ? "Import new copies" : "Import the selected notes")}
             </button>
           </>}
           <button type="button" className="ui-button ui-button--ghost" disabled={busy}

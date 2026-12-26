@@ -896,16 +896,7 @@ export function highlightSegments(text: string, query: string): HighlightSegment
   return segments;
 }
 
-export function conversationNoteTitle(value: string): string {
-  const line = String(value)
-    .split(/\r?\n/)
-    .map((part) => part.trim())
-    .filter(Boolean)[0];
-  if (!line) return t("Conversation");
-  const title = line.replace(/^#{1,6}\s+/, "");
-  return title.length > 60 ? `${title.slice(0, 60)}…` : title;
-}
-
+export { conversationNoteTitle } from "./note-text";
 export { safeFileName } from "./note-file-name";
 
 export function stripMarkdown(text: string): string {

@@ -144,7 +144,7 @@ export function createNoteTransfers({
   async function commitExternal(scope: NotesOperationScope, targetNotebookId?: string, strategy?: "skip") {
     const selection = get().externalImport;
     if (!selection) return;
-    if (strategy && (targetNotebookId || selection.report.duplicateReviewIncomplete ||
+    if (strategy && (targetNotebookId || selection.report.duplicateReviewIncomplete || selection.report.ambiguousLinks ||
         !selection.report.preview.some(book => book.conflicts?.length))) return;
     if (targetNotebookId && (Array.isArray(selection.source) ||
         !selection.report.targetNotebooks?.some(({ id }) => id === targetNotebookId))) {

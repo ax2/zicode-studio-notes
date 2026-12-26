@@ -1,5 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { t } from "@zicode/studio-sdk";
 import { createGateway } from "./gateway";
 import { noteBytes } from "./library/model";
 
@@ -35,7 +36,9 @@ it("previews UTF-16 text and appends to the selected path without changing its e
   const before = await list();
   const preview = await load(source);
   expect(preview.sample).toEqual({ title: "摘录", text });
-  expect(preview.targetNotebooks).toContainEqual({ id: notebook.id, title: parent.title + " / 随手记" });
+  expect(preview.targetNotebooks).toContainEqual({
+    id: notebook.id, title: parent.title + " / 随手记", risk: { sameTitle: 1, sameContent: 0 },
+  });
   expect(await list()).toEqual(before);
   const added = await load(source, preview.digest, notebook.id);
   expect(added.notebooks).toEqual([]);
@@ -44,6 +47,31 @@ it("previews UTF-16 text and appends to the selected path without changing its e
   expect((await list()).notebooks).toHaveLength(before.notebooks.length);
   expect(await get(existing)).toEqual(existing);
   expect(await get(added.note!)).toEqual(added.note);
+});
+
+it.each(["txt", "html"])("checks duplicates per selected %s notebook and rejects a new collision after preview", async format => {
+  const { api, load, get, list } = setup();
+  const { notebook: left } = await api.createNotebook(...scope, { title: "旅行" });
+  const { notebook: right } = await api.createNotebook(...scope, { title: "旅行" });
+  const source = format === "txt" ? file("午后.txt", "观荷") : file("湖边.html", "<title>午后</title><p>观荷</p>");
+  const report = await load(source);
+  const first = await load(source, report.digest, left.id);
+  const { note: another } = await api.create(...scope, left.id, { title: "另一天", content: first.note!.content });
+  const next = await load(source);
+  expect(next.targetNotebooks).toContainEqual({ id: left.id, title: "旅行", risk: { sameTitle: 1, sameContent: 2 } });
+  expect(next.targetNotebooks).toContainEqual({ id: right.id, title: "旅行 (2)" });
+  await api.create(...scope, right.id, { title: "不相关", content: "相约东门" });
+  expect((await load(source)).digest).toBe(next.digest);
+  const { note: prior } = await api.create(...scope, right.id, { title: "午后", content: "新安排" });
+  const before = await list();
+  await expect(load(source, next.digest, right.id)).rejects.toMatchObject({ code: "invalid_parameters" });
+  expect(await list()).toEqual(before);
+  const current = await load(source);
+  expect(current.targetNotebooks).toContainEqual({ id: right.id, title: "旅行 (2)", risk: { sameTitle: 1, sameContent: 0 } });
+  const copy = await load(source, current.digest, right.id);
+  expect(copy.note?.notebookId).toBe(right.id);
+  expect(copy.note?.id).not.toBe(prior.id);
+  for (const existing of [first.note!, another, prior]) expect(await get(existing)).toEqual(existing);
 });
 
 it("requires a new preview after changing a destination and refuses unsupported paths or mismatched files", async () => {
@@ -60,6 +88,51 @@ it("requires a new preview after changing a destination and refuses unsupported 
   await api.deleteNotebook(...scope, notebook.id);
   const before = await list();
   await expect(load(source, updated.digest, notebook.id)).rejects.toMatchObject({ code: "invalid_parameters" });
+  expect(await list()).toEqual(before);
+});
+
+it("reserves real numbered paths and the new-book choice before disambiguating names", async () => {
+  const { api, load, list } = setup();
+  const add = async (title: string, parentId?: string) =>
+    (await api.createNotebook(...scope, { title, parentId })).notebook.id;
+  const first = await add("读书");
+  const second = await add("读书");
+  const actual = await add("读书 (2)");
+  const a = await add("诗选", first);
+  const b = await add("诗选", second);
+  const c = await add("诗选 (2)", second);
+  const reserved = t("Create a new notebook");
+  const named = await add(reserved);
+  await add(reserved + " (2)");
+  await add("Café");
+  await add("Cafe\u0301");
+  await add("夏 天");
+  await add("夏  天");
+  const before = await list();
+  const source = file("心得.txt", "雨后读诗");
+  const report = await load(source);
+  const labels = report.targetNotebooks!;
+  const label = (id: string) => labels.find(row => row.id === id)?.title;
+  expect([first, second, actual].map(label)).toEqual(["读书", "读书 (3)", "读书 (2)"]);
+  expect([a, b, c].map(label)).toEqual(["读书 / 诗选", "读书 / 诗选 (3)", "读书 / 诗选 (2)"]);
+  expect(label(named)).toBe(reserved + " (3)");
+  const visible = [reserved, ...labels.map(row => row.title.normalize().replace(/\s+/g, " ").trim())];
+  expect(new Set(visible).size).toBe(visible.length);
+  const copy = await load(source, report.digest, b);
+  expect(copy.note?.notebookId).toBe(b);
+  expect((await list()).notebooks.map(row => row.title)).toEqual(before.notebooks.map(row => row.title));
+});
+
+it("requires review when a real rename matches the generated display label exactly", async () => {
+  const { api, load, list } = setup();
+  await api.createNotebook(...scope, { title: "同名" });
+  const { notebook } = await api.createNotebook(...scope, { title: "同名" });
+  const source = file("活动.txt", "湖边散步");
+  const prior = await load(source);
+  await api.updateNotebook(...scope, { notebookId: notebook.id, title: "同名 (2)", icon: "📘" });
+  expect((await load(source)).targetNotebooks).toEqual(prior.targetNotebooks);
+  const before = await list();
+  await expect(load(source, prior.digest, notebook.id)).rejects.toMatchObject({ code: "invalid_parameters" });
   expect(await list()).toEqual(before);
 });
 

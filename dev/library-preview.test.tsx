@@ -109,6 +109,71 @@ it("requires renewed consent after a stale preview and commits once even on repe
   expect(store.getState().selectedNote).toBe(before);
 });
 
+it("updates duplicate warnings per notebook and preserves a valid selection on refresh", async () => {
+  const report = {
+    ...sample(), sample: { title: "午后", text: "观荷" },
+    targetNotebooks: [
+      { id: "a", title: "行程", risk: { sameTitle: 1, sameContent: 2 } },
+      { id: "b", title: "行程 (2)" },
+    ],
+  };
+  const { panel, read, button, store, file } = await setup(report);
+  try {
+    const select = panel.getByRole("combobox") as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "a" } });
+    expect(panel.getByRole("status").textContent).toContain(t("Same title in this notebook ({count})").replace("{count}", "1"));
+    expect(panel.getByRole("status").textContent).toContain(t("Same text in this notebook ({count})").replace("{count}", "2"));
+    expect(panel.queryByRole("button", { name: t("Skip conflicting notes") })).toBeNull();
+    fireEvent.change(select, { target: { value: "b" } });
+    expect(panel.queryByRole("status")).toBeNull();
+    read.mockRejectedValueOnce(new Error("changed"));
+    fireEvent.click(button("Import the selected notes"));
+    await panel.findByRole("alert");
+    read.mockResolvedValueOnce({
+      ...report, digest: "new", targetNotebooks: [{ id: "b", title: "新行程", risk: { sameTitle: 1, sameContent: 0 } }],
+    });
+    fireEvent.click(button("Refresh preview"));
+    await waitFor(() => expect(panel.getByRole("status").textContent).toContain("1"));
+    expect(select.value).toBe("b");
+    expect(panel.getByText(/新行程/, { selector: "p" })).toBeTruthy();
+    fireEvent.click(button("Add as a copy"));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file, "new", "b"));
+  } finally { store.getState().destroy(); }
+});
+
+it("keeps confirmation disabled when the selected notebook disappears after preview", async () => {
+  const { panel, read, button, store } = await setup({ ...sample(), targetNotebooks: [{ id: "a", title: "旅行" }] });
+  try {
+    fireEvent.change(panel.getByRole("combobox"), { target: { value: "a" } });
+    read.mockResolvedValueOnce({ ...sample(), digest: "empty", targetNotebooks: [] });
+    await act(() => store.getState().refreshExternalImport());
+    expect(panel.getByRole("alert").textContent).toBe(t("The import destination is no longer available"));
+    expect(button("Import the selected notes").disabled).toBe(true);
+    fireEvent.change(panel.getByRole("combobox"), { target: { value: "" } });
+    expect(panel.queryByRole("alert")).toBeNull();
+    expect(button("Import new copies").disabled).toBe(false);
+    fireEvent.click(button("Cancel"));
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally { store.getState().destroy(); }
+});
+
+it("offers copies or cancellation when skipping would have to guess a link target", async () => {
+  const report = sample();
+  report.ambiguousLinks = true;
+  const conflict = report.preview[2].conflicts![0];
+  conflict.candidateCount = 2;
+  const { store, panel, button, read, file } = await setup(report);
+  try {
+    expect(panel.getByRole("status").textContent).toBe(t("Some links have multiple possible destinations. Import copies to keep links within this batch."));
+    expect(panel.getByText(t("{count} existing notes match").replace("{count}", "2"), { exact: false })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: t("Skip conflicting notes") })).toBeNull();
+    await store.getState().commitExternalImport(undefined, "skip");
+    expect(read).toHaveBeenCalledTimes(1);
+    fireEvent.click(button("Import new copies"));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file, report.digest, undefined));
+  } finally { store.getState().destroy(); }
+});
+
 it("bounds the initial list and makes every remaining notebook and conflict reachable", async () => {
   const book = sample().preview[2];
   const crowded = { ...book, noteCount: 60, conflicts: Array.from({ length: 60 }, (_, index) => ({
