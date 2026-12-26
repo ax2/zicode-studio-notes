@@ -1287,6 +1287,8 @@
   font-weight: 700;
 }
 
+.notes-title-input:not(:focus) { text-overflow: ellipsis; }
+
 .notes-tag-editor {
   position: relative;
   display: flex;
