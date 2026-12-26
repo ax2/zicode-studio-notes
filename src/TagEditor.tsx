@@ -18,6 +18,7 @@ export function TagEditor({
   const suggestionsId = useId();
   const hintId = useId();
   const [input, setInput] = useState("");
+  const [literal, setLiteral] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -25,7 +26,8 @@ export function TagEditor({
   const pool = allTagSuggestions(snapshotTags).filter(
     (name) => !tags.includes(name) && (!input.trim() || name.toLowerCase().includes(input.trim().toLowerCase())),
   );
-  const candidate = input.trim().replace(/^#/, "").trim();
+  // Only hand-typed tags use # as shorthand. A suggestion is an existing name.
+  const candidate = literal ? input : input.trim().replace(/^#/, "").trim();
   const error = nextTagError(tags, candidate);
   if (
     candidate &&
@@ -39,20 +41,24 @@ export function TagEditor({
   const suggesting = !error && showSuggestions && visiblePool.length > 0;
   const reset = useCallback(() => {
     setInput("");
+    setLiteral(false);
     setShowSuggestions(false);
     setActiveIndex(-1);
   }, []);
-  const addTag = useCallback((value: string) => {
-    const name = value.trim().replace(/^#/, "").trim();
+  const addTag = useCallback((suggestion?: string) => {
+    const name = suggestion ?? candidate;
     if (nextTagError(tags, name)) {
-      setInput(value);
+      if (suggestion !== undefined) {
+        setInput(suggestion);
+        setLiteral(true);
+      }
       setActiveIndex(-1);
       setShowSuggestions(false);
       return;
     }
     if (name && !tags.includes(name)) onChange([...tags, name]);
     reset();
-  }, [tags, onChange, reset]);
+  }, [candidate, tags, onChange, reset]);
   const hadError = useRef(false);
   useLayoutEffect(() => {
     inputRef.current?.setCustomValidity(error);
@@ -68,7 +74,7 @@ export function TagEditor({
       invalid: !!error,
       commit() {
         if (composingRef.current || error) return false;
-        addTag(input);
+        addTag();
         return true;
       },
     };
@@ -131,6 +137,7 @@ export function TagEditor({
         onFocus={() => setShowSuggestions(true)}
         onChange={(event) => {
           setInput(event.target.value);
+          setLiteral(false);
           setShowSuggestions(true);
           setActiveIndex(-1);
         }}
@@ -148,7 +155,7 @@ export function TagEditor({
             if (activeIndex >= 0 && visiblePool[activeIndex]) {
               addTag(visiblePool[activeIndex]);
             } else if (input.trim()) {
-              addTag(input);
+              addTag();
             }
           } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
@@ -171,7 +178,7 @@ export function TagEditor({
           // clicking Save) sees it; otherwise the delayed commit would land
           // after the save and lose the tag.
           if (input.trim() && !composingRef.current) {
-            addTag(input);
+            addTag();
           } else {
             window.setTimeout(() => setShowSuggestions(false), 120);
           }
