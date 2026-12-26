@@ -19,33 +19,25 @@ export function createEditorNavigation({
   notify(message: string): void;
   localize(error: unknown): Error;
 }) {
-  async function create(duplicate: boolean, destinationNotebookId?: string) {
+  async function duplicateNote() {
     const ticket = await guard.prepare();
     if (!ticket?.unchanged()) return;
     const state = ticket.state;
     const note = state.selectedNote;
-    if (duplicate && !note) return;
-    const notebookId = duplicate
-      ? note?.notebookId
-      : (destinationNotebookId ?? state.selectedNotebookId ?? state.snapshot.notebooks[0]?.id);
-    if (!notebookId) {
-      set({ mode: "new-notebook" });
-      return;
-    }
+    if (!note) return;
+    const notebookId = note.notebookId;
     set({ loading: true, error: null });
     try {
       const response = await gateway.create(
         ticket.sceneId,
         ticket.workspaceId,
         notebookId,
-        duplicate
-          ? {
-              title: `${state.draftTitle.trim() || note?.title} (${t("Duplicate")})`,
-              content: state.draftContent,
-              tags: [...state.draftTags],
-              icon: state.draftIcon.trim() || DEFAULT_NOTE_ICON,
-            }
-          : { title: t("Untitled note"), content: "", tags: [], icon: DEFAULT_NOTE_ICON },
+        {
+          title: `${state.draftTitle.trim() || note.title} (${t("Duplicate")})`,
+          content: state.draftContent,
+          tags: [...state.draftTags],
+          icon: state.draftIcon.trim() || DEFAULT_NOTE_ICON,
+        },
       );
       if (!ticket.isCurrent()) return;
       if (ticket.unchanged()) {
@@ -55,8 +47,8 @@ export function createEditorNavigation({
           selectedNote: response.note,
           selectedNotebookId: notebookId,
           dirty: false,
-          preview: duplicate,
-          focusTitleOnNextRender: !duplicate,
+          preview: true,
+          focusTitleOnNextRender: false,
           mode: "library",
           selectedTag: null,
           sourceOnly: false,
@@ -72,7 +64,7 @@ export function createEditorNavigation({
         );
       }
       await get().load();
-      if (ticket.isCurrent() && duplicate) notify(t("Note duplicated"));
+      if (ticket.isCurrent()) notify(t("Note duplicated"));
     } catch (error) {
       if (ticket.isCurrent()) set({ error: localize(error) });
     } finally {
@@ -122,8 +114,7 @@ export function createEditorNavigation({
         if (ticket.isCurrent()) set({ loading: false });
       }
     },
-    newNote: (notebookId?: string) => create(false, notebookId),
-    duplicateNote: () => create(true),
+    duplicateNote,
     async applyFilter({
       tag = null,
       sourceOnly = false,

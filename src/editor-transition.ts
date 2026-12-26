@@ -31,9 +31,10 @@ export function createEditorTransition({
   localize(error: unknown): Error;
 }) {
   return {
-    async prepare(): Promise<EditorTransition | null> {
+    async prepare(creation?: symbol): Promise<EditorTransition | null> {
       const scope = capture();
-      if (!scope.isCurrent() || get().editorLocked || get().transferBusy) return null;
+      const active = () => scope.isCurrent() && get().pendingNote?.id === creation;
+      if (!active() || get().editorLocked || get().transferBusy) return null;
       const previous = get();
       try {
         await get().saveEditor(true);
@@ -41,7 +42,7 @@ export function createEditorTransition({
         if (scope.isCurrent()) set({ error: localize(error) });
         return null;
       }
-      if (!scope.isCurrent() || get().editorLocked || get().transferBusy) return null;
+      if (!active() || get().editorLocked || get().transferBusy) return null;
       const state = get();
       if (
         state.selectedNote?.id !== previous.selectedNote?.id ||
@@ -63,7 +64,7 @@ export function createEditorTransition({
         ...scope,
         state,
         unchanged: () =>
-          scope.isCurrent() &&
+          active() &&
           !get().editorLocked &&
           !get().dirty &&
           context(get()) === fingerprint,

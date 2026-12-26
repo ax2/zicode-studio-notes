@@ -207,6 +207,12 @@ export default {
   "Pin to quick access": "置顶到快速访问",
   "Unpin from quick access": "取消置顶",
   "Untitled note": "无标题笔记",
+  "Creating a note…": "正在新建笔记…",
+  "Keep draft and go back": "保留到本地草稿并返回",
+  "No workspace for local drafts. Copy your text before clearing both fields to go back.":
+    "当前没有可保存草稿的工作区。请先另行复制文字，清空标题和正文后即可返回。",
+  "Could not start a new note. Go back and check the previous note.": "无法新建笔记，请返回检查上一条笔记。",
+  "Local storage is unavailable. Check your notes before trying again.": "暂时无法访问本地存储，重试前请先核对笔记。",
   "Note saved": "笔记已保存",
   "Duplicate note": "创建副本",
   "Note duplicated": "已创建副本",

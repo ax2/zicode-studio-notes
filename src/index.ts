@@ -53,6 +53,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
   const store = createNotesStore({ ...options, draftRepository, shortcutRepository });
   const stopNoticeReset = options.clearNotice && store.subscribe((state, previous) => {
     if ((state.transferBusy && !previous.transferBusy) ||
+        (state.pendingNote && !previous.pendingNote) ||
         (state.dirty && !previous.dirty) ||
         state.selectedNote?.id !== previous.selectedNote?.id ||
         state.selectedNote?.notebookId !== previous.selectedNote?.notebookId) {
@@ -160,14 +161,19 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
     if (!meta) return;
     const key = event.key.toLowerCase();
     // Consume only Notes shortcuts. Native selection, copy and IME input still work in a review.
-    const blocked = state.externalImport || state.editorLocked || state.transferBusy;
+    const blocked = state.externalImport || state.editorLocked || state.transferBusy || state.pendingNote;
     const shortcut = (action: () => void) => {
       event.preventDefault();
       if (!blocked) action();
     };
+    if (key === "s" && state.pendingNote) {
+      event.preventDefault();
+      state.pendingNote.requestSave();
+      return;
+    }
     if (key === "s") return shortcut(() => void state.saveEditor());
     if (!event.shiftKey && key === "e") return shortcut(() => state.setPreview(!state.preview));
-    if (!event.shiftKey && key === "n") return shortcut(() => void state.newNote());
+    if (!event.shiftKey && key === "n") return shortcut(() => { if (!event.repeat) void state.newNote(); });
     if (!event.shiftKey && key === "d") return shortcut(() => {
       if (state.mode === "library" && state.draftContent.trim()) void state.duplicateNote();
     });

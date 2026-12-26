@@ -7,7 +7,7 @@ import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
 function hasVisibleContent(state: NotesState) {
-  return state.mode === "library" && !state.externalImport && !state.editorLocked &&
+  return state.mode === "library" && !state.externalImport && !state.pendingNote && !state.editorLocked &&
     !!state.selectedNote && !!state.draftContent.trim();
 }
 
@@ -50,7 +50,7 @@ export function createNoteTransfers({
   async function run(action: (scope: NotesOperationScope) => Promise<void>, kind: "review" | "restore" | "transfer" = "transfer") {
     const scope = capture();
     const state = get();
-    if (!scope.isCurrent() || state.transferBusy || state.editorLocked) return;
+    if (!scope.isCurrent() || state.transferBusy || state.editorLocked || state.pendingNote) return;
     if ((kind === "review") !== !!state.externalImport) return;
     const target = kind === "restore" ? "restoreError" : "error";
     set({ transferBusy: true, [target]: null });

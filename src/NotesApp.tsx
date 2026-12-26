@@ -9,6 +9,8 @@ import { NoteTitleLimitError, titleLimitMessage, titleTooLong } from "./note-tex
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
+import { PendingNoteEditor } from "./PendingNoteEditor";
+import { restoreNewNoteFocus } from "./new-note";
 import { noteHtmlToMarkdown } from "./note-html-paste";
 import { colorMarkdownSelection } from "./note-markdown-color";
 import { applyMarkdownTextareaEdit, insertMarkdownBlock } from "@zicode/studio-sdk";
@@ -59,7 +61,7 @@ import {
 import type { NotesStore } from "./notesStore";
 
 export function NotesNav({ store }: { store: NotesStore }) {
-  const reviewing = store(state => state.externalImport !== null);
+  const reviewing = store(state => !!state.externalImport || !!state.pendingNote);
   const query = store((state) => state.query);
   const setQuery = store((state) => state.setQuery);
   const selectMode = store((state) => state.selectMode);
@@ -784,7 +786,9 @@ function NotesContentBody({ store }: { store: NotesStore }) {
   const query = store((state) => state.query);
   const snapshot = store((state) => state.snapshot);
   const hasImportPreview = store((state) => state.externalImport !== null);
+  const pendingNote = store(state => state.pendingNote);
 
+  if (pendingNote && (!selectedNote || mode !== "library")) return <PendingNoteEditor draft={pendingNote} />;
   if (hasImportPreview) return <NotesImportPreview store={store} />;
   if (mode === "new-notebook") return <NotebookForm store={store} />;
   if (mode === "capture") return <CaptureForm store={store} TagEditor={TagEditor} />;
@@ -796,7 +800,10 @@ function NotesContentBody({ store }: { store: NotesStore }) {
   if (loading && !selectedNote) {
     return <StateCard text={t("Loading notes…")} />;
   }
-  if (selectedNote) return <NoteEditor store={store} />;
+  if (selectedNote) return <>
+    {pendingNote && <PendingNoteEditor draft={pendingNote} />}
+    <NoteEditor store={store} hidden={!!pendingNote} />
+  </>;
   if ((selectedTag || sourceOnly || query.trim()) && snapshot.notes.length > 0) {
     return <FilterResultsView store={store} />;
   }
@@ -1318,7 +1325,7 @@ function backlinkKindLabel(kind: string): string {
   return kind;
 }
 
-function NoteEditor({ store }: { store: NotesStore }) {
+function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const isolated = store(state => state.isolated);
   const workflowBusy = store((state) => state.workflowBusy);
   const attachmentBusy = store((state) => state.attachmentTarget !== null);
@@ -1418,8 +1425,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
   useLayoutEffect(() => {
     const title = titleRef.current;
     if (!focusTitleOnNextRender || !title) return;
-    title.focus();
-    title.select();
+    restoreNewNoteFocus(focusTitleOnNextRender, title, contentRef.current);
     store.setState({ focusTitleOnNextRender: false });
   }, [focusTitleOnNextRender, store]);
 
@@ -1586,8 +1592,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
   return (
     <>
       {editorLocked && <p className="ui-muted" role="status">{t("Finishing the note operation. Editing will resume shortly.")}</p>}
-    <section className="notes-editor" inert={editorLocked} aria-busy={editorLocked}>
-      <NoteEditorToolbar store={store} note={note} />
+    <section className={hidden ? undefined : "notes-editor"} hidden={hidden} inert={editorLocked || hidden} aria-busy={editorLocked}>
+      {!hidden && <NoteEditorToolbar store={store} note={note} />}
       {error && saveState !== "failed" && <div className="notes-error-banner" role="alert">{error.message}</div>}
       <div className="notes-title-row">
         <div className="notes-icon-box">
@@ -1625,6 +1631,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
           onKeyDown={(event) => {
             if (isImeComposing(event.nativeEvent, composingRef.current)) return;
             if (event.key === "Enter" && !preview) {
+              event.preventDefault();
               contentRef.current?.focus();
             } else if (event.key === "Escape") {
               event.preventDefault();

@@ -11,6 +11,7 @@ import { orderNotebooks, readNotebookLayout, reorderNotebooks, writeNotebookLayo
 import { revealNotebook } from "./notebook-tree";
 import { createEditorMutations } from "./editor-mutations";
 import { createEditorNavigation } from "./editor-navigation";
+import { createNewNoteAction, type NewNoteCaret, type PendingNote } from "./new-note";
 import { createNoteEditorSave, editorFingerprint } from "./editor-save";
 import { NoteTitleLimitError, titleTooLong } from "./note-text";
 import { createEditorTransition } from "./editor-transition";
@@ -234,7 +235,8 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   selectedTag: string | null;
   sourceOnly: boolean;
   sortMode: "updated" | "title";
-  focusTitleOnNextRender: boolean;
+  focusTitleOnNextRender: boolean | NewNoteCaret;
+  pendingNote: PendingNote | null;
   editingNotebookId: string | null;
   recentNoteIds: string[];
   recentNotes: NoteSummary[];
@@ -414,6 +416,9 @@ export function createNotesStore(options: NotesStoreOptions) {
     attachmentTarget: null,
     editorLocked: false,
     ...createEditorNavigation({ get, set, gateway, guard, notify, localize: localizeNotesHostError }),
+    pendingNote: null,
+    newNote: createNewNoteAction({ get, set, gateway, guard, capture: operationScope.capture,
+      retain: recovery.retainNewNote, localize: localizeNotesHostError }),
     ...createEditorMutations({ get, set, gateway, guard, capture: operationScope.capture, notify, confirmDelete, moveShortcuts: shortcuts.moved, localize: localizeNotesHostError }),
     transferBusy: false,
     restoreError: null,
@@ -519,7 +524,7 @@ export function createNotesStore(options: NotesStoreOptions) {
         const canRefreshEditor = () => {
           const currentState = get();
           return current() && selection === noteSelectionSequence && view === editorViewRevision &&
-            !currentState.dirty && !currentState.editorLocked && !currentState.transferBusy &&
+            !currentState.dirty && !currentState.editorLocked && !currentState.transferBusy && !currentState.pendingNote &&
             !currentState.attachmentTarget && !currentState.editorConflict &&
             editorFingerprint(currentState) === editor &&
             currentState.selectedNote === state.selectedNote &&
@@ -562,7 +567,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     },
 
     async selectNote(summary) {
-      if (get().editorLocked) return;
+      if (get().editorLocked || get().pendingNote) return;
       const scope = operationScope.capture();
       const request = ++noteSelectionSequence;
       const view = editorViewRevision;
@@ -861,6 +866,7 @@ export function createNotesStore(options: NotesStoreOptions) {
       set({
         backlinks: [], similarNotes: [], relationshipLoading: false, relationshipError: null, relationshipIncomplete: false,
         mode: "library", editingNotebookId: null, summaryModel: null, capturing: false,
+        pendingNote: null, focusTitleOnNextRender: false,
         query: "", selectedTag: null, sourceOnly: false, ...readNotebookLayout(layoutScope()),
         trash: [], trashLoading: false, trashBusy: false, trashLoaded: false, trashError: null,
         workflowBusy: null, attachmentTarget: null, editorLocked: false, transferBusy: false, restoreError: null, externalImport: null, saveState: "idle", saveDisabled: true,
@@ -899,7 +905,7 @@ export function createNotesStore(options: NotesStoreOptions) {
   });
   stopEditorViewWatch = store.subscribe((state, previous) => {
     // Returning to the same panel cannot revive a read started before leaving it.
-    if (state.mode !== previous.mode) editorViewRevision += 1;
+    if (state.mode !== previous.mode || state.pendingNote?.id !== previous.pendingNote?.id) editorViewRevision += 1;
   });
   stopDraftWatch = store.subscribe((state, previous) => recovery.observe(state, previous));
   stopDraftLifecycle = recovery.listen();
@@ -937,6 +943,8 @@ export function localizeNotesHostError(error: unknown): Error {
   const importError = notesImportError(error);
   if (importError) return importError;
   const code = (error as Error & { code?: string }).code;
+  if (code === "storage_unavailable" && error.message === code)
+    return Object.assign(new Error(t("Local storage is unavailable. Check your notes before trying again.")), { code });
   if (code === "reference_ambiguous") return ambiguousNoteError();
   if (code === "notebook_order_changed") return new Error(t("Notebook order changed. Reload the notebooks before trying again."));
   if (code === "version_conflict") return Object.assign(new Error(t("This note changed elsewhere. Reload the saved version; your edits will stay in local recovery.")), { code });
