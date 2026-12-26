@@ -76,6 +76,18 @@ it("converts only HTML notes and binds their links to this JEX without loading m
   expect(readHtml('<a href=":/' + id(3) + '">北门</a>')).toMatchObject({ content: "北门", unsupportedLinks: 1 });
 });
 
+it("leaves Joplin references in multiline examples intact and still links the paragraph after them", async () => {
+  const { load, get } = setup();
+  const code = "\t[示例](:/" + id(3) + ")\n\n\n\n\x60\x60\x60\n\n\n";
+  const file = archive('<pre><code>' + code + '</code></pre><p><a href=":/' + id(3) + '">目的地</a></p>');
+  await load(file, (await load(file)).digest);
+  const note = await get("行前通知");
+  const target = await get("候车室");
+  const fence = "\x60".repeat(4);
+  expect(note.content).toBe(fence + "\n" + code + "\n" + fence + "\n\n[目的地](zicode-note://" + target.notebookId + "/" + target.id + ")");
+  expect(target.content).toBe(markdown);
+});
+
 it.each(["skip", "copies"])("chooses the correct target when importing %s", async strategy => {
   const { load, get } = setup();
   const first = archive();
