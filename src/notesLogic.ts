@@ -43,6 +43,8 @@ export interface Notebook {
 }
 
 export interface NotesSnapshot {
+  /** Unfiltered titles in this workspace, independent of the visible list and tag index. */
+  linkTargets?: NoteSummary[];
   taggedNotes?: Pick<NoteSummary, "id" | "notebookId" | "title" | "tags">[];
   repairNotebookIds?: string[];
   notebookOrder?: string[] | null;

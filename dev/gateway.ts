@@ -164,10 +164,12 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       const notes = state.notes.filter(n => (!filter.notebookId || n.notebookId === filter.notebookId) &&
         (!filter.tag || n.tags.includes(filter.tag)) && (!filter.sourceOnly || !!n.source) &&
         (!query || [n.title, n.content, ...n.tags].join(" ").toLocaleLowerCase().includes(query)));
+      const titles = state.notes.map(({ id, notebookId, title, icon, tags }) => ({ id, notebookId, title, icon, tags }));
       return { snapshot: {
         notebooks: state.books.map(b => ({ ...b, noteCount: state.notes.filter(n => n.notebookId === b.id).length })),
         notes: notes.map(({content, ...n}) => ({...n, snippet: textPrefix(content, 120)})),
-        taggedNotes: state.notes.map(({id,notebookId,title,tags}) => ({id,notebookId,title,tags})),
+        taggedNotes: titles,
+        linkTargets: titles,
         tags: [...new Set(state.notes.flatMap(n => n.tags))], notebookOrder: state.order,
       } };
     }),

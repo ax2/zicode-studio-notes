@@ -11,6 +11,7 @@ import { iconIssue, NoteFieldError, NoteSizeError, titleLimitMessage, titleTooLo
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
+import { useNoteLinkTargets } from "./note-link-targets";
 import { PendingNoteEditor } from "./PendingNoteEditor";
 import { restoreNewNoteFocus } from "./new-note";
 import { noteHtmlToMarkdown } from "./note-html-paste";
@@ -997,7 +998,6 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const draftTags = store((state) => state.draftTags);
   const backlinks = store((state) => state.backlinks);
   const similarNotes = store((state) => state.similarNotes);
-  const snapshotNotes = store((state) => state.snapshot.notes);
   const preview = store((state) => state.preview);
   const dirty = store((state) => state.dirty);
   const saveState = store((state) => state.saveState);
@@ -1049,6 +1049,9 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const [outlineCollapsed, setOutlineCollapsed] = useState(true);
   const [linkQuery, setLinkQuery] = useState("");
   const [linkOpen, setLinkOpen] = useState(false);
+  const linkTargets = useNoteLinkTargets(store, preview
+    ? draftContent.includes("[[") || draftContent.includes("zicode-note://")
+    : linkOpen);
   const linkAnchor = useRef<{ noteKey: string; value: string; cursor: number } | null>(null);
   const [activeLinkIndex, setActiveLinkIndex] = useState(0);
   const composingRef = useRef(false);
@@ -1126,8 +1129,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     return () => document.removeEventListener("selectionchange", sync);
   }, [preview]);
 
-  const linkSuggestions = linkOpen
-    ? snapshotNotes
+  const linkSuggestions = linkOpen && linkTargets
+    ? linkTargets
         .filter((candidate) => candidate.id !== note.id)
         .filter((candidate) => {
           const needle = linkQuery.trim().toLowerCase();
@@ -1493,6 +1496,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
           key={noteKey}
           articleRef={previewRef}
           content={draftContent}
+          notes={linkTargets}
           notebookId={note.notebookId}
           outlineCollapsed={outlineCollapsed}
           store={store}

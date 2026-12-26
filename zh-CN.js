@@ -239,6 +239,7 @@ export default {
   Backlinks: "反向链接",
   "Link to note": "链接到笔记",
   "This note does not exist yet": "这篇笔记尚不存在",
+  "Cannot check this title right now. Clear the search and filters to try again.": "暂时无法核对这个标题，请清空搜索和筛选后重试。",
   "Web clip": "网页剪藏",
   "Each notebook is a readable Astro-compatible Markdown vault.":
     "每个笔记本都是可直接阅读、兼容 Astro 的 Markdown 内容库。",
@@ -348,6 +349,7 @@ export default {
   "Skipped {count} unsupported or deleted item(s).": "已跳过 {count} 个已删除或不支持的项目。",
   "{count} item(s) have no matching parent and will be placed at the top level.": "{count} 个项目找不到上级目录，将放在顶层或默认笔记本。",
   "{count} unresolved link(s) will remain as written.": "有 {count} 个链接找不到目标，将保留原文。",
+  "Wiki links with multiple matches ({count}) will stay as written. Include a path or extension to choose the target.": "有 {count} 个双链匹配到多个文件，将保留原文。可在源文中补全路径或扩展名来指定目标。",
   "{count} non-Markdown file(s) will be skipped. Use Studio Desktop for attachments.": "将跳过 {count} 个非 Markdown 文件。如需迁移附件，请使用 Studio 桌面端。",
   "Import into notebook": "导入到笔记本",
   "Create a new notebook": "新建笔记本",
