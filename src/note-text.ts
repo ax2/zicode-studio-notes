@@ -21,11 +21,31 @@ export function iconIssue(icon = "") {
   return "";
 }
 
-export function noteFieldIssue(title: string, icon: string) {
-  return titleTooLong(title) ? titleLimitMessage() : iconIssue(icon);
+export const maxNoteBytes = 1024 * 1024;
+
+// A UTF-16 unit produces at most three UTF-8 bytes. Avoid encoding ordinary drafts.
+export function exceedsByteLimit(value: string, limit: number) {
+  return value.length > limit ||
+    (value.length * 3 > limit && new TextEncoder().encode(value).length > limit);
 }
 
 export class NoteFieldError extends Error {}
+
+export class NoteSizeError extends NoteFieldError {
+  readonly code = "payload_too_large";
+  constructor(importName?: string) {
+    super(importName
+      ? t("“{name}” exceeds 1 MiB including its title and tags. Shorten it or split it before importing.").replace("{name}", () => importName)
+      : t("This note exceeds 1 MiB including its title and tags. Shorten the text or split it into smaller notes."));
+  }
+}
+
+export function noteFieldIssue(title: string, icon: string, content: string) {
+  const message = titleTooLong(title) ? titleLimitMessage() : iconIssue(icon);
+  if (message) return new NoteFieldError(message);
+  // The host determines the final file size, including the header and trailing newline.
+  return exceedsByteLimit(content, maxNoteBytes - 1) ? new NoteSizeError() : null;
+}
 
 // Limits on UI text and filenames are UTF-16 lengths. Omit the entire
 // grapheme containing the first excluded unit, even for a multi-emoji sequence.

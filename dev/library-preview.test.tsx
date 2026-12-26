@@ -85,6 +85,7 @@ it("requires renewed consent after a stale preview and commits once even on repe
   read.mockRejectedValueOnce(Object.assign(new Error(stale), { code: "invalid_parameters" }));
   fireEvent.click(button("Import new copies"));
   expect((await panel.findByRole("alert")).textContent).toBe(t(stale));
+  expect(document.activeElement).toBe(button("Refresh preview"));
   expect(panel.queryByRole("button", { name: t("Import new copies") })).toBeNull();
   const refreshed = { ...sample(), digest: "second" };
   read.mockResolvedValueOnce(refreshed);

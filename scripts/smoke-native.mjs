@@ -33,7 +33,7 @@ async function session(name, check) {
       return response.json();
     };
     const { createGateway } = await server.ssrLoadModule("/dev/gateway.ts");
-    return await check({ origin, call, api: createGateway(true, send), peer: createGateway(true, send) });
+    return await check({ origin, call, api: createGateway(true, send), peer: createGateway(true, send), server });
   } finally { await server.close(); }
 }
 
@@ -46,6 +46,41 @@ const read = {kind:"read"};
 const initial = {kind:"commit", revision:0, state};
 const other = {...note, content:"第二份资料，不随原笔记更改"};
 try {
+  await session("note-limit", async ({call, api, server}) => {
+    // Compare the browser's estimate with the actual Rust writer, bypassing the
+    // gateway guard for the second commit. Neither off-by-one direction is OK.
+    const {noteBodyCapacity} = await server.ssrLoadModule("/dev/note-file-size.ts");
+    const time = "2026-01-01T12:00:00.000Z";
+    const candidate = {
+      ...note, title: '周末 "冬季"', icon: "🌻", tags: ["旅行", "a\\b"], updatedAt: time,
+      previousNotebookIds: ["debfb5a2-bf1e-4859-bb87-1b9b9fb8026f"],
+      source: {
+        url:"https://example.invalid/notes", capturedAt:time, contentHash:"synthetic",
+        documentRevision:"test", author:"示例", publishedAt:time, siteName:"合成资料", image:"cover",
+      },
+    };
+    const room = noteBodyCapacity(candidate);
+    const content = "春".repeat(Math.floor((room - 1) / 3)) + "a".repeat((room - 1) % 3) + "\n";
+    const exact = {...candidate, content};
+    const command = (revision, entry) => ({kind:"commit", revision, state:{...state, notes:[entry]}});
+    assert.equal((await call(command(0, exact))).data?.revision, 1);
+    const saved = (await api.save(...scope, exact)).note;
+    const oversized = {...saved, content: content + "x"};
+    assert.equal((await call(command(2, oversized))).error, "payload_too_large");
+    await assert.rejects(api.save(...scope, oversized), {code:"payload_too_large"});
+    const after = (await call(read)).data;
+    assert.equal(after.revision, 2);
+    assert.deepEqual(after.state.notes, [saved]);
+    // Escaping expands newlines in the transport. Each note fits on disk,
+    // but writing the entire development snapshot must fail atomically.
+    const lines = "\n".repeat(850_000);
+    await api.create(...scope, book, {title:"one", content:lines});
+    await assert.rejects(api.create(...scope, book, {title:"two", content:lines}),
+      {code:"payload_too_large", message:/4 MiB/});
+    const unchanged = (await call(read)).data;
+    assert.equal(unchanged.revision, 3);
+    assert.deepEqual(unchanged.state.notes.map(entry => entry.title), ["one", exact.title]);
+  });
   const branch = await session("bootstrap", async ({api, peer, call}) => {
     const results = await Promise.all([api.list(...scope, {}), peer.list(...scope, {})]);
     assert.deepEqual(results[0], results[1]);
@@ -213,7 +248,7 @@ try {
   await session("library", async ({call}) => {
     assert.deepEqual((await call(read)).data, text);
   });
-  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown and library import");
+  console.log("Verified note size boundaries, concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown and library import");
 } finally {
   assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});

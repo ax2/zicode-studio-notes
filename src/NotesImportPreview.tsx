@@ -146,7 +146,13 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
   const isolated = store(state => state.isolated);
   const [target, setTarget] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { title.current?.focus(); }, [report.digest]);
+  useLayoutEffect(() => {
+    // The confirmation button disappears on failure. Keep the recovery actions
+    // in view even when the new message pushes them below a narrow viewport.
+    if (error && !busy) retry.current?.focus();
+  }, [error, busy]);
   const summary = useMemo(() => summarize(report.preview), [report.preview]);
   const destination = report.targetNotebooks?.find(book => book.id === target);
   const missing = !!target && !destination;
@@ -203,7 +209,7 @@ function Review({ store, name, report }: { store: NotesStore; name: string; repo
         </p>}
         {error && <p className="notes-form-error" role="alert">{error.message}</p>}
         <div className="notes-review-tools">
-          {error ? <button type="button" className="ui-button ui-button--primary" disabled={busy}
+          {error ? <button ref={retry} type="button" className="ui-button ui-button--primary" disabled={busy}
             onClick={() => void refreshExternalImport()}>{t("Refresh preview")}</button> : <>
             {allowSkip && <button type="button" className="ui-button ui-button--primary" disabled={busy}
               onClick={() => void commitExternalImport(undefined, "skip")}>{t("Skip conflicting notes")}</button>}

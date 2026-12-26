@@ -13,7 +13,7 @@ import { createEditorMutations } from "./editor-mutations";
 import { createEditorNavigation } from "./editor-navigation";
 import { createNewNoteAction, type NewNoteCaret, type PendingNote } from "./new-note";
 import { createNoteEditorSave, editorFingerprint } from "./editor-save";
-import { NoteFieldError, noteFieldIssue } from "./note-text";
+import { NoteFieldError, noteFieldIssue, NoteSizeError } from "./note-text";
 import { createEditorTransition } from "./editor-transition";
 import { notesImportError } from "./import-errors";
 import { createNoteRelationships, watchNoteRelationshipSelection } from "./note-relationships";
@@ -767,7 +767,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     setDraft(patch) {
       if (get().editorLocked) return;
       const corrected = get().error instanceof NoteFieldError &&
-        !noteFieldIssue(patch.title ?? get().draftTitle, patch.icon ?? get().draftIcon);
+        !noteFieldIssue(patch.title ?? get().draftTitle, patch.icon ?? get().draftIcon, patch.content ?? get().draftContent);
       set({
         ...(corrected && { error: null, saveState: "dirty" }),
         draftTitle: patch.title ?? get().draftTitle,
@@ -939,6 +939,8 @@ function ambiguousNoteError() {
 // user-facing ones to the active locale so the Chinese UI never shows raw
 // English sentences.
 export function localizeNotesHostError(error: unknown): Error {
+  // Preserve field-specific guidance and identity before generic SDK substitutions.
+  if (error instanceof NoteFieldError) return error;
   const runtimeClosed = localizeHostError(error);
   if (runtimeClosed !== error) return runtimeClosed;
   if (!(error instanceof Error)) return new Error(String(error));
@@ -946,6 +948,8 @@ export function localizeNotesHostError(error: unknown): Error {
   const importError = notesImportError(error);
   if (importError) return importError;
   const code = (error as Error & { code?: string }).code;
+  if (code === "payload_too_large" && error.message === "Note exceeds the 1 MiB limit")
+    return new NoteSizeError();
   if (code === "storage_unavailable" && error.message === code)
     return Object.assign(new Error(t("Local storage is unavailable. Check your notes before trying again.")), { code });
   if (code === "reference_ambiguous") return ambiguousNoteError();

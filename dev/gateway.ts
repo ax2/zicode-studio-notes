@@ -1,6 +1,8 @@
+import { t } from "@zicode/studio-sdk";
 import type { Note, Notebook, TrashEntry } from "../src/notesLogic";
 import { matchesNoteReference } from "../src/note-reference";
-import { iconIssue, textPrefix } from "../src/note-text";
+import { iconIssue, NoteSizeError, textPrefix } from "../src/note-text";
+import { checkNoteFileSize } from "./note-file-size";
 import { tagListError } from "../src/note-tags";
 import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
@@ -36,8 +38,11 @@ async function request<T>(send: typeof fetch, command: unknown): Promise<T> {
   const response = await send("/__studio/notes", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command),
   });
-  if (!response.ok) fail(response.status === 413 ? "payload_too_large" : "storage_unavailable");
+  if (response.status === 413)
+    throw Object.assign(new Error(t("The development library must fit in a 4 MiB request. Reduce the total size of the test data.")), { code: "payload_too_large" });
+  if (!response.ok) fail("storage_unavailable");
   const result = await response.json();
+  if (result.error === "payload_too_large") throw new NoteSizeError();
   if (result.error) fail(result.error);
   return result.data;
 }
@@ -145,6 +150,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     const tagError = tagListError(params.tags ?? []);
     if (tagError) throw new Error(tagError);
     const note = { content: "", tags: [], ...params, notebookId, id: id(), version: id(), createdAt: now(), updatedAt: now() };
+    checkNoteFileSize(note);
     state.notes.unshift(note);
     return { note };
   });
@@ -205,6 +211,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       // Only a move can change the history used to resolve a recovery link.
       const { previousNotebookIds: _history, ...fields } = input;
       Object.assign(note, fields, { version: id(), updatedAt: now() });
+      checkNoteFileSize(note);
       state.notes = [note, ...state.notes.filter(row => row !== note)];
       return { note };
     }),
@@ -220,6 +227,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       note.notebookId = params.targetNotebookId;
       note.version = id();
       note.updatedAt = now();
+      checkNoteFileSize(note);
     }),
     listTrash: (_, __, b) => access(false, state => ({trash: state.trash.filter(e => !b || e.notebookId === b)})),
     restoreTrash: (_, __, b, n, expected) => access(true, state => {
