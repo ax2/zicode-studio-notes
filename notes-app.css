@@ -1589,8 +1589,10 @@
 
 .notes-outline ol {
   display: grid;
-  max-block-size: calc(100dvh - var(--space-12) - var(--control-height-lg));
+  --notes-outline-limit: max(var(--control-height-lg), calc(var(--notes-outline-space, 100dvh) - var(--space-2)));
+  max-block-size: min(var(--notes-outline-limit), calc(100dvh - var(--space-12) - var(--control-height-lg)));
   overflow: auto;
+  overscroll-behavior: contain;
   gap: var(--space-0-5);
   margin: 0;
   padding: 0;
@@ -2144,6 +2146,7 @@ body.notes-dragging .notes-result-item {
 @container notes-document (max-width: 46rem) {
   .notes-preview-wrap { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .notes-preview-wrap > .notes-preview { grid-row: auto; }
+  .notes-preview :is(h1, h2, h3) { scroll-margin-block-start: var(--space-12); }
   .notes-outline {
     grid-column: 1;
     grid-row: auto;
@@ -2155,12 +2158,13 @@ body.notes-dragging .notes-result-item {
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
   }
+  .notes-outline-toggle::after { content: ""; position: absolute; inset: 0; }
   .notes-outline ol:not([hidden]) {
     position: absolute;
     inset-block-start: calc(100% + var(--space-1));
     inset-inline-end: 0;
     inline-size: min(20rem, 85cqi);
-    max-block-size: min(21rem, 55dvh);
+    max-block-size: min(21rem, 55dvh, var(--notes-outline-limit));
     padding: var(--space-2);
     background: var(--bg-solid);
     border: 1px solid var(--border);
