@@ -37,6 +37,29 @@ function strike(value: string) {
   return text ? value.replace(text, () => "~~" + text + "~~") : value;
 }
 
+// The reader handles inline Markdown inside a quote. Keep generated block
+// syntax at the top level so code stays copyable and tables stay navigable.
+function quoteParagraphs(text: string) {
+  const lines = text.split("\n");
+  let fence = "", previous = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (fence) {
+      if (line === fence) fence = "";
+      continue;
+    }
+    if (/^\x60{3,}$/.test(line)) {
+      fence = line;
+      continue;
+    }
+    if (!line || /^(?:\||#{1,6} |[-+] |\d+\. )/.test(line)) continue;
+    if (previous >= 0 && previous === i - 2 && !lines[i - 1]) lines[i - 1] = ">";
+    lines[i] = "> " + line;
+    previous = i;
+  }
+  return lines.join("\n");
+}
+
 // Fold paragraph spacing only where siblings meet. Their interior may
 // already contain a fenced example, including blank lines before its closer.
 function joinProse(parts: string[]) {
@@ -133,6 +156,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (/^h[1-6]$/.test(name)) return "\n\n" + "#".repeat(Number(name[1])) + " " + text + "\n\n";
     if (name === "b" || name === "strong") return "**" + text + "**";
     if (name === "i" || name === "em") return "*" + text + "*";
+    if (name === "blockquote" && !tableDepth) return "\n\n" + quoteParagraphs(text) + "\n\n";
     if (name === "ol" || name === "ul" || blocks.has(name)) return "\n\n" + text + "\n\n";
     if (name === "td" || name === "th") return text + "  ";
     if (breakLine.has(name)) return "\n" + text + "\n";

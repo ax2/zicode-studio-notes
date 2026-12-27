@@ -87,3 +87,45 @@ it("preserves ordinary punctuation in Markdown and avoids treating a link after 
   expect(page.querySelector("a")?.textContent).toBe("地图");
   expect(paragraphs(page)).toEqual([prose, "Go!地图"]);
 });
+
+const letter = [
+  "<p>来信</p><blockquote cite='https://source.invalid/'>",
+  "<p>从<strong>东门</strong>进。</p><p>凭电子票<br/>请提前登记。</p>",
+  '<div hidden="hidden">隐藏</div><p><a href="https://example.invalid/tickets">购票</a></p>',
+  "</blockquote><p>我会提前到。</p><blockquote>雨天在室内等候。</blockquote><p>&gt;12 人</p>",
+].join("");
+
+it.each(["html", "enml"])("keeps quoted paragraphs separate from the author's words in %s", kind => {
+  const { content } = kind === "html" ? readHtml(letter) :
+    convertMarkup(new DOMParser().parseFromString("<en-note>" + letter + "</en-note>", "application/xml").documentElement);
+  expect(content).toBe("来信\n\n> 从**东门**进。\n>\n> 凭电子票\n> 请提前登记。\n>\n" +
+    "> [购票](https://example.invalid/tickets)\n\n我会提前到。\n\n> 雨天在室内等候。\n\n\\>12 人");
+  const page = preview(content);
+  const quotes = page.querySelectorAll("blockquote");
+  expect(quotes).toHaveLength(2);
+  expect(quotes[0].querySelectorAll("br")).toHaveLength(5);
+  expect(quotes[0].querySelector("strong")?.textContent).toBe("东门");
+  expect(quotes[0].querySelector("a")?.href).toBe("https://example.invalid/tickets");
+  expect(quotes[1].textContent).toBe("雨天在室内等候。");
+  expect(paragraphs(page)).toEqual(["来信", "我会提前到。", ">12 人"]);
+});
+
+it("keeps nested and adjacent quotes, and ignores empty or hidden ones", () => {
+  const { content } = readHtml("<blockquote>原话<blockquote>更早的来信</blockquote>补充</blockquote>" +
+    "<blockquote>另一人</blockquote><blockquote hidden>不显示</blockquote><blockquote><br></blockquote>");
+  expect(content).toBe("> 原话\n>\n> > 更早的来信\n>\n> 补充\n\n> 另一人");
+  expect(preview(content).querySelectorAll("blockquote")).toHaveLength(2);
+});
+
+it("keeps standalone code, lists and tables usable between quoted paragraphs", () => {
+  const code = "  sample()\n\n\x60\x60\x60\n&gt; quoted\n\n| x |\n";
+  const { content } = readHtml("<blockquote><p>示例</p><pre>" + code + "</pre>" +
+    "<p>准备</p><ul><li>车票</li></ul><table><tr><td>东</td><td>西</td></tr></table>" +
+    "<p>结束</p></blockquote><p>记录</p>");
+  const page = preview(content);
+  expect(Array.from(page.querySelectorAll("blockquote"), item => item.textContent)).toEqual(["示例", "准备", "结束"]);
+  expect(page.querySelector("pre code")?.textContent).toBe(code.replace("&gt;", ">"));
+  expect(page.querySelector("li")?.textContent).toBe("车票");
+  expect(Array.from(page.querySelectorAll("td"), cell => cell.textContent)).toEqual(["东", "西"]);
+  expect(paragraphs(page)).toEqual(["记录"]);
+});
