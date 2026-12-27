@@ -1,4 +1,5 @@
 import { markdownProse } from "../../src/markdown-prose";
+import { wikiLabel } from "../../src/wiki-markdown";
 import { linkDestinations } from "./link-destinations";
 
 // Only touch link destinations in ordinary Markdown, keeping escaped text,
@@ -29,7 +30,7 @@ export function mapLinks(content: string, resolve: (target: string, wiki: boolea
         const [name, ...alias] = wiki.split("|");
         const url = resolve(name.trim(), true);
         if (!url) continue;
-        const text = (alias.length ? alias.join("|") : name).trim().replace(/[\\[\]]/g, "\\$&");
+        const text = wikiLabel(alias.length ? alias.join("|") : name);
         replacement = "[" + text + "](" + url + ")";
       } else {
         destination ??= linkDestinations(line);

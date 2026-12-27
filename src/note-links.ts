@@ -1,6 +1,7 @@
 import { getLocale, t } from "@zicode/studio-sdk";
 import { markdownProse } from "./markdown-prose";
 import type { NoteSummary } from "./notesLogic";
+import { wikiLabel, wikiTitleUrl } from "./wiki-markdown";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const REFERENCE = new RegExp(`^(${ID})/(${ID})$`, "i");
@@ -11,17 +12,13 @@ export const linkTitleKey = (title: string) => title.trim().toLowerCase();
 export type NoteLinkChoice = { note: NoteSummary; duplicate: boolean };
 export type NoteLinkAnchor = { value: string; start: number; cursor: number };
 
-function wikiLabel(text: string) {
-  return text.trim().replace(/[\\[\]]/g, "\\$&");
-}
-
 function selectedNoteLink({ note, duplicate }: NoteLinkChoice, alias?: string) {
   const { title, notebookId, id } = note;
   // A title that uses wiki syntax, Markdown formatting or an ID pair cannot
   // safely represent the chosen destination by itself.
   if (!duplicate && !/[|[\]\\()\x60*_~&<>\r\n]|https?:\/\//i.test(title) && !REFERENCE.test(title))
     return "[[" + title + (alias === undefined ? "" : "|" + alias) + "]]";
-  const label = (alias && wikiLabel(alias)) || title.replace(/[\\[\]|\x60*_~&<>%:]/g, "\\$&");
+  const label = wikiLabel(alias?.trim() || title);
   return "[" + label + "](zicode-note://" + notebookId + "/" + id + ")";
 }
 
@@ -93,7 +90,7 @@ export function wikilinkMarkdown(content: string): string {
       const title = name.trim();
       if (!title) continue;
       const label = wikiLabel(alias.length ? alias.join("|") : title);
-      result += line.slice(start, token.index) + "[" + label + "](zicode-note://" + encodeURIComponent(title) + ")";
+      result += line.slice(start, token.index) + "[" + label + "](" + wikiTitleUrl(title) + ")";
       start = tokens.lastIndex;
     }
     return result + line.slice(start);
