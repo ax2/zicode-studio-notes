@@ -2,6 +2,14 @@ import { getLocale } from "@zicode/studio-sdk";
 
 // These messages belong to the standalone importer and load with import-tools.
 const zhCN = {
+  "Joplin tasks ({count}) will use Markdown checkboxes and UTC dates. No reminders will be set.": "将把 {count} 条 Joplin 待办转为 Markdown 任务，时间按 UTC 显示。不会设置提醒。",
+  "Tasks with invalid dates ({count}). Check the times and any unknown completion status.": "有 {count} 条待办的时间无效，请核对日期和未知的完成状态。",
+  "Open task": "未完成",
+  "Completed": "已完成",
+  "Completion unknown": "完成状态未知",
+  "Due": "截止时间",
+  "Due date unknown": "截止时间未知",
+  "Completed at": "完成时间",
   "HTML is converted to Markdown. Layout, styles and interactive elements are omitted.": "网页将转为 Markdown，不保留布局、样式和交互控件。",
   "Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change.": "将把 {count} 篇 Joplin HTML 笔记转为 Markdown，排版和样式可能变化。",
   "HTML notes with no readable text ({count}) will keep their titles and metadata only.": "有 {count} 篇 HTML 笔记没有可读正文，仅保留标题、标签和时间等信息。",

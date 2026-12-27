@@ -3,6 +3,7 @@ import { textPrefix } from "../../src/note-text";
 import { stripMarkdown } from "../../src/notesLogic";
 import { importMessage } from "./messages";
 import { jexItems } from "./jex-archive";
+import { joplinTask } from "./joplin-task";
 import { mapLinks } from "./links";
 import { readHtml } from "./markup";
 import { tableWarning } from "./markup-table";
@@ -10,7 +11,7 @@ import { invalidLibrary, noNotes, noteBytes, snapshotBytes, tooLarge, validTitle
 
 const joplinLink = /^:\/[\da-f]{32}$/i;
 
-function htmlPreview(content: string) {
+function bodyPreview(content: string) {
   // Keep readable link text, even when the label contains escaped brackets.
   const start = textPrefix(content, 1024, "…")
     .replace(/\[((?:\\.|[^\\[\]\r\n])*)\]\(:\/[\da-f]{32}\)/gi, "$1");
@@ -52,11 +53,12 @@ export async function readJoplin(file: File): Promise<Library> {
     throw new Error(importMessage("Could not read the Joplin file. Choose it again and retry."));
   }));
   const books = new Map<string, SourceBook>();
-  const notes = new Map<string, ReturnType<typeof readItem>>();
+  const notes = new Map<string, ReturnType<typeof readItem> & { previewText?: string }>();
   const tagNames = new Map<string, string>();
   const tags = new Map<string, Set<string>>();
   let unsupported = 0, resources = 0, locked = 0, orphaned = 0, missingLinks = 0, metadata = 0;
   let html = 0, emptyHtml = 0, media = 0, unsupportedLinks = 0, encrypted = 0;
+  let tasks = 0, invalidTasks = 0;
   let simplifiedTables = false;
   let textBytes = 0, convertedBytes = 0;
   const encoder = new TextEncoder();
@@ -79,7 +81,10 @@ export async function readJoplin(file: File): Promise<Library> {
     }
     switch (get("type_")) {
       case "1": {
-        let size = encoder.encode(item.content).length;
+        validTitle(title);
+        let previewText: string | undefined;
+        const source = item.content;
+        const size = encoder.encode(source).length;
         textBytes += size;
         if (size > noteBytes || textBytes > snapshotBytes) tooLarge();
         // Markdown may itself contain HTML examples. Only convert explicitly
@@ -93,11 +98,19 @@ export async function readJoplin(file: File): Promise<Library> {
           unsupportedLinks += page.unsupportedLinks;
           encrypted += page.encrypted;
           item.content = page.content;
-          size = encoder.encode(item.content).length;
+          previewText = bodyPreview(item.content);
         }
-        convertedBytes += size;
-        if (size > noteBytes || convertedBytes > snapshotBytes) tooLarge();
-        notes.set(key, item);
+        if (get("is_todo") === "1") {
+          const task = joplinTask(title, get);
+          tasks++;
+          if (task.invalid) invalidTasks++;
+          previewText = [task.summary, previewText ?? bodyPreview(item.content)].filter(Boolean).join(" · ");
+          item.content = task.markdown + (item.content ? "\n\n" + item.content : "");
+        }
+        const bytesAfter = item.content === source ? size : encoder.encode(item.content).length;
+        convertedBytes += bytesAfter;
+        if (bytesAfter > noteBytes || convertedBytes > snapshotBytes) tooLarge();
+        notes.set(key, { ...item, previewText });
         break;
       }
       case "2":
@@ -126,7 +139,7 @@ export async function readJoplin(file: File): Promise<Library> {
       delete book.parent;
     }
   }
-  for (const [key, { title, content, parent, get }] of notes) {
+  for (const [key, { title, content, parent, get, previewText }] of notes) {
     const bookKey = books.has(parent) ? parent : "unfiled";
     if (parent && bookKey === "unfiled") orphaned++;
     if (!books.has(bookKey)) books.set(bookKey, { key: bookKey, title: "Joplin", notes: [] });
@@ -141,13 +154,14 @@ export async function readJoplin(file: File): Promise<Library> {
       return undefined;
     });
     books.get(bookKey)!.notes.push({
-      key, title: validTitle(title), content, tags: [...names],
-      previewText: get("markup_language") === "2" ? htmlPreview(content) : undefined,
+      key, title, content, tags: [...names], previewText,
       createdAt: timestamp(get("user_created_time"), get("created_time")),
       updatedAt: timestamp(get("user_updated_time"), get("updated_time")),
     });
   }
   const warnings: string[] = [];
+  if (tasks) warnings.push(warning(importMessage("Joplin tasks ({count}) will use Markdown checkboxes and UTC dates. No reminders will be set."), tasks));
+  if (invalidTasks) warnings.push(warning(importMessage("Tasks with invalid dates ({count}). Check the times and any unknown completion status."), invalidTasks));
   if (html) warnings.push(warning(importMessage("Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change."), html));
   if (simplifiedTables) warnings.push(tableWarning());
   if (emptyHtml) warnings.push(warning(importMessage("HTML notes with no readable text ({count}) will keep their titles and metadata only."), emptyHtml));
