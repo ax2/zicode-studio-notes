@@ -239,6 +239,8 @@ export default {
   Backlinks: "反向链接",
   "Link to note": "链接到笔记",
   "This note does not exist yet": "这篇笔记尚不存在",
+  "Cannot check this title right now. Use a note ID link to open the target.":
+    "暂时无法核对这个标题，请使用笔记 ID 链接打开目标笔记。",
   "Cannot check this title right now. Clear the search and filters to try again.": "暂时无法核对这个标题，请清空搜索和筛选后重试。",
   "Web clip": "网页剪藏",
   "Each notebook is a readable Astro-compatible Markdown vault.":

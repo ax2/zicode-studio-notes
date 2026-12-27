@@ -83,11 +83,22 @@ export function wikilinkMarkdown(content: string): string {
     .join("\n");
 }
 
-function unresolvedMessage(notes: NoteSummary[] | null, ambiguous?: boolean, locale = getLocale()) {
-  if (!notes) return t("Cannot check this title right now. Clear the search and filters to try again.", locale);
+function unresolvedLabel(notes: NoteSummary[] | null, ambiguous?: boolean) {
+  if (!notes) return "Cannot check this title right now. Clear the search and filters to try again.";
+  // A complete index includes the open note itself. An empty index here
+  // cannot prove a title is missing, even if a filtered row looks unique.
+  if (!notes.length) return "Cannot check this title right now. Use a note ID link to open the target.";
   return ambiguous
-    ? t("Several notes have this title. Use a note ID link to choose the target.", locale)
-    : t("This note does not exist yet", locale);
+    ? "Several notes have this title. Use a note ID link to choose the target."
+    : "This note does not exist yet";
+}
+
+// The banner can outlive a language switch. Keep only its translation key,
+// never the list of note titles or the link the user clicked.
+class NoteLinkError extends Error {
+  constructor(private readonly label: string) { super(); }
+
+  override get message() { return t(this.label); }
 }
 
 export function markUnresolvedWikilinks(
@@ -109,7 +120,7 @@ export function markUnresolvedWikilinks(
     }
     if (!originalLinkTitles.has(anchor))
       originalLinkTitles.set(anchor, anchor.getAttribute("title"));
-    anchor.title = unresolvedMessage(notes, result.ambiguous, locale);
+    anchor.title = t(unresolvedLabel(notes, result.ambiguous), locale);
   }
 }
 
@@ -118,9 +129,9 @@ export function openNoteLink(
   notes: NoteSummary[] | null,
   notebookId: string,
   open: (bookId: string, noteId: string) => Promise<void>,
-  notify: (message: string) => void,
+  notify: (error: Error) => void,
 ): void {
   const result = resolveNoteLink(href, notes, notebookId);
   if (result.target) void open(result.target.notebookId, result.target.id);
-  else notify(unresolvedMessage(notes, result.ambiguous));
+  else notify(new NoteLinkError(unresolvedLabel(notes, result.ambiguous)));
 }
