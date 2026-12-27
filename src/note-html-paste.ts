@@ -1,4 +1,6 @@
-const omittedTags = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "SVG", "MATH", "VIDEO", "AUDIO", "NOSCRIPT", "META", "LINK", "BASE", "BUTTON", "SELECT", "TEXTAREA"]);
+import { codeLines, pastedCode } from "./clipboard-code";
+
+const omittedTags = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "SVG", "MATH", "VIDEO", "AUDIO", "NOSCRIPT", "CANVAS", "TITLE", "META", "LINK", "BASE", "BUTTON", "SELECT", "TEXTAREA"]);
 const structuralTags = new Set(["HTML", "BODY", "TBODY", "THEAD", "TFOOT", "TR", "TD", "TH", "LI"]);
 const namedColors: Record<string, string> = {
   red: "#ff0000", blue: "#0000ff", green: "#008000", purple: "#800080", orange: "#ffa500",
@@ -36,39 +38,66 @@ function clipboardColor(element: HTMLElement) {
   return `#${rgb.slice(1).map((part) => Number(part).toString(16).padStart(2, "0")).join("")}`;
 }
 
-function rawCode(text: string, block: boolean) {
-  if (!block) return text.includes("`") ? escapeMarkdown(text) : `\`${text}\``;
-  let fenceLength = 3;
-  for (const match of text.matchAll(/`+/g)) fenceLength = Math.max(fenceLength, match[0].length + 1);
-  const fence = "`".repeat(fenceLength);
-  return `\n\n${fence}\n${text}${text.endsWith("\n") ? "" : "\n"}${fence}\n\n`;
-}
-
 export function noteHtmlToMarkdown(html: string): { markdown: string; simplified: boolean } {
   if (html.length > 1_000_000) return { markdown: "", simplified: true };
   const template = document.createElement("template");
   // Template contents remain inert, including clipboard references to remote images.
   template.innerHTML = html;
   let simplified = false;
+  function hidden(element: HTMLElement) {
+    const skip = element.hidden || element.getAttribute("aria-hidden") === "true" ||
+      element.style.display === "none" || /^(hidden|collapse)$/.test(element.style.visibility);
+    if (skip) simplified = true;
+    return skip;
+  }
+  function code(element: Element, text: string, block: boolean) {
+    // A table cell cannot contain a fence or an unescaped column separator.
+    if ((block || text.includes("|")) && element.closest("table")) {
+      simplified = true;
+      return escapeMarkdown(text);
+    }
+    return pastedCode(text, block);
+  }
   function children(node: Node, depth: number): string {
-    return Array.from(node.childNodes, (child) => convert(child, depth + 1)).join("");
+    const parts: string[] = [];
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      let part: string;
+      if (child.nodeName === "CODE") {
+        // Adjacent markers merge in Markdown. Group highlighted tokens
+        // before adding delimiters so there are no stray backticks.
+        const first = child as Element;
+        let text = convert(child, depth + 1, true);
+        while (child.nextSibling?.nodeName === "CODE") {
+          child = child.nextSibling;
+          text += convert(child, depth + 1, true);
+        }
+        part = code(first, text, text.includes("\n"));
+      } else part = convert(child, depth + 1, false);
+      // Merge only generated paragraph breaks, never those inside a block.
+      if (parts.at(-1)?.endsWith("\n\n")) {
+        if (part === " ") continue;
+        if (part.startsWith("\n\n")) part = part.slice(2);
+      }
+      if (part) parts.push(part);
+    }
+    return parts.join("");
   }
   function table(element: HTMLTableElement, depth: number) {
-    const rows = Array.from(element.rows);
+    const rows = Array.from(element.rows).filter(row => !hidden(row) && !(row.parentElement && hidden(row.parentElement)));
+    const value = (cell?: HTMLTableCellElement) => cell && !hidden(cell) ? children(cell, depth).trim() : "";
     const columns = rows.reduce((widest, row) => Math.max(widest, row.cells.length), 0);
     if (!columns) return "";
     if (columns * rows.length > 32_768) {
       // Keep a large, ragged clipboard table readable without expanding all its empty cells.
       simplified = true;
-      return rows.map((row) => Array.from(row.cells, (cell) => children(cell, depth).trim()).join(" · ")).join("\n");
+      return rows.map((row) => Array.from(row.cells, value).join(" · ")).join("\n");
     }
     if (rows.some((row) => Array.from(row.cells).some((cell) => cell.colSpan > 1 || cell.rowSpan > 1))) {
       simplified = true;
     }
     const lines = rows.map((row) =>
       `| ${Array.from({ length: columns }, (_, column) => {
-        const cell = row.cells[column];
-        return cell ? children(cell, depth).trim().replace(/\n+/g, "<br>") : "";
+        return value(row.cells[column]).replace(/\n+/g, "<br>");
       }).join(" | ")} |`,
     );
     lines.splice(1, 0, `|${"---|".repeat(columns)}`);
@@ -76,22 +105,27 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
   }
   function list(element: Element, depth: number, ordered: boolean) {
     const start = Number(element.getAttribute("start")) || 1;
-    const lines = Array.from(element.children).filter((item) => item.tagName === "LI").map((item, index) => {
+    const items = Array.from(element.children).filter(item => item.tagName === "LI" && !hidden(item as HTMLElement));
+    const lines = items.map((item, index) => {
       const check = item.querySelector('input[type="checkbox"]');
-      const label = children(item, depth).trim().replace(/\n+/g, " ");
+      const body = children(item, depth).trim();
+      const label = /^\x60{3,}\n/m.test(body) ? body : body.replace(/\n+/g, " ");
       if (item.querySelector("ol, ul")) simplified = true;
       const prefix = check ? `- [${check.hasAttribute("checked") ? "x" : " "}]` : ordered ? `${start + index}.` : "-";
       return `${prefix} ${label}`;
     });
     return `\n\n${lines.join("\n")}\n\n`;
   }
-  function convert(node: Node, depth: number): string {
+  function convert(node: Node, depth: number, verbatim: boolean): string {
     if (depth > 80) { simplified = true; return ""; }
-    if (node.nodeType === Node.TEXT_NODE) return escapeMarkdown((node.textContent ?? "").replace(/\s+/g, " "));
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent ?? "";
+      return verbatim ? text : escapeMarkdown(text.replace(/\s+/g, " "));
+    }
     if (node.nodeType !== Node.ELEMENT_NODE) return "";
     const element = node as HTMLElement;
     const tag = element.tagName.toUpperCase();
-    if (omittedTags.has(tag) || element.namespaceURI !== "http://www.w3.org/1999/xhtml") {
+    if (omittedTags.has(tag) || element.namespaceURI !== "http://www.w3.org/1999/xhtml" || hidden(element)) {
       simplified = true;
       return "";
     }
@@ -99,17 +133,14 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
       if (element.getAttribute("type") !== "checkbox" || !element.closest("li")) simplified = true;
       return "";
     }
-    if (tag === "PRE") {
-      return rawCode(element.textContent ?? "", true);
-    }
-    if (tag === "CODE") {
-      const code = element.textContent ?? "";
-      if (code.includes("`")) simplified = true;
-      return rawCode(code, false);
+    if (tag === "BR") return "\n";
+    if (verbatim || tag === "PRE") {
+      if (tag === "A" || tag === "IMG") simplified = true;
+      const text = codeLines(element, child => convert(child, depth + 1, true));
+      return verbatim ? text : code(element, text, true);
     }
     if (tag === "TABLE") return table(element as HTMLTableElement, depth);
     if (tag === "UL" || tag === "OL") return list(element, depth, tag === "OL");
-    if (tag === "BR") return "\n";
     if (tag === "HR") return "\n\n---\n\n";
     if (Array.from(element.attributes).some((attribute) =>
       attribute.name.startsWith("on") || ["srcset", "target", "download", "contenteditable"].includes(attribute.name),
