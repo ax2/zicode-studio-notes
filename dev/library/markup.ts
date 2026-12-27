@@ -1,4 +1,5 @@
 import { importMessage } from "./messages";
+import { codeParts, proseParts } from "./markup-code";
 import { hidden, listItem, orderedList } from "./markup-list";
 import { MarkupTable } from "./markup-table";
 import { tooLarge } from "./model";
@@ -85,6 +86,23 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
   let media = 0, encrypted = 0, unsupportedLinks = 0, nodes = 0;
   const tables = { remaining: 32_768, simplified: false };
   let tableDepth = 0, strikeDepth = 0;
+  function formatCode(body: string, pre = false) {
+    const block = pre || body.includes("\n");
+    if (tableDepth && (block || /[|\x60]/.test(body))) return literal(body, true);
+    if (!block && !body.trim()) return body;
+    const longest = (body.match(/\x60+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
+    if (block) {
+      const fence = "\x60".repeat(Math.max(longest + 1, 3));
+      return "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n";
+    }
+    // A Markdown code span drops one padding space from each side. Keep
+    // the original spaces and prevent literal ticks merging with the fence.
+    const pad = body.startsWith("\x60") || body.endsWith("\x60") ||
+      (body.startsWith(" ") && body.endsWith(" ")) ? " " : "";
+    const fence = "\x60".repeat(Math.max(longest + 1, pad ? 2 : 1));
+    const span = fence + pad + body + pad + fence;
+    return strikeDepth ? wrapInline(span, "~~") : span;
+  }
   function render(node: Node, depth: number, verbatim: boolean, counter?: ReturnType<typeof orderedList>, table?: MarkupTable): string {
     if (++nodes > 60_000 || depth > 64) tooLarge();
     if (node.nodeType === 3 || node.nodeType === 4) {
@@ -123,12 +141,11 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     // Keep generated list markers, table dividers and line breaks outside the strikethrough.
     const deleted = name === "del" || name === "s" || name === "strike";
     if (deleted) strikeDepth++;
-    const pieces: string[] = [];
-    for (const child of node.childNodes) {
-      const part = render(child, depth + 1, code, sequence, parent);
-      if (!code && (name === "ol" || name === "ul") && part === " ") continue;
-      pieces.push(part);
+    function read(child: Node, raw: boolean) {
+      const part = render(child, depth + 1, raw, sequence, parent);
+      return !code && (name === "ol" || name === "ul") && part === " " ? "" : part;
     }
+    const pieces = code ? codeParts(node, read) : proseParts(node, read, formatCode);
     if (deleted) strikeDepth--;
     const body = code ? pieces.join("") : joinProse(pieces);
     if (verbatim) return body;
@@ -141,21 +158,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (cell && table?.cell(element, text)) return "";
     if (name === "li") return listItem(element, text, counter);
     if (!text && !(name === "pre" && body)) return body;
-    if (name === "pre" || name === "code") {
-      if (tableDepth && (name === "pre" || /[|\n\x60]/.test(body))) return literal(body, true);
-      const longest = (text.match(/\x60+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
-      if (name === "pre") {
-        const fence = "\x60".repeat(Math.max(longest + 1, 3));
-        return "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n";
-      }
-      // A Markdown code span drops one padding space from each side. Keep
-      // the original spaces and prevent literal ticks merging with the fence.
-      const pad = body.startsWith("\x60") || body.endsWith("\x60") ||
-        (body.startsWith(" ") && body.endsWith(" ")) ? " " : "";
-      const fence = "\x60".repeat(Math.max(longest + 1, pad ? 2 : 1));
-      const span = fence + pad + body + pad + fence;
-      return strikeDepth ? wrapInline(span, "~~") : span;
-    }
+    if (name === "pre" || name === "code") return formatCode(body, name === "pre");
     if (name === "a") {
       const raw = element.getAttribute("href")?.trim() ?? "";
       const href = localNoteLink?.test(raw) ? raw : link(raw);
