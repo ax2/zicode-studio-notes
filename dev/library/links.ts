@@ -1,26 +1,28 @@
-import { createFenceTracker } from "../../src/markdown-fences";
+import { markdownProse } from "./inline-code";
 import { linkDestinations } from "./link-destinations";
 
 // Only touch link destinations in ordinary Markdown, keeping escaped text,
 // inline code, indented examples and fenced blocks verbatim.
 export function mapLinks(content: string, resolve: (target: string, wiki: boolean) => string | undefined) {
-  const fence = createFenceTracker();
-  let ticks = 0;
-  return content.split("\n").map(line => {
-    const block = fence(line);
-    if (block || !line.trim()) ticks = 0;
-    if (block || /^( {4}|\t)/.test(line)) return line;
+  const lines = content.split("\n");
+  const { kinds, codeEnd } = markdownProse(lines);
+  let skip: ReturnType<typeof codeEnd>;
+  return lines.map((line, row) => {
+    if (kinds[row] !== "prose" || (skip && row < skip.row)) return line;
     const tokens = /\\.|\x60+|!?\[\[([^[\]\r\n]+)\]\]|!?(\[(?:\\.|[^\\[\]\r\n])*\])\(/g;
+    if (skip?.row === row) tokens.lastIndex = skip.end;
     let destination: ReturnType<typeof linkDestinations> | undefined;
     let result = "", start = 0;
     for (let token = tokens.exec(line); token; token = tokens.exec(line)) {
       const [match, wiki, label] = token;
       if (match[0] === "\x60") {
-        if (!ticks) ticks = match.length;
-        else if (ticks === match.length) ticks = 0;
+        skip = codeEnd(row, tokens.lastIndex, match.length);
+        if (!skip) continue;
+        if (skip.row > row) break;
+        tokens.lastIndex = skip.end;
         continue;
       }
-      if (ticks || match.startsWith("\\")) continue;
+      if (match.startsWith("\\")) continue;
       let replacement: string;
       if (wiki) {
         if (match.startsWith("!")) continue;
