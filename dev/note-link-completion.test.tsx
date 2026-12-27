@@ -8,7 +8,7 @@ import { createGateway } from "./gateway";
 afterEach(cleanup);
 
 const scope = ["programming", "link-completion"] as const;
-async function setup(extraTitle = "早班|会议") {
+async function setup(extraTitle = "早班|会议", copies = 0) {
   const gateway = createGateway(false);
   const createBook = async (title: string, parentId?: string) =>
     (await gateway.createNotebook(...scope, { title, parentId })).notebook.id;
@@ -22,6 +22,8 @@ async function setup(extraTitle = "早班|会议") {
   const special = await add(away, extraTitle, "北门出发");
   await add(local, "早班", "南门出发");
   const same = await add(away, "安排", "明天");
+  const many: Note[] = [];
+  for (let n = 1; n <= copies; n++) many.push(await add(local, "夜巡记录", "检查点 " + String(n).padStart(2, "0")));
   const source = await add(local, "安排", "今天");
   const store = createNotesStore({
     gateway, isolated: true, getTarget: () => ({ sceneId: scope[0], workspaceId: scope[1] }),
@@ -48,8 +50,72 @@ async function setup(extraTitle = "早班|会议") {
     fireEvent.click(link);
     await waitFor(() => expect(store.getState().selectedNote?.id).toBe(target.id));
   };
-  return { view, store, editor, type, key, choices, follow, east, west, other, special, same };
+  return { view, store, editor, type, key, choices, follow, east, west, other, special, same, many };
 }
+
+it.each(["Enter", "Tab", "click"])("reaches a later page of same-title links with %s", async action => {
+  const { view, type, key, editor, choices, many, follow, store } = await setup(undefined, 17);
+  try {
+    type("见[[夜巡记录", "，带灯。");
+    expect(choices()).toHaveLength(8);
+    const active = () => within(view.getByRole("listbox")).getByRole("option", { selected: true });
+    if (action === "click") {
+      fireEvent.click(view.getByRole("button", { name: "下一页" }));
+    } else if (action === "Enter") {
+      for (let i = 0; i < 8; i++) key("ArrowDown");
+    } else {
+      key("PageDown");
+    }
+    expect(active().getAttribute("aria-posinset")).toBe("9");
+    expect(active().getAttribute("aria-setsize")).toBe("17");
+    expect(editor.getAttribute("aria-activedescendant")).toBe(active().id);
+    expect(document.activeElement).toBe(editor);
+    const row = action === "click" ? choices()[4] : active();
+    const selected = many.find(note => row.textContent?.includes(note.content))!;
+    expect(selected).toBeTruthy();
+    if (action === "click") fireEvent.click(row);
+    else key(action);
+    expect(editor.value).toBe("见[夜巡记录](zicode-note://" + selected.notebookId + "/" + selected.id + ")，带灯。");
+    await waitFor(() => expect(editor.selectionStart).toBe(editor.value.length - 4));
+    await follow(selected);
+  } finally {
+    store.getState().destroy();
+  }
+});
+
+it("wraps over every result and resets the page on a new query or dismissal", async () => {
+  const { view, type, key, choices, editor, store } = await setup(undefined, 17);
+  try {
+    type("[[夜巡");
+    const position = () => within(view.getByRole("listbox")).getByRole("option", { selected: true }).getAttribute("aria-posinset");
+    key("ArrowUp");
+    expect(position()).toBe("17");
+    expect(choices()).toHaveLength(1);
+    expect(view.getByRole("button", { name: "下一页" }).hasAttribute("disabled")).toBe(true);
+    key("ArrowDown");
+    expect(position()).toBe("1");
+    key("PageDown");
+    key("PageDown");
+    expect(position()).toBe("17");
+    fireEvent.click(view.getByRole("button", { name: "上一页" }));
+    expect(position()).toBe("9");
+    key("PageUp");
+    expect(position()).toBe("1");
+    key("PageDown");
+    type("[[早班");
+    expect(view.queryByRole("button", { name: "下一页" })).toBeNull();
+    expect(choices()[0].getAttribute("aria-selected")).toBe("true");
+    type("[[夜巡");
+    key("PageDown");
+    key("Escape");
+    expect(view.queryByRole("listbox")).toBeNull();
+    expect(editor.value).toBe("[[夜巡");
+    type("[[夜巡记录");
+    expect(position()).toBe("1");
+  } finally {
+    store.getState().destroy();
+  }
+});
 
 it.each(["Enter", "Tab", "click"])("keeps the identity of a duplicate candidate chosen by %s", async action => {
   const { store, editor, type, key, choices, follow, east, west, other } = await setup();
