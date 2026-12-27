@@ -1,6 +1,8 @@
 {
   "Attachments": "附件",
   "Choose a notebook": "选择笔记本",
+  "Previous page": "上一页",
+  "Next page": "下一页",
   "The save result is uncertain. Check the destination notebook before retrying.": "无法确认保存结果，请先检查目标笔记本，再决定是否重试。",
   "Could not read model channels. Open model settings and refresh the model list.": "无法读取模型渠道。请打开模型设置并刷新模型列表。",
   "The translation model is not configured. Choose a model in settings.": "尚未配置翻译模型，请在设置中选择模型。",

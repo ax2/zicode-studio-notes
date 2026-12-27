@@ -7,6 +7,21 @@ type Book = ExternalNotesPreview["preview"][number];
 const pageSize = 24;
 const searchablePath = (path: string) => path.toLowerCase().split("/").map(part => part.trim()).join("/");
 
+// Reports have no row IDs. Filtering keeps equal rows together and in source order.
+function keyedRows<T>(items: T[]) {
+  const counts = new Map<string, number>();
+  return items.map(item => {
+    const value = JSON.stringify(item);
+    const count = (counts.get(value) ?? 0) + 1;
+    counts.set(value, count);
+    return { item, key: `${count}:${value}` };
+  });
+}
+
+function focusHeading(node: HTMLHeadingElement | null) {
+  node?.focus();
+}
+
 function summarize(preview: Book[]) {
   const byId = new Map(preview.map(book => [book.id, book]));
   let notes = 0, attachments = 0, conflicts = 0;
@@ -28,9 +43,8 @@ function Conflicts({ book, open, isolated }: { book: Book; open: boolean; isolat
     <details open={open}>
       <summary>{t("Conflicting notes")} ({items.length})</summary>
       <ul>
-        {items.slice(0, limit).map((note, index) => (
-          // Conflicts are immutable for the lifetime of this review and may share a title.
-          <li key={index}>
+        {keyedRows(items.slice(0, limit)).map(({ item: note, key }) => (
+          <li key={key}>
             <strong>{note.title}</strong>
             {note.sameTitle && <> · {t("Same note title in this notebook")}</>}
             {note.sameContent && <> · {t(isolated ? "Same text" : "Same content and linked attachments")}</>}
@@ -56,8 +70,8 @@ function Entries({ book, expand }: { book: Book; expand: boolean }) {
       <summary>{t("Preview notes")} ({book.entries.length})</summary>
       {open && <>
         <ul>
-          {book.entries.slice(0, limit).map(({ title, snippet }, index) =>
-            <li key={index}><strong>{title}</strong>{snippet && <span>{snippet}</span>}</li>)}
+          {keyedRows(book.entries.slice(0, limit)).map(({ item: { title, snippet }, key }) =>
+            <li key={key}><strong>{title}</strong>{snippet && <span>{snippet}</span>}</li>)}
         </ul>
         {book.entries.length > limit && <button type="button" className="ui-button ui-button--secondary"
           onClick={() => setLimit(limit + pageSize)}>{t("Show more notes")}</button>}
@@ -88,23 +102,28 @@ function ReviewList({ summary, isolated }: { summary: ReturnType<typeof summariz
   });
   const visibleNotes = rows.reduce((count, { book }) =>
     count + (onlyConflicts ? book.conflicts?.length ?? 0 : book.entries?.length ?? book.noteCount), 0);
-  const list = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = 0;
-  }, [search, onlyConflicts]);
+  const list = useRef<HTMLElement>(null);
+  function filter(nextQuery: string, conflicts: boolean) {
+    if (list.current && (nextQuery.trim().toLowerCase() !== search || conflicts !== onlyConflicts)) {
+      list.current.scrollTop = 0;
+    }
+    setQuery(nextQuery);
+    setOnlyConflicts(conflicts);
+    setLimit(pageSize);
+  }
   return (
     <div className="notes-review-list">
       {(summary.rows.length > 1 || summary.conflicts > 0 || (byNote && summary.notes > 8)) && (
         <div className="notes-review-tools">
           <input type="search" className="ui-input" value={query}
             placeholder={placeholder} aria-label={placeholder}
-            onChange={event => { setQuery(event.target.value); setLimit(pageSize); }} />
+            onChange={event => filter(event.target.value, onlyConflicts)} />
           {summary.conflicts > 0 && <button type="button" className="ui-button ui-button--secondary"
-            aria-pressed={onlyConflicts} onClick={() => { setOnlyConflicts(!onlyConflicts); setLimit(pageSize); }}>
+            aria-pressed={onlyConflicts} onClick={() => filter(query, !onlyConflicts)}>
             {t("Conflicts only")}
           </button>}
           {filtered && <button type="button" className="ui-button ui-button--ghost"
-            onClick={() => { setQuery(""); setOnlyConflicts(false); setLimit(pageSize); }}>
+            onClick={() => filter("", false)}>
             {t("Show all notebooks")}
           </button>}
         </div>
@@ -113,7 +132,7 @@ function ReviewList({ summary, isolated }: { summary: ReturnType<typeof summariz
         {t("Notebooks")} {rows.length} / {summary.rows.length} · {t("Notes")} {visibleNotes} / {summary.notes}
         {" · "}{t("Filters change the preview only. Import applies to the whole selection.")}
       </p>}
-      <div ref={list} className="notes-review-books" role="group" aria-label={t("Notebooks")} tabIndex={0}>
+      <section ref={list} className="notes-review-books" aria-label={t("Notebooks")}>
         {!rows.length && <p>{t("No matching notebooks")}</p>}
         {rows.slice(0, limit).map(({ book, path }) => (
           <div className="notes-review-book" key={book.id}>
@@ -129,7 +148,7 @@ function ReviewList({ summary, isolated }: { summary: ReturnType<typeof summariz
         ))}
         {rows.length > limit && <button type="button" className="ui-button ui-button--secondary"
           onClick={() => setLimit(limit + pageSize)}>{t("Show more notebooks")} ({limit} / {rows.length})</button>}
-      </div>
+      </section>
     </div>
   );
 }
@@ -147,9 +166,7 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
   const error = store(state => state.error);
   const isolated = store(state => state.isolated);
   const [target, setTarget] = useState("");
-  const title = useRef<HTMLHeadingElement>(null);
   const retry = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { title.current?.focus(); }, [report.digest]);
   useLayoutEffect(() => {
     // The confirmation button disappears on failure. Keep the recovery actions
     // in view even when the new message pushes them below a narrow viewport.
@@ -170,7 +187,7 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
   return (
     <section className="notes-state-panel ui-card notes-review" aria-label={t("Notes import preview")} aria-busy={busy}>
       <header>
-        <h1 ref={title} tabIndex={-1}>{t("Notes import preview")}</h1>
+        <h1 key={report.digest} ref={focusHeading} tabIndex={-1}>{t("Notes import preview")}</h1>
         <span>{name}</span>
       </header>
       {report.sample ? (
@@ -187,7 +204,7 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
       {report.warnings.length > 0 && (
         <details open className="notes-review-warnings">
           <summary>{t("Items requiring review")} ({report.warnings.length})</summary>
-          <ul>{report.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+          <ul>{keyedRows(report.warnings).map(({ item, key }) => <li key={key}>{item}</li>)}</ul>
         </details>
       )}
       {(missing || Boolean(report.targetNotebooks?.length)) && (

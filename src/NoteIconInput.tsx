@@ -119,12 +119,19 @@ export function NoteIconInput({
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? `${id}-hint` : undefined}
         title={label}
+        role="combobox"
         aria-haspopup="dialog"
         aria-controls={open ? `${id}-picker` : undefined}
         aria-expanded={open}
         onChange={event => onChange(event.target.value)}
         onCompositionStart={onCompositionStart}
         onCompositionEnd={onCompositionEnd}
+        onKeyDown={event => {
+          if (!open && event.key === "ArrowDown" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
         onFocus={() => {
           if (!restoringFocusRef.current) setOpen(true);
         }}

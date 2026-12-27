@@ -1,5 +1,5 @@
 import { t } from "@zicode/studio-sdk";
-import { type KeyboardEvent, useLayoutEffect, useMemo, useRef } from "react";
+import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useMemo, useRef } from "react";
 import { linkTitleKey, type NoteLinkChoice } from "./note-links";
 import { textPrefix } from "./note-text";
 import { notebookPath } from "./notebook-tree";
@@ -52,6 +52,10 @@ export function useNoteLinkSuggestions(
 
 type Suggestions = ReturnType<typeof useNoteLinkSuggestions>;
 
+function keepEditorFocus(event: MouseEvent) {
+  event.preventDefault();
+}
+
 export function handleLinkSuggestionKey(
   event: KeyboardEvent<HTMLTextAreaElement>,
   { choices, start, active, total }: Suggestions,
@@ -88,22 +92,24 @@ export function NoteLinkSuggestions({ id, suggestions, highlight, choose }: {
     if (editor instanceof HTMLTextAreaElement) editor.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [paged]);
   useLayoutEffect(() => {
-    const selected = panel.current?.querySelector('[aria-selected="true"]');
+    const offset = active - start;
+    if (!choices[offset]) return;
+    const selected = panel.current?.querySelectorAll('[role="option"]')[offset];
     selected?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [active, choices]);
+  }, [active, choices, start]);
   if (!total) return null;
   return (
-    <div ref={panel} className="notes-link-suggestions" onMouseDown={event => event.preventDefault()}>
+    <div ref={panel} className="notes-link-suggestions">
       {paged && <div className="notes-link-pages">
         <button type="button" className="ui-button ui-button--ghost" tabIndex={-1}
-          disabled={!start} onClick={() => highlight(start - pageSize)}>{t("Previous page")}</button>
+          onMouseDown={keepEditorFocus} disabled={!start} onClick={() => highlight(start - pageSize)}>{t("Previous page")}</button>
         <span aria-live="polite" aria-atomic="true">
           {start + 1}{choices.length > 1 && "–" + (start + choices.length)} / {total}
         </span>
         <button type="button" className="ui-button ui-button--ghost" tabIndex={-1}
-          disabled={start + pageSize >= total} onClick={() => highlight(start + pageSize)}>{t("Next page")}</button>
+          onMouseDown={keepEditorFocus} disabled={start + pageSize >= total} onClick={() => highlight(start + pageSize)}>{t("Next page")}</button>
       </div>}
-      <div id={id} className="notes-link-options" role="listbox" aria-label={t("Link to note")}>
+      <div id={id} className="notes-link-options" role="listbox" aria-label={t("Link to note")} onMouseDown={keepEditorFocus}>
         {choices.map((choice, offset) => {
           const { note, detail } = choice;
           const index = start + offset;

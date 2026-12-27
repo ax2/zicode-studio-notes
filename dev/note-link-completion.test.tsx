@@ -113,6 +113,7 @@ it.each(["Enter", "Tab", "click"])("reaches a later page of same-title links wit
     expect(choices()).toHaveLength(8);
     const active = () => within(view.getByRole("listbox")).getByRole("option", { selected: true });
     if (action === "click") {
+      expect(fireEvent.mouseDown(view.getByRole("button", { name: "下一页" }))).toBe(false);
       fireEvent.click(view.getByRole("button", { name: "下一页" }));
     } else if (action === "Enter") {
       for (let i = 0; i < 8; i++) key("ArrowDown");
@@ -126,7 +127,10 @@ it.each(["Enter", "Tab", "click"])("reaches a later page of same-title links wit
     const row = action === "click" ? choices()[4] : active();
     const selected = many.find(note => row.textContent?.includes(note.content))!;
     expect(selected).toBeTruthy();
-    if (action === "click") fireEvent.click(row);
+    if (action === "click") {
+      expect(fireEvent.mouseDown(row)).toBe(false);
+      fireEvent.click(row);
+    }
     else key(action);
     expect(editor.value).toBe("见[夜巡记录](zicode-note://" + selected.notebookId + "/" + selected.id + ")，带灯。");
     await waitFor(() => expect(editor.selectionStart).toBe(editor.value.length - 4));
