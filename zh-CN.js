@@ -238,6 +238,8 @@ export default {
   "No notes found": "未找到笔记",
   Backlinks: "反向链接",
   "Link to note": "链接到笔记",
+  "Previous page": "上一页",
+  "Next page": "下一页",
   "This note does not exist yet": "这篇笔记尚不存在",
   "Cannot check this title right now. Clear the search and filters to try again.": "暂时无法核对这个标题，请清空搜索和筛选后重试。",
   "Web clip": "网页剪藏",
