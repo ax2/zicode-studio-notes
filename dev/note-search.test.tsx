@@ -61,6 +61,27 @@ it("clips a long match context without cutting an emoji, splitting a combining m
   expect(snippet.replaceAll("👩🏽‍💻", "").replaceAll("e\u0301", "").replace("Report+9", "").replaceAll("…", "")).toBe("");
 });
 
+it.each([
+  ["接驳清单", "https://example.invalid/" + "view-".repeat(40) + "ticket"],
+  ["夜班列车的接驳清单", "https://example.invalid/map(2)/" + "view-".repeat(40) + "ticket"],
+  ["İzmir 接驳清单", "https://example.invalid/" + "view-".repeat(40) + "map\\)ticket"],
+])("keeps the context after a long link when matching its label in %s", async (label, target) => {
+  const { list, add } = await setup();
+  const content = prefix + "\r\n查看 [" + label + "](" + target + ")，请到窗口取票。";
+  await add("沿途开销", content);
+  const result = (await list("接驳清单")).notes[0].snippet!;
+  expect(result).toContain("接驳清单，请到窗口取票。");
+  expect(result).not.toContain("example.invalid");
+  expect((await list("ticket")).notes[0].snippet).toContain("ticket");
+  expect((await list("单](")).notes[0].snippet).toContain("单](");
+});
+
+it("does not swallow ordinary text after an incomplete link or a newline", async () => {
+  const { list, add } = await setup();
+  await add("原文", "查看 [接驳清单](原始位置\n下一行)");
+  expect((await list("接驳清单")).notes[0].snippet).toBe("查看 [接驳清单](原始位置…");
+});
+
 it("does not lose the hit when the proposed start falls inside an unusually long grapheme", async () => {
   const { list, add } = await setup();
   await add("合字", "开头" + "a" + "\u0301".repeat(150) + "找我" + prefix);

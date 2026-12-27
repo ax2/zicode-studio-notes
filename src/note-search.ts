@@ -55,11 +55,40 @@ export function highlightSegments(text: string, query: string): HighlightSegment
 
 const snippetLimit = 120;
 
-// Put the first hit near the front of a single-line result. Reserve room
-// for both ellipses and avoid taking context from a different line.
+type Hit = { start: number; end: number };
+
+// An imported link can have a destination longer than the entire excerpt.
+// Only compact a complete link if the hit is inside its label. A search for
+// the URL or the original Markdown still gets the source text.
+function labelExcerpt(text: string, hit: Hit) {
+  const offset = text.slice(hit.end, hit.end + snippetLimit).indexOf("](");
+  if (offset < 0) return;
+  const close = hit.end + offset;
+  const open = text.lastIndexOf("[", hit.start);
+  if (open < 0 || open === hit.start || /[\[\]\r\n]/.test(text.slice(open + 1, close))) return;
+  let depth = 1;
+  for (let i = close + 2; i < text.length; i++) {
+    if (text[i] === "\r" || text[i] === "\n") return;
+    if (text[i] === "\\") {
+      if (text[i + 1] === "(" || text[i + 1] === ")" || text[i + 1] === "\\") i++;
+    } else if (text[i] === "(") depth++;
+    else if (text[i] === ")") {
+      depth--;
+      if (depth) continue;
+      const plain = text.slice(0, open) + text.slice(open + 1, close) + text.slice(i + 1);
+      return excerpt(plain, { start: hit.start - 1, end: hit.end - 1 });
+    }
+  }
+}
+
 export function matchingExcerpt(text: string, needle: string) {
   const hit = matches(text, needle).next().value;
-  if (!hit) return;
+  if (hit) return labelExcerpt(text, hit) ?? excerpt(text, hit);
+}
+
+// Put the first hit near the front of a single-line result. Reserve room
+// for both ellipses and avoid taking context from a different line.
+function excerpt(text: string, hit: Hit) {
   const glyphs = textGraphemes(text);
   const context = Math.max(0, Math.min(8, snippetLimit - 2 - (hit.end - hit.start)));
   const offset = Math.max(0, hit.start - context);
