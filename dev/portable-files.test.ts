@@ -191,6 +191,38 @@ const first = item("北窗", body, "<created>20240405T060708Z</created><updated>
 const second = item("清单", "<en-note>下周计划</en-note>", "<created>20260230T000000Z</created>");
 const exportFile = (items: string) => file("花房.ENEX", header + "<en-export>" + items + "</en-export>");
 
+it("summarizes visible ENML before Markdown conversion and still checks the complete link on confirmation", async () => {
+  const { load, list, get } = setup();
+  const url = "https://example.invalid/" + "route/".repeat(32);
+  const original = '<en-note><h2>展览</h2><p>查看<a href="' + url + '">地图</a>，在<strong>南门</strong>见。</p>' +
+    '<pre>let a\n = 2</pre><p hidden="hidden">omit</p><style>omit</style><en-crypt>omit</en-crypt>' +
+    '<table><tr><td>位置</td><td>二楼</td></tr></table><div><en-todo checked="true"/>取票</div></en-note>';
+  const source = exportFile(item("参观", original));
+  const before = await list();
+  const review = await load(source);
+  const snippet = review.preview[0].entries![0].snippet;
+  expect(snippet).toContain("展览 查看地图，在南门见。 let a = 2");
+  expect(snippet).toContain("位置 二楼 [x] 取票");
+  expect(snippet).not.toMatch(/omit|https:|\*\*|##/);
+  expect(review.warnings.join(" ")).toMatch(/加密|encrypted/i);
+  const changed = exportFile(item("参观", original.replace(url, url + "other")));
+  expect((await load(changed)).preview).toEqual(review.preview);
+  await expect(load(changed, review.digest)).rejects.toMatchObject({ code: "invalid_parameters" });
+  expect(await list()).toEqual(before);
+  await load(source, review.digest);
+  const note = await get((await list()).notes.find(n => n.title === "参观")!);
+  expect(note.content).toContain("[地图](" + url + ")");
+  expect(note.content).not.toContain("omit");
+});
+
+it("clips ENML after folding whitespace and never splits a grapheme at the preview boundary", async () => {
+  const { load } = setup();
+  const prefix = "图".repeat(119);
+  const body = "<en-note><p>" + " ".repeat(800) + prefix + "👩<span>🏽‍💻</span>继续</p></en-note>";
+  const review = await load(exportFile(item("手记", body)));
+  expect(review.preview[0].entries?.[0].snippet).toBe(prefix + "…");
+});
+
 it.each(["html", "enex"])("preserves whitespace across code blocks without expanding %s paragraph gaps", async format => {
   const { load, get, list } = setup();
   const a = "\n  section A\n    left = true\n\n\n\n  section B\n\tmessage = \x60\x60\x60demo\x60\x60\x60\n\n\n";

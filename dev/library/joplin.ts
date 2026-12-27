@@ -92,7 +92,7 @@ export async function readJoplin(file: File): Promise<Library> {
           unsupportedLinks += page.unsupportedLinks;
           encrypted += page.encrypted;
           item.content = page.content;
-          previewText = bodyPreview(item.content);
+          previewText = page.previewText;
         }
         if (get("is_todo") === "1") {
           const task = joplinTask(title, get);
