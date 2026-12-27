@@ -97,6 +97,40 @@ it("disallows skip on incomplete review and preserves the open editor on cancell
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it("preserves duplicate rows while filtering, restores the scroll origin and focuses only a new report", async () => {
+  const report = sample();
+  const book = report.preview[2];
+  const conflict = book.conflicts![0];
+  book.conflicts = [{ ...conflict, title: "夜游" }, conflict, { ...conflict }];
+  book.entries = Array.from({ length: 2 }, () => ({ title: "平江路", snippet: "同一条路" }));
+  report.warnings = ["同名", "同名"];
+  const { panel, store, read, button } = await setup(report);
+  try {
+    const region = panel.getByRole("region", { name: t("Notebooks") });
+    const input = panel.getByRole("searchbox");
+    expect(panel.getAllByText("同名")).toHaveLength(2);
+    const matches = () => panel.getAllByText("平江路").filter(node => !node.closest(".notes-review-entries"));
+    const originals = matches();
+    expect(originals).toHaveLength(2);
+    region.scrollTop = 23;
+    input.focus();
+    fireEvent.change(input, { target: { value: "平江路" } });
+    expect(document.activeElement).toBe(input);
+    expect(region.scrollTop).toBe(0);
+    expect(panel.getAllByText("同一条路")).toHaveLength(2);
+    expect(matches()[0]).toBe(originals[0]);
+    expect(matches()[1]).toBe(originals[1]);
+    region.scrollTop = 15;
+    fireEvent.click(button("Conflicts only"));
+    expect(region.scrollTop).toBe(0);
+    expect(matches()[0]).toBe(originals[0]);
+    read.mockResolvedValueOnce({ ...report, digest: "new" });
+    await act(() => store.getState().refreshExternalImport());
+    expect(document.activeElement).toBe(panel.getByRole("heading"));
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally { store.getState().destroy(); }
+});
+
 it("requires renewed consent after a stale preview and commits once even on repeated clicks", async () => {
   const { store, panel, button, read, file } = await setup();
   const before = store.getState().selectedNote;
