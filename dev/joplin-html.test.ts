@@ -86,6 +86,17 @@ it("shows literal comparisons and years in the Joplin summary and preserves the 
   expect((await get("候车室")).content).toBe(markdown);
 });
 
+it("keeps the quoted speaker's link bound to the same JEX without changing a Markdown note", async () => {
+  const { load, get } = setup();
+  const file = archive('<p>来信</p><blockquote>请到<a href=":/' + id(3) + '">北门</a>。</blockquote><p>收到</p>');
+  const review = await load(file);
+  await load(file, review.digest);
+  const target = await get("候车室");
+  expect(target.content).toBe(markdown);
+  expect((await get("行前通知")).content).toBe("来信\n\n> 请到[北门](zicode-note://" +
+    target.notebookId + "/" + target.id + ")。\n\n收到");
+});
+
 it("keeps task states and numbered links to another Joplin note when importing a checklist", async () => {
   const { load, get, list } = setup();
   const html = '<ol start="5"><li><input type="checkbox" checked value="omitted">到站</li>' +
