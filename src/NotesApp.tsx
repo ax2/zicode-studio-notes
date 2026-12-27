@@ -23,6 +23,7 @@ import { NavSection } from "./NavSection";
 import { NoteQuickAccess } from "./NoteQuickAccess";
 import { NoteSourceDetails } from "./NoteSourceDetails";
 import { NoteTreeItem } from "./NoteTreeItem";
+import { NoteMoveDestinations } from "./NoteMoveDestinations";
 import { HighlightedText, Icon, PinButton } from "./NotesControls";
 import { NoteWorkflowActions } from "./NoteWorkflowActions";
 import { referenceKey } from "./shortcut-repository";
@@ -182,22 +183,13 @@ export function NotesNav({ store }: { store: NotesStore }) {
         batchOpen ? (
           <div className="notes-batch-move">
             <strong>{t("Move to notebook")}</strong>
-            {snapshot.notebooks.map((notebook) => (
-              <button
-                key={notebook.id}
-                type="button"
-                className="notes-batch-move-item"
-                onClick={() => {
-                  setBatchOpen(false);
-                  void store.getState().moveSelectedNotes(notebook.id);
-                }}
-              >
-                <span className="notes-nav-item-icon">
-                  {notebook.icon || DEFAULT_NOTEBOOK_ICON}
-                </span>
-                <span className="notes-nav-item-label" translate="no">{notebook.title}</span>
-              </button>
-            ))}
+            <NoteMoveDestinations
+              notebooks={snapshot.notebooks}
+              onMove={id => {
+                setBatchOpen(false);
+                void store.getState().moveSelectedNotes(id);
+              }}
+            />
             <button
               type="button"
               className="notes-batch-move-cancel"

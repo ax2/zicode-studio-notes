@@ -2,8 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { t } from "@zicode/studio-sdk";
 import { NoteManageButton } from "./NoteManageButton";
+import { NoteMoveDestinations } from "./NoteMoveDestinations";
 import { HighlightedText, PinButton } from "./NotesControls";
-import { DEFAULT_NOTE_ICON, DEFAULT_NOTEBOOK_ICON, formatDate, type NoteSummary } from "./notesLogic";
+import { DEFAULT_NOTE_ICON, formatDate, type NoteSummary } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
 import { referenceKey } from "./shortcut-repository";
 
@@ -185,7 +186,6 @@ function MovePopover({
   onClose(): void;
 }) {
   const notebooks = store((state) => state.snapshot.notebooks);
-  const destinations = notebooks.filter((notebook) => notebook.id !== note.notebookId);
   const ref = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState({ top: 0, left: 0 });
   useLayoutEffect(() => {
@@ -265,24 +265,15 @@ function MovePopover({
         {t("Move to notebook")} · <span translate="no">{note.title}</span>
       </strong>
       <div className="notes-move-popover-list">
-        {destinations.map((notebook) => (
-          <button
-            key={notebook.id}
-            type="button"
-            className="notes-move-popover-item"
-            onClick={() => {
-              onClose();
-              anchor.focus({ preventScroll: true });
-              void store.getState().moveNoteTo(note.notebookId, note.id, notebook.id);
-            }}
-          >
-            <span className="notes-nav-item-icon">{notebook.icon || DEFAULT_NOTEBOOK_ICON}</span>
-            <span className="notes-nav-item-label" translate="no">{notebook.title}</span>
-          </button>
-        ))}
-        {!destinations.length ? (
-          <p className="notes-nav-message">{t("No other notebooks")}</p>
-        ) : null}
+        <NoteMoveDestinations
+          notebooks={notebooks}
+          fromNotebookId={note.notebookId}
+          onMove={id => {
+            onClose();
+            anchor.focus({ preventScroll: true });
+            void store.getState().moveNoteTo(note.notebookId, note.id, id);
+          }}
+        />
       </div>
     </div>,
     document.body,
