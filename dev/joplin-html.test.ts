@@ -76,6 +76,16 @@ it("converts only HTML notes and binds their links to this JEX without loading m
   expect(readHtml('<a href=":/' + id(3) + '">北门</a>')).toMatchObject({ content: "北门", unsupportedLinks: 1 });
 });
 
+it("shows literal comparisons and years in the Joplin summary and preserves the Markdown sibling", async () => {
+  const { load, get } = setup();
+  const file = archive("<p>2026. 出发</p><p>&gt; 12 人</p><p>## 说明</p><p>~~文字~~</p>");
+  const review = await load(file);
+  expect(review.preview[0].entries?.[0].snippet).toBe("2026. 出发 > 12 人 ## 说明 ~~文字~~");
+  await load(file, review.digest);
+  expect((await get("行前通知")).content).toContain("2026\\. 出发");
+  expect((await get("候车室")).content).toBe(markdown);
+});
+
 it("keeps task states and numbered links to another Joplin note when importing a checklist", async () => {
   const { load, get, list } = setup();
   const html = '<ol start="5"><li><input type="checkbox" checked value="omitted">到站</li>' +
