@@ -1,4 +1,5 @@
 import { getLocale, t } from "@zicode/studio-sdk";
+import { createFenceTracker } from "./markdown-fences";
 import type { NoteSummary } from "./notesLogic";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -68,22 +69,15 @@ export function resolveNoteLink(
 export function wikilinkMarkdown(content: string): string {
   const lines = content.split("\n");
   let inlineTicks = 0;
-  let fence: { character: string; length: number } | null = null;
+  const fence = createFenceTracker();
   return lines
     .map((line) => {
-      if (!line.trim()) inlineTicks = 0;
-      const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-      if (delimiter) {
-        if (!fence) fence = { character: delimiter[1][0], length: delimiter[1].length };
-        else if (
-          delimiter[1][0] === fence.character &&
-          delimiter[1].length >= fence.length &&
-          !delimiter[2].trim()
-        )
-          fence = null;
-        return line;
-      }
-      if (fence || /^( {4}|\t| {0,3}>)/.test(line)) return line;
+      const block = fence(line);
+      if (block || !line.trim()) inlineTicks = 0;
+      // The SDK renders blockquotes as inline Markdown. Protect literal
+      // punctuation there so a code sample can't become an active link.
+      if (block === "quote") return line.replace(/[\\[\]*_&|~%:\x60]/g, "\\$&");
+      if (block || /^( {4}|\t| {0,3}>)/.test(line)) return line;
       return line.replace(/\\.|`+|\[\[([^\]\n]+)\]\]/g, (match, target: string | undefined) => {
         if (match.startsWith("\\")) return match;
         if (match.startsWith("`")) {

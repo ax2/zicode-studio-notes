@@ -1,18 +1,14 @@
+import { createFenceTracker } from "../../src/markdown-fences";
+
 // Only touch link destinations in ordinary Markdown, keeping escaped text,
 // inline code, indented examples and fenced blocks verbatim.
 export function mapLinks(content: string, resolve: (target: string, wiki: boolean) => string | undefined) {
-  let fence = "";
+  const fence = createFenceTracker();
   let ticks = 0;
   return content.split("\n").map(line => {
-    const delimiter = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
-    if (delimiter) {
-      if (!fence) fence = delimiter[1];
-      else if (delimiter[1].startsWith(fence) && !delimiter[2].trim()) fence = "";
-      ticks = 0;
-      return line;
-    }
-    if (fence || /^( {4}|\t)/.test(line)) return line;
-    if (!line.trim()) ticks = 0;
+    const block = fence(line);
+    if (block || !line.trim()) ticks = 0;
+    if (block || /^( {4}|\t)/.test(line)) return line;
     return line.replace(/\\.|\x60+|!?\[\[([^[\]\r\n]+)\]\]|!?(\[(?:\\.|[^\\[\]\r\n])*\])\(([^()\r\n]+)\)/g,
       (match, wiki: string | undefined, label: string | undefined, target: string | undefined) => {
         if (match[0] === "\x60") {
