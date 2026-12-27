@@ -46,6 +46,7 @@ it("escapes the clipped notebook tree, follows the anchor and removes listeners"
 
 it("cycles through real tab stops and leaves focus with the clicked field", async () => {
   const f = fixture();
+  expect(f.trigger.getAttribute("role")).toBe("combobox");
   const picker = f.open();
   const cell = picker.querySelector<HTMLElement>(".notes-emoji-cell.active")!;
   const first = picker.querySelector<HTMLElement>(".notes-emoji-tab")!;
@@ -63,6 +64,12 @@ it("cycles through real tab stops and leaves focus with the clicked field", asyn
   fireEvent.keyDown(again, { key: "Escape" });
   expect(document.activeElement).toBe(f.trigger);
   expect(again.isConnected).toBe(false);
+  expect(f.trigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.keyDown(f.trigger, { key: "ArrowDown", isComposing: true });
+  expect(f.trigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.keyDown(f.trigger, { key: "ArrowDown" });
+  expect(f.trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement?.matches(".notes-emoji-cell")).toBe(true);
 });
 
 it("keeps the focused option visible on resize without fighting normal grid scrolling", async () => {

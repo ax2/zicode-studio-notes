@@ -8,10 +8,15 @@ function stem(value: string, limit: number) {
 }
 
 export function safeFileName(value: string): string {
-  const clean = String(value || "")
-    .replace(/\s+/g, " ")
-    .replace(/[\\/:*?"<>|\u0000-\u001f\ud800-\udfff]+/gu, "-")
-    .trim();
-  const name = stem(clean, 120);
+  let clean = "";
+  let replacing = false;
+  for (const character of String(value || "").replace(/\s+/g, " ")) {
+    // Iterate by code point so an emoji stays intact and lone surrogates are rejected.
+    const invalid = character.charCodeAt(0) < 32 || /[\\/:*?"<>|\ud800-\udfff]/u.test(character);
+    if (!invalid) clean += character;
+    else if (!replacing) clean += "-";
+    replacing = invalid;
+  }
+  const name = stem(clean.trim(), 120);
   return deviceName.test(name) ? "_" + stem(name, 119) : name;
 }

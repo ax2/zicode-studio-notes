@@ -5,8 +5,13 @@ import type { NewNoteCaret, PendingNote } from "./new-note";
 export function PendingNoteEditor({ draft }: { draft: PendingNote }) {
   const title = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLTextAreaElement>(null);
+  const focusedDraft = useRef<symbol | null>(null);
   const hasInput = !!(draft.title || draft.content);
-  useLayoutEffect(() => { title.current?.focus(); }, [draft.id]);
+  useLayoutEffect(() => {
+    if (focusedDraft.current === draft.id) return;
+    focusedDraft.current = draft.id;
+    title.current?.focus();
+  }, [draft.id]);
   function input(field: NewNoteCaret["field"]) {
     const capture = (node: HTMLInputElement | HTMLTextAreaElement, composing?: boolean) => {
       draft.edit({
