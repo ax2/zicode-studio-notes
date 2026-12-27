@@ -144,9 +144,16 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (name === "pre" || name === "code") {
       if (tableDepth && (name === "pre" || /[|\n\x60]/.test(body))) return literal(body, true);
       const longest = (text.match(/\x60+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
-      const fence = "\x60".repeat(Math.max(longest + 1, name === "pre" ? 3 : 1));
-      if (name === "pre") return "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n";
-      const span = fence + body + fence;
+      if (name === "pre") {
+        const fence = "\x60".repeat(Math.max(longest + 1, 3));
+        return "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n";
+      }
+      // A Markdown code span drops one padding space from each side. Keep
+      // the original spaces and prevent literal ticks merging with the fence.
+      const pad = body.startsWith("\x60") || body.endsWith("\x60") ||
+        (body.startsWith(" ") && body.endsWith(" ")) ? " " : "";
+      const fence = "\x60".repeat(Math.max(longest + 1, pad ? 2 : 1));
+      const span = fence + pad + body + pad + fence;
       return strikeDepth ? wrapInline(span, "~~") : span;
     }
     if (name === "a") {
