@@ -1,4 +1,5 @@
-import { setupNotesApp } from "../src";
+import { createNotesStore } from "../src/notesStore";
+import { createNotesView } from "../src/notes-view";
 import { createGateway } from "./gateway";
 import { setupShellLanguage } from "./shell-language";
 
@@ -14,10 +15,9 @@ function clearNotice() {
   window.clearTimeout(timer);
   status.textContent = "";
 }
-const app = setupNotesApp({
+const store = createNotesStore({
   gateway: createGateway(native),
   isolated: true,
-  clearNotice,
   getTarget: () => ({ sceneId: "programming", workspaceId: native ? "dev-native" : "dev-memory" }),
   notify(message) {
     status.textContent = message;
@@ -26,7 +26,8 @@ const app = setupNotesApp({
   },
   confirmDelete: message => window.confirm(message),
   confirmRestore: message => window.confirm(message),
-})!;
+});
+const app = createNotesView(store, clearNotice);
 app.renderNavigation(document.querySelector("#directory")!);
 app.renderContent(document.querySelector("#app")!);
 import.meta.hot?.dispose(() => {
