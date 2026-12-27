@@ -14,6 +14,15 @@ const targets = () => [
   md("苏州/行程.markdown", "山塘街"),
 ];
 
+it("protects literal wiki labels when linking imported notes without changing ordinary Markdown labels", async () => {
+  const body = "[[行程_A_B]] [[行程_A_B|取_票_点]] [**原样**](行程_A_B.md) \x60[[行程_A_B]]\x60";
+  const source = await readFolder([md("入口.md", body), md("行程_A_B.md")]);
+  const note = source.books[0].notes.find(note => note.title === "入口")!;
+  expect(source.relink(note, () => "local"))
+    .toBe("[行程\\_A\\_B](local) [取\\_票\\_点](local) [**原样**](local) \x60[[行程_A_B]]\x60");
+  expect(note.content).toBe(body);
+});
+
 it.each(["first", "copies", "skip"])("retains an ambiguous sibling link on %s import", async strategy => {
   const api = createGateway(false);
   const run = (files: File[], confirmed?: string, skip?: "skip") => api.importFolder!(...scope, files, confirmed, skip);
