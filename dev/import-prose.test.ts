@@ -45,6 +45,39 @@ it("handles line breaks, split text, literal tilde fences and preserved source b
   expect(page.querySelector("del,pre,ol,blockquote,h2")).toBeNull();
 });
 
+it.each(["html", "enml"])("keeps word boundaries outside emphasis and links in %s", kind => {
+  const body = '<p>Room<strong> 12 </strong>seats<em> 20</em> people.</p>' +
+    '<p>Follow<a href="https://example.invalid/map"> the map </a>to the hall.</p>' +
+    "<p><b>Plan </b><i>B</i> at<b> 9 </b>am.</p><p>从<strong>东门</strong>进。</p>";
+  const { content } = kind === "html" ? readHtml(body) :
+    convertMarkup(new DOMParser().parseFromString("<en-note>" + body + "</en-note>", "application/xml").documentElement);
+  expect(content).toBe("Room **12** seats *20* people.\n\nFollow [the map](https://example.invalid/map) " +
+    "to the hall.\n\n**Plan** *B* at **9** am.\n\n从**东门**进。");
+  const page = preview(content);
+  expect(paragraphs(page)).toEqual(["Room 12 seats 20 people.", "Follow the map to the hall.",
+    "Plan B at 9 am.", "从东门进。"]);
+  expect(page.querySelector("a")?.textContent).toBe("the map");
+});
+
+it("collapses spaces shared by inline siblings without changing code or line breaks", () => {
+  const { content } = readHtml("<blockquote>Meet <strong> at <em> 2 </em></strong>by noon.</blockquote>" +
+    "<p>From<span> </span><b>\n east\t</b> <i> to </i><span> west.</span></p>" +
+    "<p>One<br><b> two </b>three</p><p>Keep<em> </em><code>x  y</code>.</p>");
+  expect(content).toBe("> Meet **at *2*** by noon.\n\nFrom **east** *to* west.\n\nOne\n **two** three\n\nKeep \x60x  y\x60\\.");
+  const page = preview(content);
+  expect(page.querySelector("blockquote")?.textContent).toBe("Meet at 2 by noon.");
+  expect(paragraphs(page)).toEqual(["From east to west.", "One", " two three", "Keep x  y."]);
+});
+
+it("keeps spaced corrections, table cells, list labels and literal replacement characters", () => {
+  const { content } = readHtml("<ul><li>Buy<b> $&amp; </b>today</li></ul>" +
+    "<table><tr><td>Row<em> 3 </em>only</td></tr></table><p>Use<del> red </del><b> blue </b>ink</p>");
+  const page = preview(content);
+  expect(page.querySelector("li")?.textContent).toBe("Buy $& today");
+  expect(page.querySelector("td")?.textContent).toBe("Row 3 only");
+  expect(paragraphs(page)).toEqual(["Use red blue ink"]);
+});
+
 it("keeps real strikethrough across nested elements, line breaks, lists and links", () => {
   const body = '<p>甲<s> 旧 </s>乙<strike>丙<br>丁</strike></p>' +
     '<del><ul><li><s>甲</s></li><li><a href="https://example.invalid/t">乙</a></li></ul></del>' +

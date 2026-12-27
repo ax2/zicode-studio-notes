@@ -76,6 +76,18 @@ it("converts only HTML notes and binds their links to this JEX without loading m
   expect(readHtml('<a href=":/' + id(3) + '">北门</a>')).toMatchObject({ content: "北门", unsupportedLinks: 1 });
 });
 
+it("keeps spaces around a link when resolving an HTML note into this JEX", async () => {
+  const { load, get } = setup();
+  const file = archive('<p>Meet<a href=":/' + id(3) + '"> at the gate </a>by<strong> 9 </strong>am.</p>');
+  const review = await load(file);
+  expect(review.preview[0].entries?.[0].snippet).toBe("Meet at the gate by 9 am.");
+  await load(file, review.digest);
+  const target = await get("候车室");
+  expect((await get("行前通知")).content).toBe(
+    "Meet [at the gate](zicode-note://" + target.notebookId + "/" + target.id + ") by **9** am.");
+  expect(target.content).toBe(markdown);
+});
+
 it("shows literal comparisons and years in the Joplin summary and preserves the Markdown sibling", async () => {
   const { load, get } = setup();
   const file = archive("<p>2026. 出发</p><p>&gt; 12 人</p><p>## 说明</p><p>~~文字~~</p>");
