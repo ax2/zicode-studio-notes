@@ -1,4 +1,4 @@
-import { markdownProse } from "./inline-code";
+import { markdownProse } from "../../src/markdown-prose";
 import { linkDestinations } from "./link-destinations";
 
 // Only touch link destinations in ordinary Markdown, keeping escaped text,

@@ -1,14 +1,18 @@
-import { createFenceTracker } from "../../src/markdown-fences";
+import { createFenceTracker } from "./markdown-fences";
 
 interface Position { row: number; end: number }
 
 // Scan ordinary lines in source order. An indented example is opaque but
 // does not end a paragraph. Blank lines and fenced blocks do.
-export function markdownProse(lines: string[]) {
+export function markdownProse(lines: string[], skipQuotes = false) {
   const fence = createFenceTracker();
   const kinds = lines.map(line => {
-    if (fence(line) || !line.trim()) return "boundary";
-    return /^( {4}|\t)/.test(line) ? "indented" : "prose";
+    const block = fence(line);
+    if (block || !line.trim()) return block ?? "blank";
+    // The reader leaves quoted titles literal. Imports also recognize links
+    // in ordinary quotes, so only the reader skips those lines.
+    if (/^( {4}|\t)/.test(line) || (skipQuotes && /^ {0,3}>/.test(line))) return "opaque";
+    return "prose";
   });
   const last = new Map<number, Position>();
   let boundary = 0;
@@ -18,8 +22,9 @@ export function markdownProse(lines: string[]) {
   function codeEnd(row: number, start: number, width: number) {
     if (row >= boundary) {
       last.clear();
-      for (boundary = row; boundary < lines.length && kinds[boundary] !== "boundary"; boundary++) {
-        if (kinds[boundary] !== "prose") continue;
+      for (boundary = row; boundary < lines.length; boundary++) {
+        if (kinds[boundary] === "opaque") continue;
+        if (kinds[boundary] !== "prose") break;
         for (const run of lines[boundary].matchAll(/\x60+/g)) {
           last.set(run[0].length, { row: boundary, end: run.index + run[0].length });
         }

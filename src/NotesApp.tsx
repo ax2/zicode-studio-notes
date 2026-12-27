@@ -8,7 +8,7 @@ import { isTreeItemVisible } from "./tree-navigation";
 import { notebookSubtreeIds } from "./notebook-tree";
 import { isMissingNoteError } from "./note-reference";
 import { iconIssue, NoteFieldError, NoteSizeError, titleLimitMessage, titleTooLong } from "./note-text";
-import { CaptureForm } from "./CaptureForm";
+import { CaptureForm, hasCaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
 import { handleLinkSuggestionKey, NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
@@ -626,7 +626,8 @@ function NotesContentBody({ store }: { store: NotesStore }) {
   if (pendingNote && (!selectedNote || mode !== "library")) return <PendingNoteEditor draft={pendingNote} />;
   if (hasImportPreview) return <NotesImportPreview store={store} />;
   if (mode === "new-notebook") return <NotebookForm store={store} />;
-  if (mode === "capture") return <CaptureForm store={store} TagEditor={TagEditor} />;
+  if (mode === "capture" && hasCaptureForm && !store.getState().isolated)
+    return <CaptureForm store={store} TagEditor={TagEditor} />;
   if (mode === "sync-settings") return <div className="notes-sync-settings">
     <button type="button" className="ui-button ui-button--ghost" onClick={() => store.setState({ mode: "library" })}>{t("Back")}</button>
     <NotesSyncTab getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />

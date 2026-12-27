@@ -6,6 +6,11 @@ import { stripMarkdown } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
 import type { CapturePreview } from "./web-capture";
 
+// Only the local Vite build defines this constant. The desktop builds
+// the shared source separately and keeps the complete form.
+declare const __STUDIO_NOTES_STANDALONE__: boolean;
+export const hasCaptureForm = typeof __STUDIO_NOTES_STANDALONE__ === "undefined" || !__STUDIO_NOTES_STANDALONE__;
+
 export function CaptureForm({
   store,
   TagEditor,
