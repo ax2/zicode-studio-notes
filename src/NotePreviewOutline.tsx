@@ -89,7 +89,7 @@ export function NotePreviewOutline({
     const list = outlineListRef.current;
     if (collapsed || !list) return;
     fitOutlineList(list, list.closest(".plugin-main-view"));
-    revealOutlineItem(list, list.querySelector('[aria-current="location"]'));
+    if (activeOutlineId) revealOutlineItem(list, list.querySelector('[aria-current="location"]'));
   }, [activeOutlineId, collapsed]);
 
   return (
