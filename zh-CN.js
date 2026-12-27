@@ -97,6 +97,8 @@ export default {
     "无法更新本地笔记恢复副本。请保持编辑器打开或下载草稿，待存储可用后重试。",
   "Some local note drafts could not be read. They have been kept in storage; other drafts are still available.":
     "部分本地草稿无法读取，已保留在存储中；其他草稿仍可使用。",
+  "Draft text": "草稿原文",
+  "No draft text": "草稿正文为空",
   "Open recovered draft": "打开恢复草稿",
   "Save draft as new note": "将草稿另存为新笔记",
   "Could not recover this note. Keep the draft, retry, or download it.":
