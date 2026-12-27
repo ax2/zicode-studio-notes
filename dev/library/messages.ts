@@ -2,6 +2,9 @@ import { getLocale } from "@zicode/studio-sdk";
 
 // These messages belong to the standalone importer and load with import-tools.
 const zhCN = {
+  "Shorten the title “{name}” to {limit} characters or fewer and retry.": "请把“{name}”的标题缩短到 {limit} 个字符以内，再重新导入。",
+  "Keep at most {limit} tags on “{name}” in the source and retry.": "请在原笔记“{name}”中保留至多 {limit} 个标签，再重新导入。",
+  "Use 1 to {limit} characters per tag on “{name}” in the source and retry.": "请把原笔记“{name}”的每个标签改为 1 至 {limit} 个字符，再重新导入。",
   "HTML is converted to Markdown. Layout, styles and interactive elements are omitted.": "网页将转为 Markdown，不保留布局、样式和交互控件。",
   "Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change.": "将把 {count} 篇 Joplin HTML 笔记转为 Markdown，排版和样式可能变化。",
   "HTML notes with no readable text ({count}) will keep their titles and metadata only.": "有 {count} 篇 HTML 笔记没有可读正文，仅保留标题、标签和时间等信息。",
