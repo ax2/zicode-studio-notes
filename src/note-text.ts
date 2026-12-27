@@ -47,13 +47,30 @@ export function noteFieldIssue(title: string, icon: string, content: string) {
   return exceedsByteLimit(content, maxNoteBytes - 1) ? new NoteSizeError() : null;
 }
 
+export function textGraphemes(value: string) {
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  return graphemes.segment(value);
+}
+
 // Limits on UI text and filenames are UTF-16 lengths. Omit the entire
 // grapheme containing the first excluded unit, even for a multi-emoji sequence.
 export function textPrefix(value: string, limit: number, suffix = "") {
   if (value.length <= limit) return value;
-  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  const boundary = graphemes.segment(value).containing(limit)?.index ?? 0;
+  const boundary = textGraphemes(value).containing(limit)?.index ?? 0;
   return value.slice(0, boundary) + suffix;
+}
+
+export function stripMarkdown(text: string): string {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function duplicateNoteTitle(value: string) {

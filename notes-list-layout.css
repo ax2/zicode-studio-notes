@@ -82,6 +82,19 @@ button.notes-notebook-more { display: none; }
 .notes-tag-branch small { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 .notes-tag-branch ul { list-style: none; margin: 0; padding-inline-start: var(--space-4); }
 
+/* The accessible clear button already sits inside this field. */
+.notes-search-input::-webkit-search-cancel-button { appearance: none; }
+
+/* Long excerpts must not set the grid's minimum width or push out the pin. */
+.notes-results-list { grid-template-columns: minmax(0, 1fr); }
+.notes-result-main { flex: 1; overflow-wrap: anywhere; }
+.notes-result-main .notes-result-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
 /* Shared library import review. Keep the action row outside the scrolling list. */
 .notes-review {
   container: notes-review / inline-size;

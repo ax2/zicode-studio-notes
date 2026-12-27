@@ -1,6 +1,7 @@
 import { t } from "@zicode/studio-sdk";
 import type { Note, Notebook, NoteSummary, TrashEntry } from "../src/notesLogic";
 import { matchesNoteReference } from "../src/note-reference";
+import { matchingExcerpt } from "../src/note-search";
 import { iconIssue, NoteSizeError, textPrefix } from "../src/note-text";
 import { checkNoteFileSize } from "./note-file-size";
 import { tagListError } from "../src/note-tags";
@@ -160,14 +161,15 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
   });
   return {
     list: (_, __, filter) => access(false, state => {
-      const query = filter.query?.trim().toLocaleLowerCase();
+      const query = filter.query?.trim().toLowerCase();
       const notes: NoteSummary[] = [];
       const linkTargets = state.notes.map(({ content, ...note }) => {
         const summary = { ...note, snippet: textPrefix(content, 120) };
         if ((!filter.notebookId || note.notebookId === filter.notebookId) &&
           (!filter.tag || note.tags.includes(filter.tag)) && (!filter.sourceOnly || note.source) &&
-          (!query || [note.title, content, ...note.tags].join(" ").toLocaleLowerCase().includes(query))) {
-          notes.push(summary);
+          (!query || [note.title, content, ...note.tags].join(" ").toLowerCase().includes(query))) {
+          const snippet = query ? matchingExcerpt(content, query) : undefined;
+          notes.push(snippet === undefined ? summary : { ...note, snippet });
         }
         return summary;
       });
