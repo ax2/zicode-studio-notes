@@ -60,6 +60,38 @@ it.each(["Enter", "Tab", "click"])("does not complete a stale wikilink suggestio
   }
 });
 
+it.each(["Enter", "Tab", "click"])("finishes a link before the next input on %s", async (action) => {
+  const { store, editor, suggestion, unfinished } = await openEditor();
+  try {
+    const suffix = "|集合时间]]，带好水。";
+    const cursor = unfinished.length;
+    fireEvent.change(editor, { target: { value: unfinished + suffix, selectionStart: cursor, selectionEnd: cursor } });
+    if (action === "click") fireEvent.click(suggestion);
+    else fireEvent.keyDown(editor, { key: action });
+    const link = "First line\nLast line [[Reference target|集合时间]]";
+    expect(editor.value).toBe(link + "，带好水。");
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([link.length, link.length]);
+  } finally {
+    store.getState().destroy();
+  }
+});
+
+it("keeps a new selection and scroll position made before the next paint", async () => {
+  const { store, editor, suggestion } = await openEditor();
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(suggestion);
+    editor.setSelectionRange(0, 5, "backward");
+    editor.scrollTop = 72;
+    act(() => vi.advanceTimersByTime(30));
+    expect([editor.selectionStart, editor.selectionEnd, editor.selectionDirection]).toEqual([0, 5, "backward"]);
+    expect(editor.scrollTop).toBe(72);
+  } finally {
+    vi.useRealTimers();
+    store.getState().destroy();
+  }
+});
+
 it("keeps the newer suggestion after an earlier blur delay expires", async () => {
   const { store, view, editor, unfinished } = await openEditor();
   vi.useFakeTimers();
