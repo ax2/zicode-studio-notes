@@ -28,6 +28,7 @@ import { NoteWorkflowActions } from "./NoteWorkflowActions";
 import { referenceKey } from "./shortcut-repository";
 import { TrashView } from "./TrashView";
 
+import { completeNoteLink, type NoteLinkAnchor, type NoteLinkChoice } from "./note-links";
 export { markUnresolvedWikilinks, wikilinkMarkdown } from "./note-links";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -1053,7 +1054,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const linkTargets = useNoteLinkTargets(store, preview
     ? draftContent.includes("[[") || draftContent.includes("zicode-note://")
     : linkOpen);
-  const linkAnchor = useRef<{ noteKey: string; value: string; cursor: number } | null>(null);
+  const linkAnchor = useRef<(NoteLinkAnchor & { noteKey: string }) | null>(null);
   const [activeLinkIndex, setActiveLinkIndex] = useState(0);
   const composingRef = useRef(false);
   const [pasteNotice, setPasteNotice] = useState<{ noteKey: string; message: string } | null>(null);
@@ -1143,7 +1144,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const linkAtCaret = (textarea: HTMLTextAreaElement) => {
     const anchor = linkAnchor.current;
     return anchor?.noteKey === referenceKey(note) && anchor.value === textarea.value &&
-      anchor.cursor === textarea.selectionStart && anchor.cursor === textarea.selectionEnd;
+      anchor.cursor === textarea.selectionStart && anchor.cursor === textarea.selectionEnd ? anchor : null;
   };
 
   const syncEditorSelection = (textarea: HTMLTextAreaElement) => {
@@ -1155,35 +1156,25 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     const { value, selectionStart, selectionEnd } = textarea;
     const match = selectionStart === selectionEnd && value.slice(0, selectionStart).match(/\[\[([^\]\n]*)$/);
     if (!match) { dismissLink(); return; }
-    linkAnchor.current = { noteKey: referenceKey(note), value, cursor: selectionStart };
+    linkAnchor.current = {
+      noteKey: referenceKey(note), value, start: selectionStart - match[0].length, cursor: selectionStart,
+    };
     setLinkQuery(match[1]);
     setLinkOpen(true);
     setActiveLinkIndex(0);
-  };
-
-  const insertLink = (markdown: string) => {
-    const textarea = contentRef.current;
-    if (!textarea || !linkAtCaret(textarea)) { dismissLink(); return; }
-    const { value, selectionStart: cursor } = textarea;
-    const match = value.slice(0, cursor).match(/\[\[([^\]\n]*)$/);
-    if (!match) return;
-    const start = cursor - match[0].length;
-    const next = value.slice(0, start) + markdown + value.slice(cursor);
-    setDraft({ content: next });
-    dismissLink();
-    const cursorAfter = start + markdown.length;
-    window.requestAnimationFrame(() => {
-      const el = contentRef.current;
-      if (el !== textarea || el.value !== next) return;
-      el.focus();
-      el.setSelectionRange(cursorAfter, cursorAfter);
-    });
   };
 
   const applyMarkdownEdit = (edit: MarkdownEdit) => {
     const textarea = contentRef.current;
     if (!textarea || composingRef.current) return;
     applyMarkdownTextareaEdit(textarea, edit, (value) => setDraft({ content: value }));
+  };
+
+  const insertLink = (choice: NoteLinkChoice) => {
+    const textarea = contentRef.current;
+    const anchor = textarea && linkAtCaret(textarea);
+    if (anchor) applyMarkdownEdit(completeNoteLink(anchor, choice));
+    dismissLink();
   };
 
   const wrapSelection = (wrapper: string) => {

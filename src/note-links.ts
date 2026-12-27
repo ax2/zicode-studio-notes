@@ -7,14 +7,33 @@ const originalLinkTitles = new WeakMap<HTMLAnchorElement, string | null>();
 
 export const linkTitleKey = (title: string) => title.trim().toLowerCase();
 
-export function selectedNoteLink(note: NoteSummary, duplicate: boolean) {
+export type NoteLinkChoice = { note: NoteSummary; duplicate: boolean };
+export type NoteLinkAnchor = { value: string; start: number; cursor: number };
+
+function wikiLabel(text: string) {
+  return text.trim().replace(/[\\[\]]/g, "\\$&");
+}
+
+function selectedNoteLink({ note, duplicate }: NoteLinkChoice, alias?: string) {
   const { title, notebookId, id } = note;
   // A title that uses wiki syntax, Markdown formatting or an ID pair cannot
   // safely represent the chosen destination by itself.
   if (!duplicate && !/[|[\]\\()\x60*_~&<>\r\n]|https?:\/\//i.test(title) && !REFERENCE.test(title))
-    return "[[" + title + "]]";
-  const label = title.replace(/[\\[\]|\x60*_~&<>%:]/g, "\\$&");
+    return "[[" + title + (alias === undefined ? "" : "|" + alias) + "]]";
+  const label = (alias && wikiLabel(alias)) || title.replace(/[\\[\]|\x60*_~&<>%:]/g, "\\$&");
   return "[" + label + "](zicode-note://" + notebookId + "/" + id + ")";
+}
+
+export function completeNoteLink({ value, start, cursor }: NoteLinkAnchor, choice: NoteLinkChoice) {
+  // Only reuse a closing delimiter or complete alias immediately after the
+  // edited title. Don't scan through prose or into a neighbouring link.
+  const rest = value.slice(cursor);
+  const suffix = /^(?:\|([^[\]\r\n]*))?\]\]/.exec(rest);
+  const markdown = selectedNoteLink(choice, suffix?.[1]);
+  return {
+    next: value.slice(0, start) + markdown + rest.slice(suffix?.[0].length ?? 0),
+    cursor: start + markdown.length,
+  };
 }
 
 export function resolveNoteLink(
@@ -76,7 +95,7 @@ export function wikilinkMarkdown(content: string): string {
         const [name, ...alias] = target.split("|");
         const title = name.trim();
         if (!title) return match;
-        const label = (alias.length ? alias.join("|").trim() : title).replace(/[\\[\]]/g, "\\$&");
+        const label = wikiLabel(alias.length ? alias.join("|") : title);
         return `[${label}](zicode-note://${encodeURIComponent(title)})`;
       });
     })

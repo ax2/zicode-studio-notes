@@ -40,18 +40,71 @@ async function setup(extraTitle = "早班|会议", copies = 0) {
   };
   const key = (key: string) => fireEvent.keyDown(editor, { key });
   const choices = () => within(view.getByRole("listbox")).getAllByRole("option");
-  const follow = async (target: Note) => {
+  const follow = async (target: Note, label = target.title) => {
     await act(async () => {
       await store.getState().saveEditor();
       store.getState().setPreview(true);
     });
-    const link = view.getByRole("link", { name: target.title });
+    const link = view.getByRole("link", { name: label });
     expect(link.getAttribute("href")).toBe("zicode-note://" + target.notebookId + "/" + target.id);
     fireEvent.click(link);
     await waitFor(() => expect(store.getState().selectedNote?.id).toBe(target.id));
   };
   return { view, store, editor, type, key, choices, follow, east, west, other, special, same, many };
 }
+
+it.each([
+  ["]]，出发。", "[[早班]]", "，出发。"],
+  ["|南门|入口]][[下一站]]", "[[早班|南门|入口]]", "[[下一站]]"],
+  ["| 旧称 ]]。", "[[早班| 旧称 ]]", "。"],
+  ["后文]]", "[[早班]]", "后文]]"],
+  ["|未完\n下一行]]", "[[早班]]", "|未完\n下一行]]"],
+  ["|见[[另一站]]", "[[早班]]", "|见[[另一站]]"],
+])("consumes only a complete link suffix next to the cursor in %j", async (after, link, rest) => {
+  const { store, type, key, editor } = await setup();
+  try {
+    type("🚉 见[[早", after);
+    key("Enter");
+    const before = "🚉 见" + link;
+    expect(editor.value).toBe(before + rest);
+    await waitFor(() => expect(editor.selectionStart).toBe(before.length));
+    expect(editor.selectionEnd).toBe(before.length);
+  } finally {
+    store.getState().destroy();
+  }
+});
+
+it("advances past an unchanged completion without inserting another closing pair", async () => {
+  const { store, type, key, editor } = await setup();
+  try {
+    type("见[[早班", "]]。");
+    key("Tab");
+    expect(editor.value).toBe("见[[早班]]。");
+    await waitFor(() => expect(editor.selectionStart).toBe("见[[早班]]".length));
+  } finally {
+    store.getState().destroy();
+  }
+});
+
+it.each(["duplicate", "special"])("preserves a link alias and the exact %s destination", async kind => {
+  const { store, type, key, view, editor, follow, west, special, choices } = await setup();
+  try {
+    const target = kind === "duplicate" ? west : special;
+    type(kind === "duplicate" ? "见[[集合" : "见[[早", "|集合点]]，带票。");
+    if (kind === "duplicate") {
+      const i = choices().findIndex(row => row.textContent?.includes(west.content));
+      expect(i).toBeGreaterThanOrEqual(0);
+      for (let n = 0; n < i; n++) key("ArrowDown");
+      key("Tab");
+    } else fireEvent.click(view.getByRole("option", { name: special.title }));
+    const before = "见[集合点](zicode-note://" + target.notebookId + "/" + target.id + ")";
+    expect(editor.value).toBe(before + "，带票。");
+    await waitFor(() => expect(editor.selectionStart).toBe(before.length));
+    await follow(target, "集合点");
+  } finally {
+    store.getState().destroy();
+  }
+});
 
 it.each(["Enter", "Tab", "click"])("reaches a later page of same-title links with %s", async action => {
   const { view, type, key, editor, choices, many, follow, store } = await setup(undefined, 17);
