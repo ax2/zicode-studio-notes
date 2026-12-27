@@ -11,7 +11,7 @@ import { iconIssue, NoteFieldError, NoteSizeError, titleLimitMessage, titleTooLo
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
-import { NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
+import { handleLinkSuggestionKey, NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
 import { useNoteLinkTargets } from "./note-link-targets";
 import { PendingNoteEditor } from "./PendingNoteEditor";
 import { restoreNewNoteFocus } from "./new-note";
@@ -1131,8 +1131,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   }, [preview]);
 
   const linkListId = useId();
-  const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery);
-  const highlighted = activeLinkIndex < linkSuggestions.length ? activeLinkIndex : 0;
+  const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery, activeLinkIndex);
 
   const dismissLink = () => {
     linkAnchor.current = null;
@@ -1505,8 +1504,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
           ref={attachContent}
           className="notes-content-input"
           aria-autocomplete="list"
-          aria-controls={linkSuggestions.length ? linkListId : undefined}
-          aria-activedescendant={linkSuggestions.length ? linkListId + "-" + highlighted : undefined}
+          aria-controls={linkSuggestions.total ? linkListId : undefined}
+          aria-activedescendant={linkSuggestions.total ? linkListId + "-" + linkSuggestions.active : undefined}
           aria-invalid={invalidSize || undefined}
           aria-describedby={invalidSize ? sizeHintId : undefined}
           value={draftContent}
@@ -1580,21 +1579,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
               } else {
                 (event.target as HTMLTextAreaElement).blur();
               }
-            } else if (suggestionAtCaret && linkSuggestions.length > 0 && event.key === "ArrowDown") {
+            } else if (suggestionAtCaret && handleLinkSuggestionKey(event, linkSuggestions, setActiveLinkIndex, insertLink)) {
               event.preventDefault();
-              setActiveLinkIndex((current) => (current + 1) % linkSuggestions.length);
-            } else if (suggestionAtCaret && linkSuggestions.length > 0 && event.key === "ArrowUp") {
-              event.preventDefault();
-              setActiveLinkIndex(
-                (current) => (current - 1 + linkSuggestions.length) % linkSuggestions.length,
-              );
-            } else if (
-              suggestionAtCaret &&
-              linkSuggestions.length > 0 &&
-              (event.key === "Tab" || event.key === "Enter")
-            ) {
-              event.preventDefault();
-              insertLink(linkSuggestions[highlighted].markdown);
             } else if (
               event.key === "Enter" &&
               !event.shiftKey &&
@@ -1693,7 +1679,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             }
           }}
         ></textarea>
-        <NoteLinkSuggestions id={linkListId} choices={linkSuggestions} active={highlighted}
+        <NoteLinkSuggestions id={linkListId} suggestions={linkSuggestions}
           highlight={setActiveLinkIndex} choose={insertLink} />
         </>
       )}

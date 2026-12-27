@@ -1697,11 +1697,11 @@
 }
 
 .notes-link-suggestions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  --notes-link-height: min(32dvh, 50cqh, calc(6 * var(--control-height-lg)));
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
-  max-block-size: min(32dvh, calc(6 * var(--control-height-lg)));
-  overflow-y: auto;
+  max-block-size: var(--notes-link-height);
   gap: var(--space-0-5);
   margin-top: var(--space-1);
   padding: var(--space-1);
@@ -1709,6 +1709,41 @@
   border-radius: var(--radius-md);
   background: var(--bg-solid);
   box-shadow: var(--shadow-md);
+}
+
+.notes-link-suggestions:has(.notes-link-pages) {
+  /* Keep the controls in place when the last page has fewer items. */
+  block-size: var(--notes-link-height);
+}
+
+.notes-content-input:has(+ .notes-link-suggestions) {
+  min-height: min(42dvh, calc(10 * var(--control-height-lg)));
+}
+
+.notes-link-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.notes-link-pages button {
+  min-height: var(--control-height-sm);
+  padding-inline: var(--space-2);
+  font-size: inherit;
+}
+
+.notes-link-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-0-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .notes-link-suggestion {
@@ -2139,7 +2174,7 @@ body.notes-dragging .notes-result-item {
   }
 
   .notes-content-input:has(+ .notes-link-suggestions) {
-    min-height: min(28dvh, calc(5 * var(--control-height-lg)));
+    min-height: min(24dvh, calc(50cqh - var(--space-1)), calc(5 * var(--control-height-lg)));
   }
 }
 

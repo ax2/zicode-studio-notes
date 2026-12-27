@@ -42,6 +42,8 @@ h2, h3 { margin: 0; }
   #directory { width: 100%; max-height: 24vh; }
   #shell { gap: 6px; }
   #app { min-height: 0; }
+  /* The stacked directory and a wrapping header reduce the usable editor height. */
+  #app:has(.notes-link-pages) { container-type: size; }
 }
 :root {
   --app-content-max-width: 980px; --bg: var(--bg-solid); --bg-glass-hover: var(--accent-subtle);
