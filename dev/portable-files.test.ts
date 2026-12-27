@@ -251,6 +251,52 @@ it("converts ENML checklists and reports omitted resources, protected text and i
   expect(await get(plant)).toEqual(plant);
 });
 
+it("converts named punctuation in a later ENML note once and preserves its checklist, tags and link", async () => {
+  const { load, get, list } = setup();
+  const source = exportFile(second + item("账单", "<en-note>" +
+    "<div>散步&mdash;海边&hellip; &copy; 2026</div><div>&ldquo;茶&rdquo; &times; 2 &amp; 咖啡 &euro;5</div>" +
+    '<div><en-todo checked="true"/>归还杯子</div><a href="https://example.invalid/caf&eacute;">&Eacute;t&eacute;</a>' +
+    "</en-note>", "<tag>账单</tag>"));
+  const before = await list();
+  const preview = await load(source);
+  expect(preview.preview).toMatchObject([{ noteCount: 2 }]);
+  expect(await list()).toEqual(before);
+  await load(source, preview.digest);
+  const saved = await list();
+  const bill = await get(saved.notes.find(note => note.title === "账单")!);
+  expect(bill.tags).toEqual(["账单"]);
+  expect(bill.content).toContain("散步—海边… © 2026");
+  expect(bill.content).toContain("“茶” × 2 & 咖啡 €5");
+  expect(bill.content).toContain("- [x] 归还杯子");
+  expect(bill.content).toContain("[Été](https://example.invalid/caf%C3%A9)");
+  const repeat = await load(source);
+  expect(await load(source, repeat.digest, undefined, "skip")).toMatchObject({ skippedNotes: 2 });
+  expect(await list()).toEqual(saved);
+});
+
+it("preserves escaped source text, literal CDATA and XML references inside ENML code", async () => {
+  const { load, list, get } = setup();
+  const code = "&amp;copy; &#169; &#x1F331; &apos; &quot; &lt;b&gt; &Omega; &omega; &ne; &rarr;";
+  const text = "<en-note><code>" + code + "</code>" +
+    "<pre><![CDATA[&nbsp; &copy; &unknown;]]></pre></en-note>";
+  const content = text.replaceAll("]]>", "]]]]><![CDATA[>");
+  const source = exportFile(item("摘录", content));
+  const report = await load(source);
+  await load(source, report.digest);
+  const note = await get((await list()).notes.find(note => note.title === "摘录")!);
+  expect(note.content).toBe("\x60&copy; © 🌱 ' \" <b> Ω ω ≠ →\x60\n\n\x60\x60\x60\n&nbsp; &copy; &unknown;\n\x60\x60\x60");
+});
+
+it.each(["&notreal;", "&copy", "&unknown;", "&MDASH;", "&constructor;", "<p>&mdash;"])(
+  "rejects %s in a later ENML note without importing the earlier note",
+  async value => {
+    const { list, load } = setup();
+    const before = await list();
+    await expect(load(exportFile(first + item("损坏", "<en-note>" + value + "</en-note>")))).rejects.toThrow();
+    expect(await list()).toEqual(before);
+  },
+);
+
 it("rejects invalid XML, untrusted declarations and malformed later notes without partial imports", async () => {
   const { list, load } = setup();
   const before = await list();
