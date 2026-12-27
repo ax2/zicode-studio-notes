@@ -13,7 +13,7 @@ export function mapLinks(content: string, resolve: (target: string, wiki: boolea
     const tokens = /\\.|\x60+|!?\[\[([^[\]\r\n]+)\]\]|!?(\[(?:\\.|[^\\[\]\r\n])*\])\(/g;
     let destination: ReturnType<typeof linkDestinations> | undefined;
     let result = "", start = 0;
-    for (let token; (token = tokens.exec(line));) {
+    for (let token = tokens.exec(line); token; token = tokens.exec(line)) {
       const [match, wiki, label] = token;
       if (match[0] === "\x60") {
         if (!ticks) ticks = match.length;
