@@ -1,5 +1,5 @@
 import { t } from "@zicode/studio-sdk";
-import { renderMarkdown } from "@zicode/studio-sdk";
+import { renderNoteMarkdown } from "./note-markdown";
 import { type AttachmentEditor, appendAttachment } from "./attachment-uploads";
 import { draftScope, type NoteDraft, type NoteDraftRepository, replaceDraft } from "./draft-repository";
 import { createDraftCopySaver, editorMatchesDraft } from "./draft-copy-save";
@@ -28,7 +28,7 @@ export interface NoteRecoveryState {
 function attachmentPaths(content: string) {
   // Match the same links and images that Notes preview makes available.
   const attachments = /<(?:a href|img src)="(\/attachments\/[^"]+)"/g;
-  const rendered: string = renderMarkdown(content);
+  const rendered = renderNoteMarkdown(content);
   return new Set(Array.from(rendered.matchAll(attachments), match => match[1]));
 }
 function hasAttachment(paths: Set<string>, markdown: string): boolean {
