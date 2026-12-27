@@ -76,6 +76,17 @@ it("converts only HTML notes and binds their links to this JEX without loading m
   expect(readHtml('<a href=":/' + id(3) + '">北门</a>')).toMatchObject({ content: "北门", unsupportedLinks: 1 });
 });
 
+it("preserves a backtick-wrapped link example and resolves only the real JEX link", async () => {
+  const { load, get } = setup();
+  const example = "\x60[示例](:/" + id(3) + ")\x60";
+  const file = archive('<p><code>' + example + '</code> 后到<a href=":/' + id(3) + '">北门</a></p>');
+  const review = await load(file);
+  await load(file, review.digest);
+  const target = await get("候车室");
+  expect((await get("行前通知")).content).toBe("\x60\x60 " + example +
+    " \x60\x60 后到[北门](zicode-note://" + target.notebookId + "/" + target.id + ")");
+});
+
 it("keeps spaces around a link when resolving an HTML note into this JEX", async () => {
   const { load, get } = setup();
   const file = archive('<p>Meet<a href=":/' + id(3) + '"> at the gate </a>by<strong> 9 </strong>am.</p>');

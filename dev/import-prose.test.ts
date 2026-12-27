@@ -59,6 +59,21 @@ it.each(["html", "enml"])("keeps word boundaries outside emphasis and links in %
   expect(page.querySelector("a")?.textContent).toBe("the map");
 });
 
+it.each(["html", "enml"])("separates literal backticks from the code delimiters in %s", kind => {
+  const body = "<p>字段 <code>\x60field\x60</code>。</p><p>左 <code>\x60start</code> 右 <code>end\x60</code>。</p>" +
+    "<p>两枚 <code>\x60\x60two\x60\x60</code> 一枚 <code>\x60</code>。</p>" +
+    "<p><del><code> padded </code></del> <code>first\x60\x60second</code> <code>x  y</code></p>";
+  const { content } = kind === "html" ? readHtml(body) :
+    convertMarkup(new DOMParser().parseFromString("<en-note>" + body + "</en-note>", "application/xml").documentElement);
+  const pair = "\x60\x60", three = pair + "\x60";
+  expect(content).toBe([
+    "字段 " + pair + " \x60field\x60 " + pair + "。",
+    "左 " + pair + " \x60start " + pair + " 右 " + pair + " end\x60 " + pair + "。",
+    "两枚 " + three + " \x60\x60two\x60\x60 " + three + " 一枚 " + pair + " \x60 " + pair + "。",
+    "~~" + pair + "  padded  " + pair + "~~ " + three + "first\x60\x60second" + three + " \x60x  y\x60",
+  ].join("\n\n"));
+});
+
 it("collapses spaces shared by inline siblings without changing code or line breaks", () => {
   const { content } = readHtml("<blockquote>Meet <strong> at <em> 2 </em></strong>by noon.</blockquote>" +
     "<p>From<span> </span><b>\n east\t</b> <i> to </i><span> west.</span></p>" +
