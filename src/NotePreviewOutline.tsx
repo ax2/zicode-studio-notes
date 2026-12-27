@@ -92,6 +92,7 @@ export function NotePreviewOutline({
     if (activeOutlineId) revealOutlineItem(list, list.querySelector('[aria-current="location"]'));
   }, [activeOutlineId, collapsed]);
 
+  const action = collapsed ? t("Expand outline") : t("Collapse outline");
   return (
     <nav className="notes-outline" aria-label={t("Outline")}
       onKeyDown={(event) => {
@@ -109,28 +110,24 @@ export function NotePreviewOutline({
           className="notes-outline-toggle"
           aria-expanded={!collapsed}
           aria-controls="notes-outline-list"
-          title={collapsed ? t("Expand outline") : t("Collapse outline")}
-          aria-label={
-            collapsed
-              ? `${t("Expand outline")} (${entries.length})`
-              : `${t("Collapse outline")} (${entries.length})`
-          }
+          title={action}
+          aria-label={`${action} (${entries.length})`}
           onClick={onToggle}
         >
-          <span className="notes-outline-chevron" aria-hidden="true">
-            <svg
-              viewBox="0 0 12 12"
-              width="12"
-              height="12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              {collapsed ? <path d="M4 2l4 4-4 4" /> : <path d="M2 4l4 4 4-4" />}
-            </svg>
-          </span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 12 12"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d={collapsed ? "M4 2l4 4-4 4" : "M2 4l4 4 4-4"} />
+            <path className="notes-outline-icon" d="M1 2h.1M4 2h7M1 6h.1M4 6h7M1 10h.1M4 10h7" />
+          </svg>
         </button>
       </div>
       <ol
