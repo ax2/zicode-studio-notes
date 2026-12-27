@@ -72,7 +72,9 @@ export async function readEvernote(file: File): Promise<Library> {
     const title = validTitle(get("title") || t("Untitled note"));
     size += new TextEncoder().encode(body.content).length;
     if (size > snapshotBytes) tooLarge();
-    notes.push({ key: String(notes.length), title, tags, content: body.content, createdAt, updatedAt });
+    notes.push({
+      key: String(notes.length), title, tags, content: body.content, previewText: body.previewText, createdAt, updatedAt,
+    });
   }
   if (!notes.length) noNotes();
   const title = validTitle(file.name.replace(/\.enex$/i, "").trim() || "Evernote");
