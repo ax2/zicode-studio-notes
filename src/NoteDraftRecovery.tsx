@@ -1,10 +1,30 @@
 import { DraftSaveAttempt } from "./DraftSaveAttempt";
 import { useEffect, useState } from "react";
 import { t } from "@zicode/studio-sdk";
+import type { NoteDraft } from "./draft-repository";
 import type { NotesStore } from "./notesStore";
 import { IncomingDraftEditor } from "./IncomingDraftEditor";
 
 type DiscardTarget = { id: string; revision: string };
+
+function DraftText({ draft, onInspect }: { draft: NoteDraft; onInspect(): void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={event => {
+      onInspect();
+      setOpen(event.currentTarget.open);
+    }}>
+      <summary>{t("Draft text")}</summary>
+      {open && <>
+        {draft.tags.length > 0 && <p className="ui-muted" translate="no">{draft.tags.map(tag => "#" + tag).join(" ")}</p>}
+        {draft.content ? (
+          <textarea className="ui-textarea" aria-label={t("Draft text")} rows={5} readOnly
+            value={draft.content} translate="no" spellCheck={false} />
+        ) : <p className="ui-muted">{t("No draft text")}</p>}
+      </>}
+    </details>
+  );
+}
 
 export function NoteDraftRecovery({ store }: { store: NotesStore }) {
   const drafts = store((state) => state.recoveryDrafts);
@@ -12,6 +32,7 @@ export function NoteDraftRecovery({ store }: { store: NotesStore }) {
   const busy = store((state) => state.recoveryBusy || state.editorLocked || state.transferBusy);
   const current = store((state) => (state.dirty ? state.selectedNote : null));
   const [armed, setArmed] = useState<DiscardTarget | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const isArmed = (draft: DiscardTarget) => armed?.id === draft.id && armed.revision === draft.revision;
   useEffect(() => {
     void store.getState().refreshDrafts();
@@ -25,7 +46,10 @@ export function NoteDraftRecovery({ store }: { store: NotesStore }) {
   // Transient writes must not insert/remove content above the editor.
   return (
     <section className="ui-card notes-draft-recovery" aria-label={t("Local note recovery")}>
-      <details onToggle={(event) => { if (!event.currentTarget.open) setArmed(null); }}>
+      <details onToggle={event => {
+        setExpanded(event.currentTarget.open);
+        if (!event.currentTarget.open) setArmed(null);
+      }}>
         <summary>
           {t("Local note recovery")} · {drafts.length}
         </summary>
@@ -56,6 +80,9 @@ export function NoteDraftRecovery({ store }: { store: NotesStore }) {
             <p className="ui-muted">
               <time dateTime={draft.updatedAt}>{new Date(draft.updatedAt).toLocaleString()}</time>
             </p>
+            {expanded && !draft.incoming && !draft.attachmentMarkdown && (
+              <DraftText key={"text:" + draft.revision} draft={draft} onInspect={() => setArmed(null)} />
+            )}
             {!draft.incoming && <DraftSaveAttempt key={draft.revision} draft={draft} store={store} busy={busy} pending={pending} />}
             <div className="ui-toolbar">
               {!draft.incoming && <button
