@@ -3,6 +3,7 @@ import { textPrefix } from "../../src/note-text";
 import { stripMarkdown } from "../../src/notesLogic";
 import { importMessage } from "./messages";
 import { jexItems } from "./jex-archive";
+import { joplinDates } from "./joplin-dates";
 import { joplinTask } from "./joplin-task";
 import { mapLinks } from "./links";
 import { readHtml } from "./markup";
@@ -39,13 +40,6 @@ function readItem(text: string, id: string) {
   return { title, get, content: display.join("\n"), parent: get("parent_id").toLowerCase() };
 }
 
-function timestamp(...values: string[]) {
-  for (const value of values) {
-    if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d\d:\d\d)$/.test(value) && Number.isFinite(Date.parse(value)))
-      return new Date(value).toISOString();
-  }
-}
-
 export async function readJoplin(file: File): Promise<Library> {
   if (!/\.jex$/i.test(file.name)) throw new Error(importMessage("Choose a TXT, HTML, JEX or ENEX file."));
   if (file.size > 70 * noteBytes) tooLarge();
@@ -58,7 +52,7 @@ export async function readJoplin(file: File): Promise<Library> {
   const tags = new Map<string, Set<string>>();
   let unsupported = 0, resources = 0, locked = 0, orphaned = 0, missingLinks = 0, metadata = 0;
   let html = 0, emptyHtml = 0, media = 0, unsupportedLinks = 0, encrypted = 0;
-  let tasks = 0, invalidTasks = 0;
+  let tasks = 0, invalidTasks = 0, invalidDates = 0;
   let simplifiedTables = false;
   let textBytes = 0, convertedBytes = 0;
   const encoder = new TextEncoder();
@@ -153,13 +147,15 @@ export async function readJoplin(file: File): Promise<Library> {
       if (!wiki && joplinLink.test(target) && !notes.has(target.slice(2).toLowerCase())) missingLinks++;
       return undefined;
     });
+    const { createdAt, updatedAt, invalid } = joplinDates(get);
+    if (invalid) invalidDates++;
     books.get(bookKey)!.notes.push({
       key, title, content, tags: [...names], previewText,
-      createdAt: timestamp(get("user_created_time"), get("created_time")),
-      updatedAt: timestamp(get("user_updated_time"), get("updated_time")),
+      createdAt, updatedAt,
     });
   }
   const warnings: string[] = [];
+  if (invalidDates) warnings.push(warning(importMessage("Ignored invalid dates in {count} note(s)."), invalidDates));
   if (tasks) warnings.push(warning(importMessage("Joplin tasks ({count}) will use Markdown checkboxes and UTC dates. No reminders will be set."), tasks));
   if (invalidTasks) warnings.push(warning(importMessage("Tasks with invalid dates ({count}). Check the times and any unknown completion status."), invalidTasks));
   if (html) warnings.push(warning(importMessage("Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change."), html));
