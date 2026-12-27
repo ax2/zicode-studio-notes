@@ -2,9 +2,6 @@ import { getLocale } from "@zicode/studio-sdk";
 
 // These messages belong to the standalone importer and load with import-tools.
 const zhCN = {
-  "Shorten the title “{name}” to {limit} characters or fewer and retry.": "请把“{name}”的标题缩短到 {limit} 个字符以内，再重新导入。",
-  "Keep at most {limit} tags on “{name}” in the source and retry.": "请在原笔记“{name}”中保留至多 {limit} 个标签，再重新导入。",
-  "Use 1 to {limit} characters per tag on “{name}” in the source and retry.": "请把原笔记“{name}”的每个标签改为 1 至 {limit} 个字符，再重新导入。",
   "HTML is converted to Markdown. Layout, styles and interactive elements are omitted.": "网页将转为 Markdown，不保留布局、样式和交互控件。",
   "Joplin HTML notes to convert to Markdown ({count}). Layout and styles may change.": "将把 {count} 篇 Joplin HTML 笔记转为 Markdown，排版和样式可能变化。",
   "HTML notes with no readable text ({count}) will keep their titles and metadata only.": "有 {count} 篇 HTML 笔记没有可读正文，仅保留标题、标签和时间等信息。",
@@ -25,6 +22,9 @@ const zhCN = {
   "Evernote exports must not exceed 8 MiB in standalone mode.": "独立版目前支持 8 MiB 以内的印象笔记导出文件。",
   "Could not read the Joplin file. Choose it again and retry.": "无法读取 Joplin 文件，请重新选择后再试。",
   "Choose a TXT, HTML, JEX or ENEX file.": "请选择 TXT、HTML、JEX 或 ENEX 文件。",
+  "Shorten the title “{name}” to {limit} characters or fewer and retry.": "请把“{name}”的标题缩短到 {limit} 个字符以内，再重新导入。",
+  "Keep at most {limit} tags on “{name}” in the source and retry.": "请在原笔记“{name}”中保留至多 {limit} 个标签，再重新导入。",
+  "Use 1 to {limit} characters per tag on “{name}” in the source and retry.": "请把原笔记“{name}”的每个标签改为 1 至 {limit} 个字符，再重新导入。",
   "This library exceeds the standalone import limits. Try a smaller selection or use Studio Desktop.": "笔记库超出独立版导入限制，请分批选择或使用 Studio 桌面端。",
   "No supported notes found. Choose a library with readable text notes.": "没有可导入的笔记，请选择包含可读文本笔记的笔记库。",
   "Attachments requiring Studio Desktop ({count}). Only text will be imported.": "有 {count} 个附件需要在 Studio 桌面端导入。此处仅导入文本。",
