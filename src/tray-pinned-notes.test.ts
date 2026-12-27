@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { setLocale } from "@zicode/studio-sdk";
+import { setupNotesApp } from "./index";
 import type { Note } from "./notesLogic";
 import { createNotesStore, type NotesGatewayLike } from "./notesStore";
 import { emptyShortcuts, type NoteShortcuts } from "./shortcut-repository";
@@ -44,6 +45,38 @@ it("reconstructs the latest five title-only tray rows after a hidden start, and 
   pinned = [];
   await tray.refresh();
   expect(send.mock.lastCall?.[0]).toEqual({ ...scope, items: [] });
+});
+
+it("keeps the desktop entry's title-only refresh and drops a refresh pending at teardown", async () => {
+  let release!: (value: NoteShortcuts) => void;
+  const saved = { ...emptyShortcuts(), pinned: [refs[1]] };
+  const read = vi.fn(async () => saved);
+  const get = vi.fn(async () => ({ note: notes[1] }));
+  const invoke = vi.fn(async () => ({}));
+  const unlisten = vi.fn();
+  const app = setupNotesApp({
+    gateway: { get } as unknown as NotesGatewayLike,
+    getTarget: () => scope,
+    enablePinnedNotesTray: () => true,
+    shortcutRepository: { read, change: vi.fn() },
+    listenToSyncChanges: async () => unlisten,
+    invoke,
+  })!;
+  let pending: Promise<void>;
+  try {
+    await app.refreshTrayPinnedNotes();
+    expect(invoke).toHaveBeenCalledWith("set_desktop_pinned_notes", {
+      snapshot: { ...scope, items: [{ ...refs[1], title: "Same title" }] },
+    });
+    read.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    pending = app.refreshTrayPinnedNotes();
+  } finally {
+    app.destroy();
+  }
+  release({ ...saved, pinned: [] });
+  await pending;
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(unlisten).toHaveBeenCalledOnce();
 });
 
 it("discards a title response that arrives after changing scopes", async () => {
