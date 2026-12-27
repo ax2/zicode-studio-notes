@@ -1,4 +1,5 @@
 import { createFenceTracker } from "../../src/markdown-fences";
+import { linkDestinations } from "./link-destinations";
 
 // Only touch link destinations in ordinary Markdown, keeping escaped text,
 // inline code, indented examples and fenced blocks verbatim.
@@ -9,22 +10,38 @@ export function mapLinks(content: string, resolve: (target: string, wiki: boolea
     const block = fence(line);
     if (block || !line.trim()) ticks = 0;
     if (block || /^( {4}|\t)/.test(line)) return line;
-    return line.replace(/\\.|\x60+|!?\[\[([^[\]\r\n]+)\]\]|!?(\[(?:\\.|[^\\[\]\r\n])*\])\(([^()\r\n]+)\)/g,
-      (match, wiki: string | undefined, label: string | undefined, target: string | undefined) => {
-        if (match[0] === "\x60") {
-          if (!ticks) ticks = match.length;
-          else if (ticks === match.length) ticks = 0;
-        }
-        if (ticks || match.startsWith("\\") || match.startsWith("!")) return match;
-        if (wiki) {
-          const [name, ...alias] = wiki.split("|");
-          const url = resolve(name.trim(), true);
-          if (!url) return match;
-          const label = (alias.length ? alias.join("|") : name).trim().replace(/[\\[\]]/g, "\\$&");
-          return "[" + label + "](" + url + ")";
-        }
-        const url = target && resolve(target, false);
-        return url ? label + "(" + url + ")" : match;
-      });
+    const tokens = /\\.|\x60+|!?\[\[([^[\]\r\n]+)\]\]|!?(\[(?:\\.|[^\\[\]\r\n])*\])\(/g;
+    let destination: ReturnType<typeof linkDestinations> | undefined;
+    let result = "", start = 0;
+    for (let token; (token = tokens.exec(line));) {
+      const [match, wiki, label] = token;
+      if (match[0] === "\x60") {
+        if (!ticks) ticks = match.length;
+        else if (ticks === match.length) ticks = 0;
+        continue;
+      }
+      if (ticks || match.startsWith("\\")) continue;
+      let replacement: string;
+      if (wiki) {
+        if (match.startsWith("!")) continue;
+        const [name, ...alias] = wiki.split("|");
+        const url = resolve(name.trim(), true);
+        if (!url) continue;
+        const text = (alias.length ? alias.join("|") : name).trim().replace(/[\\[\]]/g, "\\$&");
+        replacement = "[" + text + "](" + url + ")";
+      } else {
+        destination ??= linkDestinations(line);
+        const path = destination(tokens.lastIndex);
+        if (!path) continue;
+        tokens.lastIndex = path.next;
+        if (match.startsWith("!")) continue;
+        const url = resolve(path.target, false);
+        if (!url) continue;
+        replacement = label + "(" + url + ")";
+      }
+      result += line.slice(start, token.index) + replacement;
+      start = tokens.lastIndex;
+    }
+    return result + line.slice(start);
   }).join("\n");
 }
