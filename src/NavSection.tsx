@@ -3,7 +3,7 @@ import { t } from "@zicode/studio-sdk";
 import type { NotesStore } from "./notesStore";
 
 export function NavSection({
-  title,
+  titleKey,
   store,
   defaultExpanded = false,
   rememberAs,
@@ -11,7 +11,7 @@ export function NavSection({
   actions,
   titleRef,
 }: {
-  title: string;
+  titleKey: "Notebooks" | "Quick access" | "Tags" | "Data management";
   store: NotesStore;
   defaultExpanded?: boolean;
   rememberAs?: string;
@@ -20,7 +20,7 @@ export function NavSection({
   titleRef?: Ref<HTMLElement>;
 }) {
   const preferenceKey = store(state => rememberAs ? "zicode-notes-nav:" + state.shortcutsScope + ":" + rememberAs : undefined);
-  const key = preferenceKey ?? title;
+  const key = preferenceKey ?? titleKey;
   const sessionPreference = store(state => state.expandedNavSections.get(key));
   let expanded = sessionPreference ?? defaultExpanded;
   if (preferenceKey && sessionPreference === undefined) {
@@ -43,7 +43,7 @@ export function NavSection({
           }
         }}
       >
-        {t(title)}
+        {t(titleKey)}
       </summary>
       <div className="notes-nav-section-body">{children}</div>
     </details>
