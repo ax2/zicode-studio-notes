@@ -143,7 +143,7 @@ it.each(["move note", "delete note", "delete parent notebook"] as const)(
   },
 );
 
-it("keeps a recovered attachment until the saved note includes its link", async () => {
+it.each(["plain", "nested"])("keeps a recovered attachment when its link is only in %s inline code", async kind => {
   let saved = firstNote;
   const other = { ...firstNote, id: "other-note", title: "Other note", content: "Unrelated", version: 1 };
   const markdown = "[receipt.txt](/attachments/note-1/00000000-0000-0000-0000-000000000000.txt)";
@@ -204,7 +204,8 @@ it("keeps a recovered attachment until the saved note includes its link", async 
   const reopened = mount();
   await reopened.getState().selectNote(saved);
   await reopened.getState().refreshDrafts();
-  const codeOnly = "Edited body without the link\n\n" + String.fromCharCode(96) + markdown + String.fromCharCode(96);
+  const example = kind === "plain" ? "\x60" + markdown + "\x60" : "\x60\x60a\x60" + markdown + "\x60b\x60\x60";
+  const codeOnly = "Edited body without the link\n\n" + example;
   await reopened.getState().recoverDraft(recovered.id);
   reopened.getState().setDraft({ content: codeOnly });
   await reopened.getState().saveEditor();
