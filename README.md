@@ -1,5 +1,7 @@
 # ZiCode Studio Notes
 
+[开发计划](docs/PLAN.md) · [跨机交接](docs/HANDOFF.md) · [开放事项](https://github.com/ax2/zicode-studio-notes/issues) · [待评审改动](https://github.com/ax2/zicode-studio-notes/pulls)
+
 独立的备忘应用，源码来自 [Studio Desktop e8bc495e](https://github.com/ax2/zicode-studio-desktop/tree/e8bc495e)。包含 React 编辑器、笔记本、搜索、标签、回收站和 Rust 文档模型、校验、移动历史与 Markdown 文件读写。通过 Studio SDK 1.0 和 NotesGatewayLike 对接不同宿主。
 
 ## 开发
