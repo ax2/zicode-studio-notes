@@ -6,6 +6,7 @@ export default {
   "Restore {count} notebook(s) as independent copies? Existing notebooks will not be overwritten.": "将 {count} 个笔记本恢复为独立副本？不会覆盖现有笔记本。",
   "Backup scope": "备份范围",
   "All notebooks": "全部笔记本",
+  "1 note": "1 篇笔记",
   "Save backup": "保存备份",
   "Restore notes from backup": "从备份恢复笔记",
   "Repair note index": "修复笔记索引",
