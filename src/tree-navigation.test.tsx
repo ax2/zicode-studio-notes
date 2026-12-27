@@ -76,10 +76,14 @@ it.each([
 ])("resumes current note focus only when visible in the %s", async (_label, openRoots, drawerVisible, resumesNote) => {
   const { store, view } = await fixture(openRoots);
   await act(async () => store.getState().selectNote({ notebookId: "b", id: "note-b", title: "Note b" }));
+  // A successful selection now reveals the entire path. Simulate a manual
+  // collapse before reopening the drawer so the hidden-row case stays real.
+  if (!openRoots) act(() => store.getState().toggleNotebookExpanded("a", false));
   const sidebar = view.getByRole("complementary");
   const toggle = view.getByRole("button", { name: "Toggle sidebar" });
   const activeNote = view.container.querySelector<HTMLElement>(".notes-tree-note.active");
   expect(activeNote?.textContent).toContain("Note b");
+  expect(Boolean(activeNote?.closest("details:not([open])"))).toBe(!openRoots);
   view.container.querySelector("#sidebar-overlay")?.classList.toggle("visible", drawerVisible);
   toggle.focus();
   sidebar.focus();

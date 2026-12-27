@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react";
+import { t } from "@zicode/studio-sdk";
 import type { NotesStore } from "./notesStore";
 
 export function NavSection({
@@ -42,7 +43,7 @@ export function NavSection({
           }
         }}
       >
-        {title}
+        {t(title)}
       </summary>
       <div className="notes-nav-section-body">{children}</div>
     </details>

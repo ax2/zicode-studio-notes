@@ -33,7 +33,7 @@ async function session(name, check) {
       return response.json();
     };
     const { createGateway } = await server.ssrLoadModule("/dev/gateway.ts");
-    return await check({ origin, call, api: createGateway(true, send), peer: createGateway(true, send) });
+    return await check({ origin, call, api: createGateway(true, send), peer: createGateway(true, send), server });
   } finally { await server.close(); }
 }
 
@@ -46,6 +46,41 @@ const read = {kind:"read"};
 const initial = {kind:"commit", revision:0, state};
 const other = {...note, content:"第二份资料，不随原笔记更改"};
 try {
+  await session("note-limit", async ({call, api, server}) => {
+    // Compare the browser's estimate with the actual Rust writer, bypassing the
+    // gateway guard for the second commit. Neither off-by-one direction is OK.
+    const {noteBodyCapacity} = await server.ssrLoadModule("/dev/note-file-size.ts");
+    const time = "2026-01-01T12:00:00.000Z";
+    const candidate = {
+      ...note, title: '周末 "冬季"', icon: "🌻", tags: ["旅行", "a\\b"], updatedAt: time,
+      previousNotebookIds: ["debfb5a2-bf1e-4859-bb87-1b9b9fb8026f"],
+      source: {
+        url:"https://example.invalid/notes", capturedAt:time, contentHash:"synthetic",
+        documentRevision:"test", author:"示例", publishedAt:time, siteName:"合成资料", image:"cover",
+      },
+    };
+    const room = noteBodyCapacity(candidate);
+    const content = "春".repeat(Math.floor((room - 1) / 3)) + "a".repeat((room - 1) % 3) + "\n";
+    const exact = {...candidate, content};
+    const command = (revision, entry) => ({kind:"commit", revision, state:{...state, notes:[entry]}});
+    assert.equal((await call(command(0, exact))).data?.revision, 1);
+    const saved = (await api.save(...scope, exact)).note;
+    const oversized = {...saved, content: content + "x"};
+    assert.equal((await call(command(2, oversized))).error, "payload_too_large");
+    await assert.rejects(api.save(...scope, oversized), {code:"payload_too_large"});
+    const after = (await call(read)).data;
+    assert.equal(after.revision, 2);
+    assert.deepEqual(after.state.notes, [saved]);
+    // Escaping expands newlines in the transport. Each note fits on disk,
+    // but writing the entire development snapshot must fail atomically.
+    const lines = "\n".repeat(850_000);
+    await api.create(...scope, book, {title:"one", content:lines});
+    await assert.rejects(api.create(...scope, book, {title:"two", content:lines}),
+      {code:"payload_too_large", message:/4 MiB/});
+    const unchanged = (await call(read)).data;
+    assert.equal(unchanged.revision, 3);
+    assert.deepEqual(unchanged.state.notes.map(entry => entry.title), ["one", exact.title]);
+  });
   const branch = await session("bootstrap", async ({api, peer, call}) => {
     const results = await Promise.all([api.list(...scope, {}), peer.list(...scope, {})]);
     assert.deepEqual(results[0], results[1]);
@@ -153,7 +188,67 @@ try {
     assert.deepEqual((await api.get(...scope, book, note.id)).note, other);
     assert.deepEqual((await api.listTrash(...scope)).trash, []);
   });
-  console.log("Verified concurrent first open, isolated hosts, restart persistence, conflict protection, move and nested trash recovery");
+  const markdown = '---\ntitle: "中文笔记"\ntags: ["2026","a # b"]\n---\n\n# 回读\n\n';
+  const imported = await session("first", async ({api}) => {
+    const {note: copy} = await api.importMarkdown(...scope, latest.notebookId, "renamed.MARKDOWN", markdown);
+    assert.notEqual(copy.id, latest.id);
+    assert.equal(copy.title, "中文笔记");
+    assert.deepEqual(copy.tags, ["2026", "a # b"]);
+    assert.equal(copy.content, "\n# 回读\n\n");
+    return copy;
+  });
+  await session("first", async ({api}) => {
+    assert.deepEqual((await api.get(...scope, imported.notebookId, imported.id)).note, imported);
+    assert.deepEqual((await api.get(...scope, latest.notebookId, latest.id)).note, latest);
+  });
+  const files = [new File(["[[散步/路线]]"], "索引.md"), new File([markdown], "路线.md")];
+  Object.defineProperty(files[0], "webkitRelativePath", { value: "周末/索引.md" });
+  Object.defineProperty(files[1], "webkitRelativePath", { value: "周末/散步/路线.md" });
+  const library = await session("library", async ({api, peer, call}) => {
+    await api.list(...scope, {});
+    const before = (await call(read)).data;
+    const preview = await api.importFolder(...scope, files);
+    assert.deepEqual((await call(read)).data, before);
+    await peer.importFolder(...scope, files, preview.digest);
+    const saved = (await call(read)).data;
+    assert.equal(saved.revision, before.revision + 1);
+    assert.equal(saved.state.books.length, 3);
+    assert.equal(saved.state.notes.length, 3);
+    const [index, route] = saved.state.notes;
+    assert.equal(index.content, "[散步/路线](zicode-note://" + route.notebookId + "/" + route.id + ")");
+    assert.equal(route.title, "中文笔记");
+    assert.deepEqual(route.tags, ["2026", "a # b"]);
+    assert.deepEqual(saved.state.notes[2], before.state.notes[0]);
+    await assert.rejects(api.importFolder(...scope, files, preview.digest), {code:"invalid_parameters"});
+    const reviewed = await api.importFolder(...scope, files);
+    const result = await api.importFolder(...scope, files, reviewed.digest, "skip");
+    assert.equal(result.skippedNotes, 2);
+    assert.deepEqual((await call(read)).data, saved);
+    return saved;
+  });
+  await session("library", async ({call}) => {
+    assert.deepEqual((await call(read)).data, library);
+  });
+  const text = await session("library", async ({api, peer, call}) => {
+    const file = new File([Buffer.from("\ufeff第一行\r\n第二行\n", "utf16le")], "小记.txt");
+    const {notebookId} = library.state.notes[1];
+    const report = await api.importExternal(...scope, file);
+    assert.equal(report.targetNotebooks.find(row => row.id === notebookId).title, "周末 / 散步");
+    const {note} = await peer.importExternal(...scope, file, report.digest, notebookId);
+    assert.equal(note.notebookId, notebookId);
+    assert.equal(note.content, "第一行\r\n第二行\n");
+    const saved = (await call(read)).data;
+    assert.equal(saved.revision, library.revision + 1);
+    assert.deepEqual(saved.state.books, library.state.books);
+    assert.deepEqual(saved.state.notes.slice(1), library.state.notes);
+    await assert.rejects(api.importExternal(...scope, file, report.digest, notebookId), {code:"invalid_parameters"});
+    assert.deepEqual((await call(read)).data, saved);
+    return saved;
+  });
+  await session("library", async ({call}) => {
+    assert.deepEqual((await call(read)).data, text);
+  });
+  console.log("Verified note size boundaries, concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown and library import");
 } finally {
   assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});

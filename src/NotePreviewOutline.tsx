@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
-import { findActiveOutlineId, type OutlineEntry } from "./notesLogic";
+import { findActiveOutlineId, type OutlineEntry } from "./note-outline";
+import { fitOutlineList, moveOutlineFocus, revealOutlineItem } from "./outline-list";
 
 export function NotePreviewOutline({
   entries,
@@ -12,13 +13,52 @@ export function NotePreviewOutline({
   onToggle: () => void;
 }) {
   const outlineListRef = useRef<HTMLOListElement | null>(null);
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
+  const destination = useRef<{ id: string; offset: number; distance: number } | null>(null);
   const [activeOutlineId, setActiveOutlineId] = useState<string | null>(null);
 
+  function dismiss() {
+    toggleRef.current?.focus({ preventScroll: true });
+    onToggle();
+  }
+
+  function jump(id: string) {
+    const heading = document.getElementById(id);
+    const list = outlineListRef.current;
+    if (!heading || !list) return;
+    const host = list.closest<HTMLElement>(".plugin-main-view");
+    if (host) {
+      const margin = Number.parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
+      const top = host.scrollTop + heading.getBoundingClientRect().top - host.getBoundingClientRect().top;
+      const offset = Math.max(0, Math.min(top - margin, host.scrollHeight - host.clientHeight));
+      destination.current = { id, offset, distance: Math.abs(host.scrollTop - offset) };
+    }
+    if (getComputedStyle(list).position === "absolute") dismiss();
+    setActiveOutlineId(id);
+    heading.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }
+
   useEffect(() => {
+    destination.current = null;
+    const list = outlineListRef.current;
+    if (!list) return;
+    const scrollHost = list.closest(".plugin-main-view");
     let frame = 0;
     const updateActive = () => {
       frame = 0;
-      const scrollHost = outlineListRef.current?.closest(".plugin-main-view");
+      fitOutlineList(list, scrollHost);
+      // Several headings near the end can share the same scroll position.
+      // Follow the chosen one there, until the reader scrolls away.
+      const target = destination.current;
+      if (target && scrollHost) {
+        const distance = Math.abs(scrollHost.scrollTop - target.offset);
+        if (distance > target.distance + 1) destination.current = null;
+        else if (distance <= 1) {
+          target.distance = 0;
+          setActiveOutlineId(target.id);
+          return;
+        } else target.distance = distance;
+      }
       const viewportTop = scrollHost?.getBoundingClientRect().top ?? 0;
       const items = entries.flatMap(({ id }) => {
         const heading = document.getElementById(id);
@@ -30,44 +70,42 @@ export function NotePreviewOutline({
       if (!frame) frame = requestAnimationFrame(updateActive);
     };
     updateActive();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onScroll) : null;
+    if (scrollHost) observer?.observe(scrollHost);
     // Scroll events do not bubble, but a capture-phase document listener
     // catches scrolls from any scrollable container (the app main view
     // scrolls internally, not the window).
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
+      observer?.disconnect();
       document.removeEventListener("scroll", onScroll, { capture: true } as EventListenerOptions);
       window.removeEventListener("resize", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
   }, [entries]);
 
-  useEffect(() => {
-    if (collapsed || !activeOutlineId) return;
+  useLayoutEffect(() => {
     const list = outlineListRef.current;
-    if (!list) return;
-    // Follow the active heading within the outline list without scrolling the article.
-    const listStyle = getComputedStyle(list);
-    const independentlyScrollable =
-      list.scrollHeight > list.clientHeight + 1 &&
-      (listStyle.overflowY === "auto" || listStyle.overflowY === "scroll");
-    if (!independentlyScrollable) return;
-    const item = Array.from(list.querySelectorAll<HTMLElement>("li[data-outline-id]")).find(
-      (entry) => entry.getAttribute("data-outline-id") === activeOutlineId,
-    );
-    if (!item) return;
-    const bounds = list.getBoundingClientRect();
-    const row = item.getBoundingClientRect();
-    if (row.top < bounds.top) list.scrollTop -= bounds.top - row.top;
-    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
+    if (collapsed || !list) return;
+    fitOutlineList(list, list.closest(".plugin-main-view"));
+    revealOutlineItem(list, list.querySelector('[aria-current="location"]'));
   }, [activeOutlineId, collapsed]);
 
   return (
-    <nav className="notes-outline" aria-label={t("Outline")}>
+    <nav className="notes-outline" aria-label={t("Outline")}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !collapsed) {
+          event.preventDefault();
+          event.stopPropagation();
+          dismiss();
+        }
+      }}>
       <div className="notes-outline-header">
         <h2>{t("Outline")}</h2>
         <button
           type="button"
+          ref={toggleRef}
           className="notes-outline-toggle"
           aria-expanded={!collapsed}
           aria-controls="notes-outline-list"
@@ -99,32 +137,7 @@ export function NotePreviewOutline({
         id="notes-outline-list"
         ref={outlineListRef}
         hidden={collapsed}
-        onKeyDown={(event) => {
-          const items = Array.from(
-            outlineListRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [],
-          );
-          if (items.length === 0) return;
-          if (event.key === "Home") {
-            event.preventDefault();
-            items[0]?.focus();
-            return;
-          }
-          if (event.key === "End") {
-            event.preventDefault();
-            items[items.length - 1]?.focus();
-            return;
-          }
-          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
-            return;
-          }
-          event.preventDefault();
-          const current = items.indexOf(document.activeElement as HTMLButtonElement);
-          const next =
-            event.key === "ArrowDown"
-              ? (current + 1) % items.length
-              : (current - 1 + items.length) % items.length;
-          items[next]?.focus();
-        }}
+        onKeyDown={moveOutlineFocus}
       >
         {entries.map((entry) => (
           <li
@@ -139,11 +152,7 @@ export function NotePreviewOutline({
               title={entry.text}
               translate="no"
               aria-current={entry.id === activeOutlineId ? "location" : undefined}
-              onClick={() =>
-                document
-                  .getElementById(entry.id)
-                  ?.scrollIntoView?.({ behavior: "smooth", block: "start" })
-              }
+              onClick={() => jump(entry.id)}
             >
               {entry.text}
             </button>

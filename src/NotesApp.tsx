@@ -1,13 +1,20 @@
 import { NotesSyncTab } from "@zicode/studio-sdk";
+import { IconWarning, NoteIconInput } from "./NoteIconInput";
+import { TagEditor } from "./TagEditor";
 import { NoteTagTree } from "./NoteTagTree";
 import { NoteFormatOverflow } from "./NoteFormatOverflow";
 import { NoteEditorToolbar, ToolbarButton } from "./NoteEditorToolbar";
 import { isTreeItemVisible } from "./tree-navigation";
 import { notebookSubtreeIds } from "./notebook-tree";
 import { isMissingNoteError } from "./note-reference";
+import { iconIssue, NoteFieldError, NoteSizeError, titleLimitMessage, titleTooLong } from "./note-text";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
+import { handleLinkSuggestionKey, NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
+import { useNoteLinkTargets } from "./note-link-targets";
+import { PendingNoteEditor } from "./PendingNoteEditor";
+import { restoreNewNoteFocus } from "./new-note";
 import { noteHtmlToMarkdown } from "./note-html-paste";
 import { colorMarkdownSelection } from "./note-markdown-color";
 import { applyMarkdownTextareaEdit, insertMarkdownBlock } from "@zicode/studio-sdk";
@@ -23,7 +30,7 @@ import { TrashView } from "./TrashView";
 
 export { markUnresolvedWikilinks, wikilinkMarkdown } from "./note-links";
 
-import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FirstRunGuide } from "@zicode/studio-sdk";
 import { getLocale, t } from "@zicode/studio-sdk";
 import { isImeComposing } from "@zicode/studio-sdk";
@@ -40,11 +47,8 @@ import {
 import { Select } from "@zicode/studio-sdk";
 import { NotesImportPreview, NoteTransferActions } from "./NoteTransferActions";
 import {
-  allTagSuggestions,
   buildChildrenByParent,
-  DEFAULT_NOTE_ICON,
   DEFAULT_NOTEBOOK_ICON,
-  EMOJI_GROUPS,
   estimateReadingMinutes,
   formatDate,
   formatRelativeTime,
@@ -52,12 +56,13 @@ import {
   type Note,
   type Notebook,
   stripMarkdown,
-  TAG_ICON_FALLBACK,
   tagIcon,
 } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
 
 export function NotesNav({ store }: { store: NotesStore }) {
+  useSyncExternalStore(subscribeNotesLocale, getLocale, getLocale);
+  const reviewing = store(state => !!state.externalImport || !!state.pendingNote);
   const query = store((state) => state.query);
   const setQuery = store((state) => state.setQuery);
   const selectMode = store((state) => state.selectMode);
@@ -141,7 +146,7 @@ export function NotesNav({ store }: { store: NotesStore }) {
   };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: arrow-key navigation container for the tree; items remain individually keyboard-activatable
-    <div className="notes-nav" ref={navRef} onKeyDown={handleNavKeydown}>
+    <div className="notes-nav" ref={navRef} inert={reviewing} onKeyDown={handleNavKeydown}>
       <div className="notes-search-wrap">
         <input
           type="search"
@@ -252,7 +257,7 @@ function NotebookSection({ store }: { store: NotesStore }) {
   const childrenByParent = buildChildrenByParent(snapshot.notebooks);
   const roots = childrenByParent.get(null) ?? [];
   return (
-    <NavSection title={t("Notebooks")} store={store} defaultExpanded actions={<>
+    <NavSection title="Notebooks" store={store} defaultExpanded actions={<>
       <IconAction className="notes-new-notebook" label={t("New notebook")} icon={ICONS.folderPlus}
         onClick={() => void store.getState().startNewNotebook()} />
       <IconAction className="notes-select-mode" label={t("Select")} pressed={selectMode} icon={ICONS.selectNotes}
@@ -491,6 +496,7 @@ function NotebookEditForm({ store, notebook }: { store: NotesStore; notebook: No
       className="notes-notebook-edit-form"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (iconIssue(icon)) return;
         setError(null);
         const form = event.currentTarget;
         const revision = draftRevision.current;
@@ -509,23 +515,9 @@ function NotebookEditForm({ store, notebook }: { store: NotesStore; notebook: No
     >
       <label htmlFor="notes-edit-icon">
         <span>{t("Icon")}</span>
-        <div className="notes-icon-box">
-          <EmojiPicker
-            onPick={(value) => edit(setIcon, value)}
-            label={t("Choose an icon")}
-            trigger={
-              <input
-                id="notes-edit-icon"
-                className="notes-field-input"
-                maxLength={8}
-                title={t("Choose an icon")}
-                value={icon}
-                onChange={(event) => edit(setIcon, event.target.value)}
-              />
-            }
-          />
-        </div>
+        <NoteIconInput id="notes-edit-icon" notebook value={icon} onChange={value => edit(setIcon, value)} />
       </label>
+      <IconWarning id="notes-edit-icon" value={icon} />
       <label className="notes-field">
         <span>{t("Notebook name")}</span>
         <input
@@ -558,7 +550,7 @@ function NotebookEditForm({ store, notebook }: { store: NotesStore; notebook: No
         <button
           type="submit"
           className="ui-button ui-button--primary"
-          disabled={loading}
+          disabled={loading || !!iconIssue(icon)}
           aria-busy={loading}
         >
           {t("Save notebook")}
@@ -568,166 +560,12 @@ function NotebookEditForm({ store, notebook }: { store: NotesStore; notebook: No
   );
 }
 
-function EmojiPicker({
-  onPick,
-  label,
-  trigger,
-}: {
-  onPick(emoji: string): void;
-  label: string;
-  trigger: React.ReactElement<{
-    onFocus?: (event: React.FocusEvent<HTMLElement>) => void;
-    onClick?: (event: React.MouseEvent<HTMLElement>) => void;
-    "aria-haspopup"?: string;
-    "aria-expanded"?: boolean;
-  }>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [category, setCategory] = useState(0);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const gridRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLElement | null>(null);
-  const restoringFocusRef = useRef(false);
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const picker = containerRef.current;
-      const anchor = picker?.closest(".notes-icon-box");
-      if (
-        picker &&
-        !picker.contains(event.target as Node) &&
-        !anchor?.contains(event.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const picker = containerRef.current;
-      if (!picker) return;
-      const focusables = Array.from(
-        picker.querySelectorAll<HTMLElement>("button:not([disabled])"),
-      );
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey) {
-        if (active === first || !picker.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !picker.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-      restoringFocusRef.current = true;
-      triggerRef.current?.focus();
-      window.setTimeout(() => {
-        restoringFocusRef.current = false;
-      }, 0);
-    };
-  }, [open]);
-  const emojis = EMOJI_GROUPS[category]?.[1] ?? [];
-  useEffect(() => {
-    if (!open) return;
-    gridRef.current
-      ?.querySelectorAll<HTMLButtonElement>(".notes-emoji-cell")[activeIndex]
-      ?.focus();
-  }, [open, activeIndex]);
-  const onGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (emojis.length === 0) return;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      event.preventDefault();
-      setActiveIndex((index) => (index + 1) % emojis.length);
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      event.preventDefault();
-      setActiveIndex((index) => (index - 1 + emojis.length) % emojis.length);
-    }
-  };
-  return (
-    <>
-      {cloneElement(trigger, {
-        "aria-haspopup": "dialog",
-        "aria-expanded": open,
-        onFocus: (event: React.FocusEvent<HTMLElement>) => {
-          triggerRef.current = event.currentTarget;
-          if (!restoringFocusRef.current) setOpen(true);
-        },
-        onClick: (event: React.MouseEvent<HTMLElement>) => {
-          triggerRef.current = event.currentTarget;
-          setOpen(true);
-        },
-      })}
-      {open ? (
-        <div ref={containerRef} className="notes-emoji-picker" role="dialog" aria-label={label}>
-          <div className="notes-emoji-tabs">
-            {EMOJI_GROUPS.map(([name], index) => (
-              <button
-                key={name}
-                type="button"
-                className={`notes-emoji-tab${index === category ? " active" : ""}`}
-                onClick={() => {
-                  setCategory(index);
-                  setActiveIndex(0);
-                  requestAnimationFrame(() => {
-                    gridRef.current
-                      ?.querySelector<HTMLButtonElement>(".notes-emoji-cell")
-                      ?.focus();
-                  });
-                }}
-              >
-                {t(name)}
-              </button>
-            ))}
-          </div>
-          <div
-            ref={gridRef}
-            className="notes-emoji-grid"
-            role="listbox"
-            aria-label={label}
-            onKeyDown={onGridKeyDown}
-          >
-            {emojis.map((emoji, index) => (
-              <button
-                key={emoji}
-                type="button"
-                role="option"
-                aria-selected={index === activeIndex}
-                className={`notes-emoji-cell${index === activeIndex ? " active" : ""}`}
-                tabIndex={index === activeIndex ? 0 : -1}
-                onClick={() => {
-                  onPick(emoji);
-                  setOpen(false);
-                }}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </>
-  );
-}
-
 function TagsSection({ store }: { store: NotesStore }) {
   const selectedTag = store((state) => state.selectedTag);
   const hasTags = store((state) => Boolean((state.snapshot.taggedNotes ?? state.snapshot.tags).length));
   if (!hasTags) return null;
   return (
-    <NavSection title={t("Tags")} store={store} defaultExpanded={Boolean(selectedTag)}>
+    <NavSection title="Tags" store={store} defaultExpanded={Boolean(selectedTag)}>
       <NoteTagTree store={store} />
     </NavSection>
   );
@@ -740,7 +578,7 @@ function DataManagementSection({ store }: { store: NotesStore }) {
     void store.getState().loadTrash();
   }, [store]);
   return (
-    <NavSection title={t("Data management")} store={store}>
+    <NavSection title="Data management" store={store}>
       {!isolated && <NavAction label={t("Notes cloud sync")} onClick={() => void store.getState().openSyncSettings()} />}
       <NoteTransferActions store={store} />
 
@@ -782,7 +620,9 @@ function NotesContentBody({ store }: { store: NotesStore }) {
   const query = store((state) => state.query);
   const snapshot = store((state) => state.snapshot);
   const hasImportPreview = store((state) => state.externalImport !== null);
+  const pendingNote = store(state => state.pendingNote);
 
+  if (pendingNote && (!selectedNote || mode !== "library")) return <PendingNoteEditor draft={pendingNote} />;
   if (hasImportPreview) return <NotesImportPreview store={store} />;
   if (mode === "new-notebook") return <NotebookForm store={store} />;
   if (mode === "capture") return <CaptureForm store={store} TagEditor={TagEditor} />;
@@ -794,7 +634,10 @@ function NotesContentBody({ store }: { store: NotesStore }) {
   if (loading && !selectedNote) {
     return <StateCard text={t("Loading notes…")} />;
   }
-  if (selectedNote) return <NoteEditor store={store} />;
+  if (selectedNote) return <>
+    {pendingNote && <PendingNoteEditor draft={pendingNote} />}
+    <NoteEditor store={store} hidden={!!pendingNote} />
+  </>;
   if ((selectedTag || sourceOnly || query.trim()) && snapshot.notes.length > 0) {
     return <FilterResultsView store={store} />;
   }
@@ -860,6 +703,7 @@ function NotebookForm({ store }: { store: NotesStore }) {
         className="notes-form"
         onSubmit={async (event) => {
           event.preventDefault();
+          if (iconIssue(icon)) return;
           setError(null);
           try {
             await store.getState().createNotebook(title, icon, parentId || null);
@@ -874,23 +718,9 @@ function NotebookForm({ store }: { store: NotesStore }) {
         </label>
         <label htmlFor="notes-new-icon">
           <span>{t("Icon")}</span>
-          <div className="notes-icon-box">
-            <EmojiPicker
-              onPick={setIcon}
-              label={t("Choose an icon")}
-              trigger={
-                <input
-                  id="notes-new-icon"
-                  className="notes-field-input"
-                  maxLength={8}
-                  title={t("Choose an icon")}
-                  value={icon}
-                  onChange={(event) => setIcon(event.target.value)}
-                />
-              }
-            />
-          </div>
+          <NoteIconInput id="notes-new-icon" notebook value={icon} onChange={setIcon} />
         </label>
+        <IconWarning id="notes-new-icon" value={icon} />
         <div className="notes-form-field">
           <span>{t("Parent notebook")}</span>
           <Select
@@ -912,172 +742,12 @@ function NotebookForm({ store }: { store: NotesStore }) {
           <button type="button" className="ui-button ui-button--secondary" onClick={() => store.getState().setMode("library")}>
             {t("Cancel")}
           </button>
-          <button type="submit" className="ui-button ui-button--primary" disabled={loading} aria-busy={loading}>
+          <button type="submit" className="ui-button ui-button--primary" disabled={loading || !!iconIssue(icon)} aria-busy={loading}>
             {t("Create notebook")}
           </button>
         </div>
       </form>
     </Panel>
-  );
-}
-
-function TagEditor({
-  store,
-  tags,
-  onChange,
-}: {
-  store: NotesStore;
-  tags: string[];
-  onChange(tags: string[]): void;
-}) {
-  const snapshotTags = store((state) => state.snapshot.tags);
-  const suggestionsId = useId();
-  const [input, setInput] = useState("");
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const composingRef = useRef(false);
-  const pool = allTagSuggestions(snapshotTags).filter(
-    (name) => !tags.includes(name) && (!input.trim() || name.toLowerCase().includes(input.trim().toLowerCase())),
-  );
-  const candidate = input.trim().replace(/^#/, "");
-  if (
-    candidate &&
-    pool.length === 0 &&
-    !tags.includes(candidate) &&
-    !pool.includes(candidate)
-  ) {
-    pool.unshift(candidate);
-  }
-  const visiblePool = pool.slice(0, 16);
-  const addTag = (value: string) => {
-    const name = String(value).trim().replace(/^#/, "");
-    if (!name || tags.includes(name)) return;
-    onChange([...tags, name]);
-    setInput("");
-    setShowSuggestions(false);
-    setActiveIndex(-1);
-  };
-  return (
-    <div className="notes-tag-editor">
-      <span className="notes-tag-input-icon">{TAG_ICON_FALLBACK}</span>
-      <div className="notes-tag-chips">
-        {tags.map((tag) => (
-          <span key={tag} className="notes-tag-chip" data-tag-chip={tag}>
-            <span className="notes-tag-chip-icon">{tagIcon(tag)}</span>
-            <span className="notes-tag-chip-name" translate="no">{tag}</span>
-            <button
-              type="button"
-              className="notes-tag-chip-remove"
-              title={t("Remove tag")}
-              aria-label={`${t("Remove tag")} ${tag}`}
-              onClick={() => onChange(tags.filter((entry) => entry !== tag))}
-            >
-              <Icon svg={ICONS.close} />
-            </button>
-          </span>
-        ))}
-      </div>
-      {tags.length > 0 ? (
-        <button
-          type="button"
-          className="notes-tag-clear-all"
-          title={t("Clear all")}
-          aria-label={t("Clear all")}
-          onClick={() => onChange([])}
-        >
-          {t("Clear all")}
-        </button>
-      ) : null}
-      <input
-        ref={inputRef}
-        className="notes-tag-input"
-        placeholder={t("Add tag")}
-        aria-label={t("Add tag")}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={showSuggestions && pool.length > 0}
-        aria-controls={suggestionsId}
-        aria-activedescendant={
-          activeIndex >= 0 ? `${suggestionsId}-option-${activeIndex}` : undefined
-        }
-        autoComplete="off"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        value={input}
-        onFocus={() => setShowSuggestions(true)}
-        onChange={(event) => {
-          setInput(event.target.value);
-          setActiveIndex(-1);
-        }}
-        onCompositionStart={() => {
-          composingRef.current = true;
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false;
-        }}
-        onKeyDown={(event) => {
-          if (isImeComposing(event, composingRef.current)) return;
-          if (event.key === "Enter" || event.key === ",") {
-            event.preventDefault();
-            if (activeIndex >= 0 && visiblePool[activeIndex]) {
-              addTag(visiblePool[activeIndex]);
-            } else if (input.trim()) {
-              addTag(input);
-            }
-          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            if (visiblePool.length === 0) return;
-            setShowSuggestions(true);
-            setActiveIndex((current) => {
-              if (current < 0) return event.key === "ArrowDown" ? 0 : visiblePool.length - 1;
-              const step = event.key === "ArrowDown" ? 1 : -1;
-              return (current + step + visiblePool.length) % visiblePool.length;
-            });
-          } else if (event.key === "Backspace" && !input && tags.length) {
-            onChange(tags.slice(0, -1));
-          } else if (event.key === "Escape") {
-            setShowSuggestions(false);
-            setActiveIndex(-1);
-            (event.target as HTMLInputElement).blur();
-          }
-        }}
-        onBlur={() => {
-          // Commit the typed tag synchronously so a concurrent action (such as
-          // clicking Save) sees it; otherwise the delayed commit would land
-          // after the save and lose the tag.
-          if (input.trim()) {
-            addTag(input);
-          } else {
-            window.setTimeout(() => setShowSuggestions(false), 120);
-          }
-        }}
-      />
-      {showSuggestions && pool.length > 0 ? (
-        <div id={suggestionsId} className="notes-tag-suggestions" role="listbox" aria-label={t("Add tag")}>
-          {visiblePool.map((name, index) => (
-            <button
-              key={name}
-              type="button"
-              className="notes-tag-suggestion"
-              role="option"
-              id={`${suggestionsId}-option-${index}`}
-              aria-selected={index === activeIndex}
-              onPointerDown={(event) => event.preventDefault()}
-              onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => {
-                addTag(name);
-                inputRef.current?.focus();
-              }}
-            >
-              <span className="notes-tag-chip-icon">{tagIcon(name)}</span>
-              <span>{name}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -1316,7 +986,7 @@ function backlinkKindLabel(kind: string): string {
   return kind;
 }
 
-function NoteEditor({ store }: { store: NotesStore }) {
+function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const isolated = store(state => state.isolated);
   const workflowBusy = store((state) => state.workflowBusy);
   const attachmentBusy = store((state) => state.attachmentTarget !== null);
@@ -1329,7 +999,6 @@ function NoteEditor({ store }: { store: NotesStore }) {
   const draftTags = store((state) => state.draftTags);
   const backlinks = store((state) => state.backlinks);
   const similarNotes = store((state) => state.similarNotes);
-  const snapshotNotes = store((state) => state.snapshot.notes);
   const preview = store((state) => state.preview);
   const dirty = store((state) => state.dirty);
   const saveState = store((state) => state.saveState);
@@ -1372,10 +1041,18 @@ function NoteEditor({ store }: { store: NotesStore }) {
     if (editorPosition.current?.noteKey !== noteKey) editorPosition.current = null;
   }, [noteKey]);
   const titleRef = useRef<HTMLInputElement | null>(null);
+  const titleHintId = useId();
+  const sizeHintId = useId();
+  const invalidSize = saveState === "failed" && error instanceof NoteSizeError;
+  const iconId = useId();
+  const invalidTitle = titleTooLong(draftTitle);
   const previewRef = useRef<HTMLElement | null>(null);
   const [outlineCollapsed, setOutlineCollapsed] = useState(true);
   const [linkQuery, setLinkQuery] = useState("");
   const [linkOpen, setLinkOpen] = useState(false);
+  const linkTargets = useNoteLinkTargets(store, preview
+    ? draftContent.includes("[[") || draftContent.includes("zicode-note://")
+    : linkOpen);
   const linkAnchor = useRef<{ noteKey: string; value: string; cursor: number } | null>(null);
   const [activeLinkIndex, setActiveLinkIndex] = useState(0);
   const composingRef = useRef(false);
@@ -1390,7 +1067,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
     const state = store.getState();
     if (state.dirty) state.scheduleAutosave();
   };
-  const editText = (patch: { title: string } | { content: string }) => {
+  const editText = (patch: { title: string } | { content: string } | { icon: string }) => {
     setDraft(patch);
     if (composingRef.current) store.getState().cancelAutosave();
   };
@@ -1414,8 +1091,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
   useLayoutEffect(() => {
     const title = titleRef.current;
     if (!focusTitleOnNextRender || !title) return;
-    title.focus();
-    title.select();
+    restoreNewNoteFocus(focusTitleOnNextRender, title, contentRef.current);
     store.setState({ focusTitleOnNextRender: false });
   }, [focusTitleOnNextRender, store]);
 
@@ -1454,16 +1130,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
     return () => document.removeEventListener("selectionchange", sync);
   }, [preview]);
 
-  const linkSuggestions = linkOpen
-    ? snapshotNotes
-        .filter((candidate) => candidate.id !== note.id)
-        .filter((candidate) => {
-          const needle = linkQuery.trim().toLowerCase();
-          return !needle || candidate.title.toLowerCase().includes(needle);
-        })
-        .sort((left, right) => left.title.localeCompare(right.title))
-        .slice(0, 8)
-    : [];
+  const linkListId = useId();
+  const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery, activeLinkIndex);
 
   const dismissLink = () => {
     linkAnchor.current = null;
@@ -1493,20 +1161,20 @@ function NoteEditor({ store }: { store: NotesStore }) {
     setActiveLinkIndex(0);
   };
 
-  const insertLink = (title: string) => {
+  const insertLink = (markdown: string) => {
     const textarea = contentRef.current;
     if (!textarea || !linkAtCaret(textarea)) { dismissLink(); return; }
     const { value, selectionStart: cursor } = textarea;
     const match = value.slice(0, cursor).match(/\[\[([^\]\n]*)$/);
     if (!match) return;
     const start = cursor - match[0].length;
-    const next = `${value.slice(0, start)}[[${title}]]${value.slice(cursor)}`;
+    const next = value.slice(0, start) + markdown + value.slice(cursor);
     setDraft({ content: next });
     dismissLink();
-    const cursorAfter = start + title.length + 4;
+    const cursorAfter = start + markdown.length;
     window.requestAnimationFrame(() => {
       const el = contentRef.current;
-      if (!el) return;
+      if (el !== textarea || el.value !== next) return;
       el.focus();
       el.setSelectionRange(cursorAfter, cursorAfter);
     });
@@ -1582,27 +1250,13 @@ function NoteEditor({ store }: { store: NotesStore }) {
   return (
     <>
       {editorLocked && <p className="ui-muted" role="status">{t("Finishing the note operation. Editing will resume shortly.")}</p>}
-    <section className="notes-editor" inert={editorLocked} aria-busy={editorLocked}>
-      <NoteEditorToolbar store={store} note={note} />
-      {error && saveState !== "failed" && <div className="notes-error-banner" role="alert">{error.message}</div>}
+    <section className={hidden ? undefined : "notes-editor"} hidden={hidden} inert={editorLocked || hidden} aria-busy={editorLocked}>
+      {!hidden && <NoteEditorToolbar store={store} note={note} />}
+      {error && (saveState !== "failed" || invalidSize) &&
+        <div className="notes-error-banner" id={invalidSize ? sizeHintId : undefined} role="alert">{error.message}</div>}
       <div className="notes-title-row">
-        <div className="notes-icon-box">
-          <EmojiPicker
-            onPick={(emoji) => setDraft({ icon: emoji })}
-            label={t("Choose an icon")}
-            trigger={
-              <input
-                className="notes-icon-input"
-                value={draftIcon}
-                placeholder={DEFAULT_NOTE_ICON}
-                maxLength={8}
-                aria-label={t("Icon")}
-                title={t("Choose an icon")}
-                onChange={(event) => setDraft({ icon: event.target.value })}
-              />
-            }
-          />
-        </div>
+        <NoteIconInput key={noteKey} hidden={hidden} id={iconId} value={draftIcon} onChange={icon => editText({ icon })}
+          onCompositionStart={startComposition} onCompositionEnd={endComposition} />
         <input
           ref={titleRef}
           className="notes-title-input"
@@ -1612,7 +1266,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
           enterKeyHint="next"
           autoComplete="off"
           autoCapitalize="sentences"
-          maxLength={200}
+          aria-invalid={invalidTitle || undefined}
+          aria-describedby={invalidTitle ? titleHintId : undefined}
           spellCheck
           onChange={(event) => editText({ title: event.target.value })}
           onCompositionStart={startComposition}
@@ -1620,6 +1275,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
           onKeyDown={(event) => {
             if (isImeComposing(event.nativeEvent, composingRef.current)) return;
             if (event.key === "Enter" && !preview) {
+              event.preventDefault();
               contentRef.current?.focus();
             } else if (event.key === "Escape") {
               event.preventDefault();
@@ -1629,7 +1285,10 @@ function NoteEditor({ store }: { store: NotesStore }) {
         />
         <PinButton store={store} note={note} />
       </div>
+      <IconWarning id={iconId} value={draftIcon} />
+      {invalidTitle && <div className="notes-error-banner" id={titleHintId} role="alert">{titleLimitMessage()}</div>}
       <TagEditor
+        key={`tags-${noteKey}`}
         store={store}
         tags={draftTags}
         onChange={(tags) => setDraft({ tags })}
@@ -1830,6 +1489,7 @@ function NoteEditor({ store }: { store: NotesStore }) {
           key={noteKey}
           articleRef={previewRef}
           content={draftContent}
+          notes={linkTargets}
           notebookId={note.notebookId}
           outlineCollapsed={outlineCollapsed}
           store={store}
@@ -1843,6 +1503,11 @@ function NoteEditor({ store }: { store: NotesStore }) {
         <textarea
           ref={attachContent}
           className="notes-content-input"
+          aria-autocomplete="list"
+          aria-controls={linkSuggestions.total ? linkListId : undefined}
+          aria-activedescendant={linkSuggestions.total ? linkListId + "-" + linkSuggestions.active : undefined}
+          aria-invalid={invalidSize || undefined}
+          aria-describedby={invalidSize ? sizeHintId : undefined}
           value={draftContent}
           placeholder={t("Write Markdown…")}
           aria-label={t("Note content")}
@@ -1914,21 +1579,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
               } else {
                 (event.target as HTMLTextAreaElement).blur();
               }
-            } else if (suggestionAtCaret && linkSuggestions.length > 0 && event.key === "ArrowDown") {
+            } else if (suggestionAtCaret && handleLinkSuggestionKey(event, linkSuggestions, setActiveLinkIndex, insertLink)) {
               event.preventDefault();
-              setActiveLinkIndex((current) => (current + 1) % linkSuggestions.length);
-            } else if (suggestionAtCaret && linkSuggestions.length > 0 && event.key === "ArrowUp") {
-              event.preventDefault();
-              setActiveLinkIndex(
-                (current) => (current - 1 + linkSuggestions.length) % linkSuggestions.length,
-              );
-            } else if (
-              suggestionAtCaret &&
-              linkSuggestions.length > 0 &&
-              (event.key === "Tab" || event.key === "Enter")
-            ) {
-              event.preventDefault();
-              insertLink(linkSuggestions[activeLinkIndex]?.title ?? linkSuggestions[0].title);
             } else if (
               event.key === "Enter" &&
               !event.shiftKey &&
@@ -2027,33 +1679,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
             }
           }}
         ></textarea>
-        {linkOpen && linkSuggestions.length > 0 ? (
-          <div
-            className="notes-link-suggestions"
-            role="listbox"
-            aria-label={t("Link to note")}
-          >
-            {linkSuggestions.map((suggestion, index) => (
-              <button
-                key={suggestion.id}
-                type="button"
-                className={`notes-link-suggestion${
-                  index === activeLinkIndex ? " is-active" : ""
-                }`}
-                role="option"
-                aria-selected={index === activeLinkIndex}
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => setActiveLinkIndex(index)}
-                onClick={() => insertLink(suggestion.title)}
-              >
-                <span className="notes-link-suggestion-icon" aria-hidden="true">
-                  {suggestion.icon || DEFAULT_NOTE_ICON}
-                </span>
-                <span translate="no">{suggestion.title}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <NoteLinkSuggestions id={linkListId} suggestions={linkSuggestions}
+          highlight={setActiveLinkIndex} choose={insertLink} />
         </>
       )}
       {(editorConflict || (editorCopyPaused && !editorLocked)) && dirty ? (
@@ -2072,7 +1699,8 @@ function NoteEditor({ store }: { store: NotesStore }) {
           </span>
         </div>
       ) : null}
-      {saveState === "failed" && error && <div className="notes-error-banner" role="alert">{error.message}</div>}
+      {saveState === "failed" && error && !(error instanceof NoteFieldError) &&
+        <div className="notes-error-banner" role="alert">{error.message}</div>}
       <footer className="notes-editor-footer">
         {pasteNotice?.noteKey === noteKey && <p className="ui-muted" role="status">{pasteNotice.message}</p>}
         <p className="notes-editor-stats">

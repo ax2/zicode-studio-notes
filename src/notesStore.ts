@@ -8,11 +8,15 @@ import { createNoteDraftRecovery, type NoteRecoveryState } from "./draft-recover
 import { createNoteDraftRepository, type NoteDraftRepository } from "./draft-repository";
 import { createEditorConflict } from "./editor-conflict";
 import { orderNotebooks, readNotebookLayout, reorderNotebooks, writeNotebookLayout } from "./notebook-layout";
+import { revealNotebook } from "./notebook-tree";
 import { createEditorMutations } from "./editor-mutations";
 import { createEditorNavigation } from "./editor-navigation";
+import { createNewNoteAction, type NewNoteCaret, type PendingNote } from "./new-note";
 import { createNoteEditorSave, editorFingerprint } from "./editor-save";
+import { NoteFieldError, noteFieldIssue, NoteSizeError } from "./note-text";
 import { createEditorTransition } from "./editor-transition";
 import { notesImportError } from "./import-errors";
+import { linkLookup } from "./note-link-targets";
 import { createNoteRelationships, watchNoteRelationshipSelection } from "./note-relationships";
 import { isMissingNoteError, matchesNoteReference } from "./note-reference";
 import { createNoteShortcuts, type NoteShortcutState } from "./note-shortcuts";
@@ -47,22 +51,29 @@ export interface ExternalNotesPreview {
     noteCount: number;
     attachmentCount: number;
     titleExists: boolean;
+    entries?: Array<{ title: string; snippet: string }>;
     conflicts?: Array<{
       title: string;
       sameTitle: boolean;
       sameContent: boolean;
+      candidateCount?: number;
       existingNotebook: string;
       existingTitle: string;
     }> | null;
   }>;
   warnings: string[];
   duplicateReviewIncomplete?: boolean;
-  targetNotebooks?: Pick<Notebook, "id" | "title">[];
+  ambiguousLinks?: boolean;
+  sample?: { title: string; text: string };
+  targetNotebooks?: Array<Pick<Notebook, "id" | "title"> & {
+    risk?: { sameTitle: number; sameContent: number };
+  }>;
 }
 
 interface ExternalNotesSelection {
   source: File | File[];
   name: string;
+  locale: string;
   report: ExternalNotesPreview;
 }
 
@@ -184,6 +195,8 @@ export interface ProjectInfo {
 
 export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   readonly isolated: boolean;
+  readonly canImportFile: boolean;
+  readonly canImportFolder: boolean;
   workflowBusy: NoteWorkflow | null;
   canDeactivate(): Promise<boolean>;
   openSource?: (url: string) => Promise<void>;
@@ -201,6 +214,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   getWorkspaceId(): string;
   loadSummaryModels(): Promise<ModelToolChoice[]>;
   snapshot: NotesSnapshot;
+  linkLookup?: ReturnType<typeof linkLookup>;
   project: ProjectInfo | null;
   selectedNotebookId: string | null;
   selectedNote: Note | null;
@@ -224,7 +238,8 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   selectedTag: string | null;
   sourceOnly: boolean;
   sortMode: "updated" | "title";
-  focusTitleOnNextRender: boolean;
+  focusTitleOnNextRender: boolean | NewNoteCaret;
+  pendingNote: PendingNote | null;
   editingNotebookId: string | null;
   recentNoteIds: string[];
   recentNotes: NoteSummary[];
@@ -243,6 +258,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   draftIcon: string;
   draftContent: string;
   draftTags: string[];
+  pendingTag: { invalid: boolean; commit(): boolean } | null;
   backlinks: NoteBacklink[];
   similarNotes: SimilarNote[];
   saveDisabled: boolean;
@@ -306,9 +322,10 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   exportAllBackup(): Promise<void>;
   importBackup(): Promise<void>;
   importAllBackup(): Promise<void>;
-  selectExternalImport(): Promise<void>;
+  selectExternalImport(kind?: "document" | "evernote"): Promise<void>;
   openAssociatedFile(file: File): Promise<void>;
   selectFolderImport(): Promise<void>;
+  refreshExternalImport(): Promise<void>;
   commitExternalImport(targetNotebookId?: string, strategy?: "skip"): Promise<void>;
   cancelExternalImport(): void;
   downloadNote(): Promise<void>;
@@ -391,6 +408,8 @@ export function createNotesStore(options: NotesStoreOptions) {
     shortcuts = createNoteShortcuts({ get, set, capture: operationScope.capture, gateway, repository: options.shortcutRepository ?? createShortcutRepository(), notify });
     return {
     isolated: options.isolated === true,
+    canImportFile: !!gateway.importExternal,
+    canImportFolder: !!gateway.importFolder,
     ...recovery.actions,
     ...shortcuts.actions,
     ...createWebCapture({ get, set, gateway, capture: operationScope.capture, guard, notify, localize: localizeNotesHostError }),
@@ -401,6 +420,9 @@ export function createNotesStore(options: NotesStoreOptions) {
     attachmentTarget: null,
     editorLocked: false,
     ...createEditorNavigation({ get, set, gateway, guard, notify, localize: localizeNotesHostError }),
+    pendingNote: null,
+    newNote: createNewNoteAction({ get, set, gateway, guard, capture: operationScope.capture,
+      retain: recovery.retainNewNote, localize: localizeNotesHostError }),
     ...createEditorMutations({ get, set, gateway, guard, capture: operationScope.capture, notify, confirmDelete, moveShortcuts: shortcuts.moved, localize: localizeNotesHostError }),
     transferBusy: false,
     restoreError: null,
@@ -449,6 +471,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     draftIcon: "",
     draftContent: "",
     draftTags: [],
+    pendingTag: null,
     relationshipLoading: false, relationshipError: null, relationshipIncomplete: false,
     backlinks: [],
     similarNotes: [],
@@ -487,7 +510,7 @@ export function createNotesStore(options: NotesStoreOptions) {
         const selectionChanged = live.selectedNote?.id !== state.selectedNote?.id || live.selectedNote?.notebookId !== state.selectedNote?.notebookId;
         // A filtered or bounded list cannot prove that the open note was deleted.
         if (!((preserveSelection || selectionChanged) && selectedNote)) {
-          if (!live.dirty) selectedNote = null;
+          if (!live.dirty && !live.pendingTag) selectedNote = null;
         }
         let ranks = live.notebookOrder;
         const freshOrder = orderIdleAtStart && !ordering.pending && orderRevision === ordering.revision && snapshot.notebookOrder !== undefined;
@@ -496,7 +519,8 @@ export function createNotesStore(options: NotesStoreOptions) {
           ranks = snapshot.notebookOrder ?? readNotebookLayout(layoutScope()).notebookOrder;
         }
         snapshot.notebooks = orderNotebooks(snapshot.notebooks, ranks);
-        set({ snapshot, selectedNotebookId, selectedNote, notebookOrder: ranks });
+        set({ snapshot, selectedNotebookId, selectedNote, notebookOrder: ranks,
+          linkLookup: linkLookup(snapshot, state, gateway, scope) });
         if (freshOrder && ordering.saved === null && !ordering.triedMigration && ranks.some(id => snapshot.notebooks.some(book => book.id === id))) {
           ordering.triedMigration = true;
           persistOrder(snapshot.notebooks.map(book => book.id));
@@ -506,8 +530,8 @@ export function createNotesStore(options: NotesStoreOptions) {
         const canRefreshEditor = () => {
           const currentState = get();
           return current() && selection === noteSelectionSequence && view === editorViewRevision &&
-            !currentState.dirty && !currentState.editorLocked && !currentState.transferBusy &&
-            !currentState.attachmentTarget && !currentState.editorConflict &&
+            !currentState.dirty && !currentState.editorLocked && !currentState.transferBusy && !currentState.pendingNote &&
+            !currentState.pendingTag && !currentState.attachmentTarget && !currentState.editorConflict &&
             editorFingerprint(currentState) === editor &&
             currentState.selectedNote === state.selectedNote &&
             currentState.selectedNote?.id === state.selectedNote?.id &&
@@ -549,7 +573,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     },
 
     async selectNote(summary) {
-      if (get().editorLocked) return;
+      if (get().editorLocked || get().pendingNote || get().pendingTag?.invalid) return;
       const scope = operationScope.capture();
       const request = ++noteSelectionSequence;
       const view = editorViewRevision;
@@ -557,7 +581,7 @@ export function createNotesStore(options: NotesStoreOptions) {
       const sameView = () => current() && view === editorViewRevision;
       await get().saveEditor(true);
       if (!sameView()) return;
-      if (get().dirty || get().editorLocked) { set({ loading: false }); return; }
+      if (get().dirty || get().editorLocked || get().pendingTag) { set({ loading: false }); return; }
       const editor = editorFingerprint(get());
       set({ loading: true, error: null });
       try {
@@ -568,7 +592,7 @@ export function createNotesStore(options: NotesStoreOptions) {
           summary.id,
         );
         if (!sameView() || get().editorLocked) return;
-        if (get().dirty || editorFingerprint(get()) !== editor) {
+        if (get().dirty || get().pendingTag || editorFingerprint(get()) !== editor) {
           set({ error: new Error(t("The editor changed while opening a note. Save your edits and open the link again.")) });
           return;
         }
@@ -580,6 +604,8 @@ export function createNotesStore(options: NotesStoreOptions) {
         set({
           selectedNote: note,
           selectedNotebookId: note.notebookId,
+          expandedNotebookIds: revealNotebook(get().snapshot.notebooks, note.notebookId, get().expandedNotebookIds),
+          expandedNavSections: new Map(get().expandedNavSections).set("Notebooks", true),
           dirty: false,
           preview: true,
           mode: "library",
@@ -594,9 +620,6 @@ export function createNotesStore(options: NotesStoreOptions) {
             detail: { open: false },
           }),
         );
-        const expanded = new Set(get().expandedNotebookIds);
-        expanded.add(note.notebookId);
-        set({ expandedNotebookIds: expanded });
         get().syncDraftFromNote();
         return note;
       } catch (error) {
@@ -747,7 +770,10 @@ export function createNotesStore(options: NotesStoreOptions) {
 
     setDraft(patch) {
       if (get().editorLocked) return;
+      const corrected = get().error instanceof NoteFieldError &&
+        !noteFieldIssue(patch.title ?? get().draftTitle, patch.icon ?? get().draftIcon, patch.content ?? get().draftContent);
       set({
+        ...(corrected && { error: null, saveState: "dirty" }),
         draftTitle: patch.title ?? get().draftTitle,
         draftIcon: patch.icon ?? get().draftIcon,
         draftContent: patch.content ?? get().draftContent,
@@ -847,7 +873,8 @@ export function createNotesStore(options: NotesStoreOptions) {
       set({
         backlinks: [], similarNotes: [], relationshipLoading: false, relationshipError: null, relationshipIncomplete: false,
         mode: "library", editingNotebookId: null, summaryModel: null, capturing: false,
-        query: "", selectedTag: null, sourceOnly: false, ...readNotebookLayout(layoutScope()),
+        pendingNote: null, focusTitleOnNextRender: false,
+        query: "", selectedTag: null, sourceOnly: false, linkLookup: undefined, ...readNotebookLayout(layoutScope()),
         trash: [], trashLoading: false, trashBusy: false, trashLoaded: false, trashError: null,
         workflowBusy: null, attachmentTarget: null, editorLocked: false, transferBusy: false, restoreError: null, externalImport: null, saveState: "idle", saveDisabled: true,
         selectedNote: null, selectedNotebookId: null, selectedNoteIds: [], selectMode: false, snapshot: { notebooks: [], notes: [], tags: [] },
@@ -885,7 +912,7 @@ export function createNotesStore(options: NotesStoreOptions) {
   });
   stopEditorViewWatch = store.subscribe((state, previous) => {
     // Returning to the same panel cannot revive a read started before leaving it.
-    if (state.mode !== previous.mode) editorViewRevision += 1;
+    if (state.mode !== previous.mode || state.pendingNote?.id !== previous.pendingNote?.id) editorViewRevision += 1;
   });
   stopDraftWatch = store.subscribe((state, previous) => recovery.observe(state, previous));
   stopDraftLifecycle = recovery.listen();
@@ -916,6 +943,8 @@ function ambiguousNoteError() {
 // user-facing ones to the active locale so the Chinese UI never shows raw
 // English sentences.
 export function localizeNotesHostError(error: unknown): Error {
+  // Preserve field-specific guidance and identity before generic SDK substitutions.
+  if (error instanceof NoteFieldError) return error;
   const runtimeClosed = localizeHostError(error);
   if (runtimeClosed !== error) return runtimeClosed;
   if (!(error instanceof Error)) return new Error(String(error));
@@ -923,6 +952,10 @@ export function localizeNotesHostError(error: unknown): Error {
   const importError = notesImportError(error);
   if (importError) return importError;
   const code = (error as Error & { code?: string }).code;
+  if (code === "payload_too_large" && error.message === "Note exceeds the 1 MiB limit")
+    return new NoteSizeError();
+  if (code === "storage_unavailable" && error.message === code)
+    return Object.assign(new Error(t("Local storage is unavailable. Check your notes before trying again.")), { code });
   if (code === "reference_ambiguous") return ambiguousNoteError();
   if (code === "notebook_order_changed") return new Error(t("Notebook order changed. Reload the notebooks before trying again."));
   if (code === "version_conflict") return Object.assign(new Error(t("This note changed elsewhere. Reload the saved version; your edits will stay in local recovery.")), { code });

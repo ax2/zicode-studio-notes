@@ -14,7 +14,12 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { color: var(--text-primary); background: var(--bg-solid); margin: 0; height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+body {
+  color: var(--text-primary); background: var(--bg-solid); margin: 0; height: 100dvh;
+  display: grid; grid-template-rows: auto 1fr;
+  /* Long titles in the directory must not set the minimum width of the entire shell. */
+  grid-template-columns: minmax(0, 1fr);
+}
 #shell { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
 #shell > strong { font-size: 18px; }
 #mode { color: var(--text-secondary); font-size: 13px; }
@@ -37,6 +42,8 @@ h2, h3 { margin: 0; }
   #directory { width: 100%; max-height: 24vh; }
   #shell { gap: 6px; }
   #app { min-height: 0; }
+  /* The stacked directory and a wrapping header reduce the usable editor height. */
+  #app:has(.notes-link-pages) { container-type: size; }
 }
 :root {
   --app-content-max-width: 980px; --bg: var(--bg-solid); --bg-glass-hover: var(--accent-subtle);

@@ -59,6 +59,14 @@ export function createNoteDraftRecovery({
     globalThis.crypto?.randomUUID?.() ??
     `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
   const writer = randomId();
+  function incoming(scope: string, { title, content }: { title: string; content: string }): NoteDraft {
+    const id = JSON.stringify([scope, writer, "incoming", randomId()]);
+    return {
+      incoming: true, id, revision: randomId(), scope, updatedAt: new Date().toISOString(),
+      note: { id, notebookId: "", title, content: "", tags: [] },
+      title, icon: "📝", content, tags: [],
+    };
+  }
   let owner = capture();
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -142,6 +150,17 @@ export function createNoteDraftRecovery({
       timer = null;
       void flush();
     }, 250);
+  }
+  // Before a workspace switch the owner still points at the originating workspace.
+  function retainNewNote() {
+    const input = get().pendingNote;
+    if (!input || !(input.title || input.content) || !owner.workspaceId) return;
+    const draft = incoming(draftScope(owner), input);
+    memory.set(draft.id, draft);
+    pending.set(draft.id, draft);
+    set({ recoveryPending: true });
+    show();
+    void flush();
   }
   async function persistPending(draft: NoteDraft) {
     const edit = incomingEdits.get(draft.id);
@@ -419,12 +438,8 @@ export function createNoteDraftRecovery({
       if (disposed || !scope.workspaceId || !scope.isCurrent() || !isCurrent() ||
           typeof input.title !== "string" || typeof input.content !== "string" ||
           new TextEncoder().encode(input.content).length > 128 * 1024) throw new Error("incoming_draft_unavailable");
-      const id = JSON.stringify([draftScope(scope), writer, "incoming", randomId()]);
-      const draft: NoteDraft = {
-        incoming: true, id, revision: randomId(), scope: draftScope(scope), updatedAt: new Date().toISOString(),
-        note: { id, notebookId: "", title: input.title, content: "", tags: [] },
-        title: input.title, icon: "📝", content: input.content, tags: [],
-      };
+      const draft = incoming(draftScope(scope), input);
+      const { id } = draft;
       if (!scope.isCurrent() || !isCurrent()) throw new Error("incoming_draft_unavailable");
       // Do not modify the open editor or claim success before durable storage.
       await repository.put(draft);
@@ -541,7 +556,9 @@ export function createNoteDraftRecovery({
         }
       }
     },
+    retainNewNote,
     switchTarget() {
+      retainNewNote();
       remember(get());
       void flush();
       owner = capture();
@@ -619,6 +636,7 @@ export function createNoteDraftRecovery({
       };
     },
     destroy() {
+      retainNewNote();
       remember(get());
       void flush();
       disposed = true;

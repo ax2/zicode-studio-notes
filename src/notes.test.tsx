@@ -254,7 +254,7 @@ describe("notes logic", () => {
     expect(conversationNoteTitle("# Heading\nBody")).toBe("Heading");
     expect(conversationNoteTitle("## Deep heading\nBody")).toBe("Deep heading");
     expect(noteFrontmatter("Roadmap", ["plugin"])).toContain('title: "Roadmap"');
-    expect(noteFrontmatter("Roadmap", ["plugin"])).toContain("  - plugin");
+    expect(noteFrontmatter("Roadmap", ["plugin"])).toContain('tags: ["plugin"]');
     expect(noteFrontmatter("Roadmap", [])).not.toContain("tags:");
     expect(noteFrontmatter("Roadmap", [], "https://example.com/article")).toContain(
       'source: "https://example.com/article"',
@@ -3332,7 +3332,7 @@ describe("notes React components", () => {
     },
   );
 
-  it("caps the note title length to the backend limit", async () => {
+  it("checks the title limit in Unicode code points without clipping the input", async () => {
     const store = storeWithGateway();
     await store.getState().load();
     await store.getState().selectNote(SNAPSHOT.notes[0]);
@@ -3340,7 +3340,15 @@ describe("notes React components", () => {
     const titleInput = document.querySelector(
       ".notes-title-input",
     ) as HTMLInputElement;
-    expect(titleInput.getAttribute("maxlength")).toBe("200");
+    expect(titleInput.hasAttribute("maxlength")).toBe(false);
+    const title = "湖".repeat(199) + "🌻";
+    fireEvent.change(titleInput, { target: { value: title } });
+    expect(titleInput.getAttribute("aria-invalid")).not.toBe("true");
+    fireEvent.change(titleInput, { target: { value: title + "雨" } });
+    expect(titleInput.value).toBe(title + "雨");
+    expect(titleInput.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(titleInput.getAttribute("aria-describedby")!)?.textContent).toContain("200");
+    store.getState().destroy();
   });
 
   it("switches to preview mode and renders markdown", async () => {
@@ -4060,7 +4068,7 @@ describe("notes React components", () => {
     expect(iconInput?.getAttribute("aria-haspopup")).toBe("dialog");
     iconInput?.focus();
     await waitFor(() =>
-      expect(container.querySelector(".notes-emoji-picker")).toBeTruthy(),
+      expect(document.querySelector(".notes-emoji-picker")).toBeTruthy(),
     );
     expect(iconInput?.getAttribute("aria-expanded")).toBe("true");
     await waitFor(() =>
@@ -4071,7 +4079,7 @@ describe("notes React components", () => {
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
     await waitFor(() =>
-      expect(container.querySelector(".notes-emoji-picker")).toBeNull(),
+      expect(document.querySelector(".notes-emoji-picker")).toBeNull(),
     );
     expect(document.activeElement).toBe(iconInput);
   });
@@ -4086,11 +4094,11 @@ describe("notes React components", () => {
     ) as HTMLInputElement | null;
     iconInput?.focus();
     await waitFor(() =>
-      expect(container.querySelector(".notes-emoji-picker")).toBeTruthy(),
+      expect(document.querySelector(".notes-emoji-picker")).toBeTruthy(),
     );
     const focusables = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        ".notes-emoji-picker button:not([disabled])",
+      document.querySelectorAll<HTMLElement>(
+        '.notes-emoji-picker button:not([disabled]):not([tabindex="-1"])',
       ),
     );
     expect(focusables.length).toBeGreaterThan(1);

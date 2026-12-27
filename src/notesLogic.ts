@@ -43,6 +43,8 @@ export interface Notebook {
 }
 
 export interface NotesSnapshot {
+  /** Unfiltered titles in this workspace, independent of the visible list and tag index. */
+  linkTargets?: NoteSummary[];
   taggedNotes?: Pick<NoteSummary, "id" | "notebookId" | "title" | "tags">[];
   repairNotebookIds?: string[];
   notebookOrder?: string[] | null;
@@ -820,57 +822,7 @@ export interface HighlightSegment {
   match: boolean;
 }
 
-export interface OutlineEntry {
-  id: string;
-  level: number;
-  text: string;
-}
-
-/**
- * Assign stable ids to h1-h3 headings inside a rendered preview and return
- * the heading outline. Duplicate headings get unique ids via an occurrence
- * suffix.
- */
-export function buildHeadingOutline(root: ParentNode): OutlineEntry[] {
-  const headings = Array.from(root.querySelectorAll("h1, h2, h3")) as HTMLElement[];
-  const seen = new Map<string, number>();
-  return headings.map((heading) => {
-    const raw = (heading.textContent ?? "").trim();
-    const base =
-      raw
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}\s-]/gu, "")
-        .replace(/\s+/g, "-")
-        .slice(0, 60) || "heading";
-    const occurrence = seen.get(base) ?? 0;
-    seen.set(base, occurrence + 1);
-    const id = `note-h-${occurrence === 0 ? base : `${base}-${occurrence + 1}`}`;
-    heading.id = id;
-    return { id, level: Number(heading.tagName.slice(1)), text: raw };
-  });
-}
-
-export const NOTE_PREVIEW_READING_LINE = 80;
-
-/**
- * Pick the outline entry whose heading is currently nearest the reading line
- * (default 80px from the viewport top). Falls back to the first entry when no
- * heading has crossed the line yet.
- */
-export function findActiveOutlineId(
-  items: Array<{ id: string; top: number }>,
-  viewportTop: number,
-  line = NOTE_PREVIEW_READING_LINE,
-): string | null {
-  if (items.length === 0) return null;
-  let active: { id: string; top: number } | null = null;
-  for (const item of items) {
-    if (item.top <= viewportTop + line) {
-      if (!active || item.top >= active.top) active = item;
-    }
-  }
-  return active?.id ?? items[0].id;
-}
+export { buildHeadingOutline, findActiveOutlineId, NOTE_PREVIEW_READING_LINE, type OutlineEntry } from "./note-outline";
 
 /** Split `text` into highlighted/normal segments for a case-insensitive query. */
 export function highlightSegments(text: string, query: string): HighlightSegment[] {
@@ -896,23 +848,8 @@ export function highlightSegments(text: string, query: string): HighlightSegment
   return segments;
 }
 
-export function conversationNoteTitle(value: string): string {
-  const line = String(value)
-    .split(/\r?\n/)
-    .map((part) => part.trim())
-    .filter(Boolean)[0];
-  if (!line) return t("Conversation");
-  const title = line.replace(/^#{1,6}\s+/, "");
-  return title.length > 60 ? `${title.slice(0, 60)}…` : title;
-}
-
-export function safeFileName(value: string): string {
-  return String(value || "notes")
-    .replace(/[\\/:*?"<>|]+/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120);
-}
+export { conversationNoteTitle } from "./note-text";
+export { safeFileName } from "./note-file-name";
 
 export function stripMarkdown(text: string): string {
   return String(text || "")
@@ -940,10 +877,8 @@ export function sortNotesByRelevance<T extends { title: string }>(notes: T[], qu
 /** Minimal YAML frontmatter for a portable single-note Markdown export. */
 export function noteFrontmatter(title: string, tags: string[], source?: string): string {
   const lines = ["---", `title: ${JSON.stringify(title)}`];
-  if (tags.length > 0) {
-    lines.push("tags:");
-    for (const tag of tags) lines.push(`  - ${tag}`);
-  }
+  // A JSON string array is also a YAML flow sequence, even for tags like "true" or "a # b".
+  if (tags.length > 0) lines.push(`tags: ${JSON.stringify(tags)}`);
   if (source) {
     lines.push(`source: ${JSON.stringify(source)}`);
   }

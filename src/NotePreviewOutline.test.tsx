@@ -80,6 +80,75 @@ describe("note preview outline", () => {
     expect(document.activeElement).toBe(first);
   });
 
+  it("returns focus and dismisses the compact list on selection or Escape", () => {
+    render(<OutlineFixture />);
+    const outline = within(screen.getByRole("navigation", { name: t("Outline") }));
+    const toggle = outline.getByRole("button", { expanded: true });
+    const list = outline.getByRole("list");
+    list.style.position = "absolute";
+    const heading = screen.getByRole("heading", { name: "Next heading" });
+    const scroll = vi.fn();
+    heading.scrollIntoView = scroll;
+    const last = outline.getByRole("button", { name: "Next heading" });
+    last.focus();
+    fireEvent.keyDown(last, { key: "Escape" });
+    expect(list.hidden).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+    expect(scroll).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    last.focus();
+    fireEvent.click(last);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(list.hidden).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it("marks the chosen visible heading at the bottom and follows manual scrolling again", async () => {
+    render(<div className="plugin-main-view"><OutlineFixture /></div>);
+    const host = screen.getByRole("article").parentElement!;
+    Object.defineProperties(host, { clientHeight: { value: 500 }, scrollHeight: { value: 900 } });
+    host.scrollTop = 400;
+    const outline = within(screen.getByRole("navigation", { name: t("Outline") }));
+    const list = outline.getByRole("list");
+    const first = screen.getByRole("heading", { name: "Plan" });
+    const second = screen.getByRole("heading", { name: "Next heading" });
+    vi.spyOn(first, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 450 - host.scrollTop, 30, 30));
+    vi.spyOn(second, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 700 - host.scrollTop, 30, 30));
+    const button = (name: string) => outline.getByRole("button", { name });
+    const current = () => outline.getByRole("button", { current: "location" }).textContent;
+    fireEvent.click(button("Next heading"));
+    expect(list.hidden).toBe(false);
+    expect(current()).toBe("Next heading");
+    fireEvent.click(button("Plan"));
+    expect(current()).toBe("Plan");
+    fireEvent.click(button("Next heading"));
+    expect(current()).toBe("Next heading");
+    host.scrollTop = 370;
+    fireEvent.scroll(host);
+    await waitFor(() => expect(current()).toBe("Plan"));
+    host.scrollTop = 400;
+    fireEvent.scroll(host);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    expect(current()).toBe("Plan");
+  });
+
+  it("scrolls only the outline for a keyboard jump in a long list", () => {
+    render(<div className="plugin-main-view"><OutlineFixture /></div>);
+    const nav = within(screen.getByRole("navigation", { name: t("Outline") }));
+    const list = nav.getByRole("list");
+    const first = nav.getByRole("button", { name: "Plan" });
+    const last = nav.getByRole("button", { name: "Next heading" });
+    Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { value: 600 } });
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 180, 100));
+    vi.spyOn(last, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 400, 180, 25));
+    const focus = vi.spyOn(last, "focus");
+    first.focus();
+    fireEvent.keyDown(first, { key: "End" });
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(list.scrollTop).toBe(225);
+    expect(document.activeElement).toBe(last);
+  });
+
   it("updates on nested scrolling without moving a static outline", async () => {
     render(<OutlineFixture />);
     const outline = within(screen.getByRole("navigation", { name: t("Outline") }));

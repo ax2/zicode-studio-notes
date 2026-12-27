@@ -1,8 +1,22 @@
-import type { Note, Notebook, TrashEntry } from "../src/notesLogic";
+import { t } from "@zicode/studio-sdk";
+import type { Note, Notebook, NoteSummary, TrashEntry } from "../src/notesLogic";
 import { matchesNoteReference } from "../src/note-reference";
+import { iconIssue, NoteSizeError, textPrefix } from "../src/note-text";
+import { checkNoteFileSize } from "./note-file-size";
+import { tagListError } from "../src/note-tags";
 import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
+import { readStudioMarkdown } from "./studio-markdown";
+
+async function loadImportTools() {
+  try {
+    return await import("./library/import-tools");
+  } catch {
+    // Reloading automatically would discard the standalone in-memory library.
+    throw new Error(t("Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes."));
+  }
+}
 
 type State = {
   books: Notebook[];
@@ -28,8 +42,11 @@ async function request<T>(send: typeof fetch, command: unknown): Promise<T> {
   const response = await send("/__studio/notes", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command),
   });
-  if (!response.ok) fail(response.status === 413 ? "payload_too_large" : "storage_unavailable");
+  if (response.status === 413)
+    throw Object.assign(new Error(t("The development library must fit in a 4 MiB request. Reduce the total size of the test data.")), { code: "payload_too_large" });
+  if (!response.ok) fail("storage_unavailable");
   const result = await response.json();
+  if (result.error === "payload_too_large") throw new NoteSizeError();
   if (result.error) fail(result.error);
   return result.data;
 }
@@ -95,14 +112,16 @@ function take(state: State, notebook: string, key: string, expected?: TrashExpec
   state.trash.splice(state.trash.indexOf(entry), 1);
   return entry;
 }
-function validate(title: string) {
+function validate(title: string, icon?: string) {
   if (!title.trim() || [...title].length > 200) fail("invalid_parameters");
+  const issue = iconIssue(icon);
+  if (issue) throw new Error(issue);
 }
 
 export function createGateway(native: boolean, send: typeof fetch = fetch): NotesGatewayLike {
   let memory = seed();
   let tail = Promise.resolve();
-  function access<T>(write: boolean, fn: (s: State) => T): Promise<T> {
+  function access<T>(write: boolean | ((result: T) => boolean), fn: (s: State) => T | Promise<T>): Promise<T> {
     const run = tail.then(async () => {
       const { revision, state }: Snapshot = native ? await request(send, { kind: "read" }) : { revision: 0, state: memory };
       let next = structuredClone(state ?? memory);
@@ -118,8 +137,8 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
           next = current.state;
         }
       }
-      const result = fn(next);
-      if (write) {
+      const result = await fn(next);
+      if (typeof write === "function" ? write(result) : write) {
         if (native) await request(send, { kind: "commit", revision, state: next });
         else memory = next;
       }
@@ -131,28 +150,37 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
   const unsupported = async () => { throw new Error("此功能需要 Studio 桌面端 / Requires Studio Desktop"); };
   const create: NotesGatewayLike["create"] = (_, __, notebookId, params) => access(true, state => {
     book(state, notebookId);
-    validate(params.title);
+    validate(params.title, params.icon);
+    const tagError = tagListError(params.tags ?? []);
+    if (tagError) throw new Error(tagError);
     const note = { content: "", tags: [], ...params, notebookId, id: id(), version: id(), createdAt: now(), updatedAt: now() };
+    checkNoteFileSize(note);
     state.notes.unshift(note);
     return { note };
   });
   return {
     list: (_, __, filter) => access(false, state => {
       const query = filter.query?.trim().toLocaleLowerCase();
-      const notes = state.notes.filter(n => (!filter.notebookId || n.notebookId === filter.notebookId) &&
-        (!filter.tag || n.tags.includes(filter.tag)) && (!filter.sourceOnly || !!n.source) &&
-        (!query || [n.title, n.content, ...n.tags].join(" ").toLocaleLowerCase().includes(query)));
+      const notes: NoteSummary[] = [];
+      const linkTargets = state.notes.map(({ content, ...note }) => {
+        const summary = { ...note, snippet: textPrefix(content, 120) };
+        if ((!filter.notebookId || note.notebookId === filter.notebookId) &&
+          (!filter.tag || note.tags.includes(filter.tag)) && (!filter.sourceOnly || note.source) &&
+          (!query || [note.title, content, ...note.tags].join(" ").toLocaleLowerCase().includes(query))) {
+          notes.push(summary);
+        }
+        return summary;
+      });
       return { snapshot: {
         notebooks: state.books.map(b => ({ ...b, noteCount: state.notes.filter(n => n.notebookId === b.id).length })),
-        notes: notes.map(({content, ...n}) => ({...n, snippet: content.slice(0, 120)})),
-        taggedNotes: state.notes.map(({id,notebookId,title,tags}) => ({id,notebookId,title,tags})),
+        notes, linkTargets, taggedNotes: linkTargets,
         tags: [...new Set(state.notes.flatMap(n => n.tags))], notebookOrder: state.order,
       } };
     }),
     get: (_, __, b, n) => access(false, state => ({ note: find(state, b, n) })),
     knowledge: async () => ({ snapshot: { links: [], similar: [] } }),
     createNotebook: (_, __, params) => access(true, state => {
-      validate(params.title);
+      validate(params.title, params.icon);
       if (params.parentId) book(state, params.parentId);
       const notebook = { ...params, id: id() };
       state.books.push(notebook);
@@ -163,7 +191,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       state.order = order;
     }),
     updateNotebook: (_, __, {notebookId, ...params}) => access(true, state => {
-      validate(params.title);
+      validate(params.title, params.icon);
       const target = book(state, notebookId);
       if (params.parentId) {
         book(state, params.parentId);
@@ -186,11 +214,14 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
     }),
     create,
     save: (_, __, input) => access(true, state => {
-      validate(input.title);
+      validate(input.title, input.icon);
+      const tagError = tagListError(input.tags ?? []);
+      if (tagError) throw new Error(tagError);
       const note = findForWrite(state, input.notebookId, input.id, input.version);
       // Only a move can change the history used to resolve a recovery link.
       const { previousNotebookIds: _history, ...fields } = input;
       Object.assign(note, fields, { version: id(), updatedAt: now() });
+      checkNoteFileSize(note);
       state.notes = [note, ...state.notes.filter(row => row !== note)];
       return { note };
     }),
@@ -206,6 +237,7 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       note.notebookId = params.targetNotebookId;
       note.version = id();
       note.updatedAt = now();
+      checkNoteFileSize(note);
     }),
     listTrash: (_, __, b) => access(false, state => ({trash: state.trash.filter(e => !b || e.notebookId === b)})),
     restoreTrash: (_, __, b, n, expected) => access(true, state => {
@@ -225,7 +257,17 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       pruneDeletedBooks(state);
       return { emptied: count - state.trash.length };
     }),
-    importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, {title: file.replace(/\.md$/i, ""), content}),
+    importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, readStudioMarkdown(file, content)),
+    importExternal: async (_, __, file, digest, target, strategy) => {
+      const { hasImports, importLibrary, readExternal } = await loadImportTools();
+      const library = await readExternal(file);
+      return access(hasImports, state => importLibrary(state, library, digest, strategy, target));
+    },
+    importFolder: async (_, __, files, digest, strategy) => {
+      const { hasImports, importLibrary, readFolder } = await loadImportTools();
+      const library = await readFolder(files);
+      return access(hasImports, state => importLibrary(state, library, digest, strategy));
+    },
     capture: unsupported, capturePreview: unsupported, summarize: unsupported, uploadAttachment: unsupported,
     attachmentUrl: () => "", exportBackup: unsupported, exportAllBackup: unsupported,
     importBackup: unsupported, importAllBackup: unsupported, rebuild: unsupported,
