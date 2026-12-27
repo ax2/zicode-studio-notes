@@ -32,9 +32,10 @@ function literal(value: string, inTable = false) {
   return inTable ? text.replaceAll("<br>", "\\<br>") : text.replaceAll("|", "\\|");
 }
 
-function strike(value: string) {
+// Keep word separators outside the Markdown delimiters, including nested spans.
+function wrapInline(value: string, open: string, close = open) {
   const text = value.trim();
-  return text ? value.replace(text, () => "~~" + text + "~~") : value;
+  return text ? value.replace(text, () => open + text + close) : value;
 }
 
 // The reader handles inline Markdown inside a quote. Keep generated block
@@ -64,14 +65,16 @@ function quoteParagraphs(text: string) {
 // already contain a fenced example, including blank lines before its closer.
 function joinProse(parts: string[]) {
   if (parts.length < 2) return parts[0] ?? "";
-  let trailing = 0;
+  let trailing = 0, space = false;
   return parts.map(part => {
     if (trailing && part === " ") return "";
+    if (space && part.startsWith(" ")) part = part.slice(1);
     if (trailing && part.startsWith("\n")) {
       part = part.replace(/^\n+/, breaks => breaks.slice(0, 2 - trailing));
     }
     if (part === "\n") trailing++;
     else if (part) trailing = part.endsWith("\n\n") ? 2 : Number(part.endsWith("\n"));
+    if (part) space = part.endsWith(" ");
     return part;
   }).join("");
 }
@@ -88,7 +91,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
       const text = node.nodeValue ?? "";
       if (verbatim) return text;
       const value = literal(text.replace(/\s+/g, " "), tableDepth > 0);
-      return strikeDepth ? strike(value) : value;
+      return strikeDepth ? wrapInline(value, "~~") : value;
     }
     if (node.nodeType !== 1 && node.nodeType !== 11) return "";
     const element = node as Element;
@@ -144,18 +147,18 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
       const fence = "\x60".repeat(Math.max(longest + 1, name === "pre" ? 3 : 1));
       if (name === "pre") return "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n";
       const span = fence + body + fence;
-      return strikeDepth ? strike(span) : span;
+      return strikeDepth ? wrapInline(span, "~~") : span;
     }
     if (name === "a") {
       const raw = element.getAttribute("href")?.trim() ?? "";
       const href = localNoteLink?.test(raw) ? raw : link(raw);
-      if (href) return "[" + text + "](" + (tableDepth ? href.replaceAll("|", "%7C") : href) + ")";
+      if (href) return wrapInline(body, "[", "](" + (tableDepth ? href.replaceAll("|", "%7C") : href) + ")");
       if (element.hasAttribute("href")) unsupportedLinks++;
       return body;
     }
     if (/^h[1-6]$/.test(name)) return "\n\n" + "#".repeat(Number(name[1])) + " " + text + "\n\n";
-    if (name === "b" || name === "strong") return "**" + text + "**";
-    if (name === "i" || name === "em") return "*" + text + "*";
+    if (name === "b" || name === "strong") return wrapInline(body, "**");
+    if (name === "i" || name === "em") return wrapInline(body, "*");
     if (name === "blockquote" && !tableDepth) return "\n\n" + quoteParagraphs(text) + "\n\n";
     if (name === "ol" || name === "ul" || blocks.has(name)) return "\n\n" + text + "\n\n";
     if (name === "td" || name === "th") return text + "  ";
