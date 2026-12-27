@@ -12,6 +12,14 @@ function escapeMarkdown(text: string) {
   return text.replace(/[\\`*_~\[\]<>#!|]/g, "\\$&").replace(/&/g, "&amp;");
 }
 
+// A text node can begin a line or finish a number split across spans.
+// Escape the source only, before adding real list markers and dividers.
+function prose(text: string) {
+  return escapeMarkdown(text.replace(/\s+/g, " "))
+    .replace(/^(\s*)(?=[+-](?:\s|$)|-{2,}\s*$)/, "$1\\")
+    .replace(/^(\s*\d*)\.(?=\s|$)/, "$1\\.");
+}
+
 function clipboardUrl(raw: string | null, image = false) {
   if (!raw || !/^(?:https?:\/\/|mailto:)/i.test(raw)) return null;
   for (const character of raw) {
@@ -44,6 +52,17 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
   // Template contents remain inert, including clipboard references to remote images.
   template.innerHTML = html;
   let simplified = false;
+  function wrapInline(text: string, open: string, close = open) {
+    // Emphasis or color around the fence would turn example links into live links.
+    if (/^\x60{3,}\n/m.test(text)) {
+      simplified = true;
+      return text;
+    }
+    return text.split("\n").map(line => {
+      const body = line.trim();
+      return body ? line.replace(body, () => open + body + close) : line;
+    }).join("\n");
+  }
   function hidden(element: HTMLElement) {
     const skip = element.hidden || element.getAttribute("aria-hidden") === "true" ||
       element.style.display === "none" || /^(hidden|collapse)$/.test(element.style.visibility);
@@ -78,6 +97,7 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
         if (part === " ") continue;
         if (part.startsWith("\n\n")) part = part.slice(2);
       }
+      if (parts.at(-1)?.endsWith(" ") && part.startsWith(" ")) part = part.slice(1);
       if (part) parts.push(part);
     }
     return parts.join("");
@@ -120,7 +140,7 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
     if (depth > 80) { simplified = true; return ""; }
     if (node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent ?? "";
-      return verbatim ? text : escapeMarkdown(text.replace(/\s+/g, " "));
+      return verbatim ? text : prose(text);
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return "";
     const element = node as HTMLElement;
@@ -147,9 +167,7 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
     )) simplified = true;
     const inline = children(element, depth);
     const color = clipboardColor(element);
-    const body = color && inline.trim()
-      ? inline.split("\n").map((line) => line.trim() ? `<span style="color:${color}">${line}</span>` : line).join("\n")
-      : inline;
+    const body = color ? wrapInline(inline, `<span style="color:${color}">`, "</span>") : inline;
     if (element.hasAttribute("style") &&
         (!color || (element.style.length > 1))) simplified = true;
     if (tag === "A" || tag === "IMG") {
@@ -157,16 +175,20 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
       const url = clipboardUrl(element.getAttribute(image ? "src" : "href"), image);
       const label = image ? escapeMarkdown(element.getAttribute("alt") ?? "") : body;
       if (!url) { simplified = true; return label; }
-      return `${image ? "!" : ""}[${label || (image ? "" : escapeMarkdown(url))}](${url})`;
+      if (image) return `![${label}](${url})`;
+      return wrapInline(label || escapeMarkdown(url), "[", `](${url})`);
     }
     if (/^H[1-6]$/.test(tag)) return `\n\n${"#".repeat(Number(tag[1]))} ${body.trim()}\n\n`;
     if (tag === "BLOCKQUOTE") return `\n\n${body.trim().split("\n").map((line) => `> ${line}`).join("\n")}\n\n`;
     const wrapper = /^(B|STRONG)$/.test(tag) ? "**" : /^(EM|I)$/.test(tag) ? "*" : /^(DEL|S|STRIKE)$/.test(tag) ? "~~" : null;
-    if (wrapper) return body.trim() ? `${wrapper}${body.trim()}${wrapper}` : body;
+    if (wrapper) return wrapInline(body, wrapper);
     if (basicBlocks.has(tag)) return `\n\n${body.trim()}\n\n`;
     if (!structuralTags.has(tag) && tag !== "SPAN" && tag !== "FONT") simplified = true;
     return body;
   }
 
-  return { markdown: children(template.content, 0).trim(), simplified };
+  // An inline selection may be pasted directly between two words.
+  const text = children(template.content, 0);
+  const markdown = text.includes("\n") || !text.trim() ? text.trim() : text;
+  return { markdown, simplified };
 }
