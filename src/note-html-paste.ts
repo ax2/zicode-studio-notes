@@ -1,4 +1,5 @@
 import { codeLines, pastedCode } from "./clipboard-code";
+import { listStart, orderedList } from "./markup-list";
 
 const omittedTags = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "SVG", "MATH", "VIDEO", "AUDIO", "NOSCRIPT", "CANVAS", "TITLE", "META", "LINK", "BASE", "BUTTON", "SELECT", "TEXTAREA"]);
 const structuralTags = new Set(["HTML", "BODY", "TBODY", "THEAD", "TFOOT", "TR", "TD", "TH", "LI"]);
@@ -63,9 +64,11 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
       return body ? line.replace(body, () => open + body + close) : line;
     }).join("\n");
   }
-  function hidden(element: HTMLElement) {
-    const skip = element.hidden || element.getAttribute("aria-hidden") === "true" ||
-      element.style.display === "none" || /^(hidden|collapse)$/.test(element.style.visibility);
+  function hidden(node: Element) {
+    const element = node as HTMLElement;
+    const skip = element.hasAttribute("hidden") || element.getAttribute("aria-hidden")?.toLowerCase() === "true" ||
+      (element.tagName === "INPUT" && element.getAttribute("type")?.toLowerCase() === "hidden") ||
+      element.style?.display.toLowerCase() === "none" || /^(hidden|collapse)$/i.test(element.style?.visibility);
     if (skip) simplified = true;
     return skip;
   }
@@ -123,18 +126,36 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
     lines.splice(1, 0, `|${"---|".repeat(columns)}`);
     return `\n\n${lines.join("\n")}\n\n`;
   }
+  const tasks = new WeakSet<Element>();
   function list(element: Element, depth: number, ordered: boolean) {
-    const start = Number(element.getAttribute("start")) || 1;
-    const items = Array.from(element.children).filter(item => item.tagName === "LI" && !hidden(item as HTMLElement));
-    const lines = items.map((item, index) => {
-      const check = item.querySelector('input[type="checkbox"]');
+    const counter = ordered ? orderedList(element, hidden) : undefined;
+    const lines: string[] = [];
+    for (const item of element.children) {
+      if (item.tagName !== "LI" || hidden(item)) continue;
+      const start = listStart(item, hidden, 80 - depth);
+      const check = start?.checkbox?.hasAttribute("form") ? undefined : start?.checkbox;
+      if (check) tasks.add(check);
       const body = children(item, depth).trim();
-      const label = /^\x60{3,}\n/m.test(body) ? body : body.replace(/\n+/g, " ");
-      if (item.querySelector("ol, ul")) simplified = true;
-      const prefix = check ? `- [${check.hasAttribute("checked") ? "x" : " "}]` : ordered ? `${start + index}.` : "-";
-      return `${prefix} ${label}`;
-    });
-    return `\n\n${lines.join("\n")}\n\n`;
+      const nested = item.querySelector("ol,ul");
+      const fenced = /^\x60{3,}\n/m.test(body);
+      const number = counter?.(item, !!check || !!nested || fenced || !body);
+      if (!body) continue;
+      // The preview is flat. Keep each child on its own line, even if
+      // the parent contains no label to attach a separate marker to.
+      if (nested) {
+        simplified = true;
+        if (start?.nested) {
+          lines.push(body);
+          continue;
+        }
+      }
+      const prefix = check ? "- [" + (check.hasAttribute("checked") ? "x" : " ") + "] " + (number ?? "") : number ?? "- ";
+      if (/^\x60{3,}\n/.test(body)) {
+        if (number || check) lines.push(prefix.trimEnd());
+        lines.push(body);
+      } else lines.push(prefix + (nested || fenced ? body : body.replace(/\n+/g, " ")));
+    }
+    return lines.length ? "\n\n" + lines.join("\n") + "\n\n" : "";
   }
   function convert(node: Node, depth: number, verbatim: boolean): string {
     if (depth > 80) { simplified = true; return ""; }
@@ -150,7 +171,7 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
       return "";
     }
     if (tag === "INPUT") {
-      if (element.getAttribute("type") !== "checkbox" || !element.closest("li")) simplified = true;
+      if (!tasks.has(element)) simplified = true;
       return "";
     }
     if (tag === "BR") return "\n";
