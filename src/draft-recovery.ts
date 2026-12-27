@@ -313,17 +313,23 @@ export function createNoteDraftRecovery({
     recoveryBusy: false,
     editorCopyPaused: false,
     async refreshDrafts() {
-      await flush();
       const scope = capture();
+      const key = draftScope(scope);
+      // Snapshot before flushing so later typing or queued writes always win.
+      const cached = [...memory.values()].filter(item => item.scope === key);
+      await flush();
+      if (disposed || !scope.isCurrent()) return;
       const sequence = ++readSequence;
-      const cached = [...memory.values()].filter(item => item.incoming && item.scope === draftScope(scope));
       try {
-        const result = await repository.list(draftScope(scope));
+        const result = await repository.list(key);
         if (!disposed && scope.isCurrent() && sequence === readSequence) {
-          // A clean cached draft must not hide edits made in another window.
-          if (!result.unreadable) {
+          // A peer may have saved, marked or discarded a retained conflict copy.
+          if (!result.unreadable && !result.migrationPending) {
+            const state = get();
+            const active = state.dirty && idFor(state);
             for (const item of cached) {
-              if (memory.get(item.id) === item && !incomingEdits.has(item.id)) memory.delete(item.id);
+              if (item.id === active || pending.has(item.id) || incomingEdits.has(item.id)) continue;
+              if (memory.get(item.id) === item) memory.delete(item.id);
             }
           }
           show(result.drafts);
