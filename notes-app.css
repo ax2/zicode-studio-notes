@@ -1581,14 +1581,11 @@
   color: var(--text-primary);
 }
 
-.notes-outline-chevron {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
+.notes-outline-icon { display: none; }
 
 .notes-outline ol {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   --notes-outline-limit: max(var(--control-height-lg), calc(var(--notes-outline-space, 100dvh) - var(--space-2)));
   max-block-size: min(var(--notes-outline-limit), calc(100dvh - var(--space-12) - var(--control-height-lg)));
   overflow: auto;
@@ -2179,21 +2176,29 @@ body.notes-dragging .notes-result-item {
 }
 
 @container notes-document (max-width: 46rem) {
-  .notes-preview-wrap { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-  .notes-preview-wrap > .notes-preview { grid-row: auto; }
+  /* Keep the sticky control in its own track as the article scrolls. */
+  .notes-preview-wrap { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+  .notes-preview-wrap:has(.notes-outline) > .notes-preview { padding-inline: var(--space-3); }
   .notes-preview :is(h1, h2, h3) { scroll-margin-block-start: var(--space-12); }
   .notes-outline {
-    grid-column: 1;
-    grid-row: auto;
-    justify-self: end;
     top: var(--space-2);
     z-index: 2;
-    padding: var(--space-1) var(--space-2);
+    padding: 0;
+    border: 0;
+  }
+  .notes-outline h2,
+  .notes-outline-toggle[aria-expanded="false"] path:first-child { display: none; }
+  .notes-outline-toggle[aria-expanded="false"] .notes-outline-icon { display: block; }
+  .notes-outline-toggle {
+    width: var(--control-height-md);
+    height: var(--control-height-md);
     background: var(--bg-solid);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
   }
-  .notes-outline-toggle::after { content: ""; position: absolute; inset: 0; }
+  .notes-outline-toggle[aria-expanded="true"] {
+    color: var(--accent-text);
+    background: var(--accent-subtle);
+  }
   .notes-outline ol:not([hidden]) {
     position: absolute;
     inset-block-start: calc(100% + var(--space-1));

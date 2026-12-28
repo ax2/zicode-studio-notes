@@ -57,6 +57,9 @@ describe("note preview outline", () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("title")).toBe(t("Expand outline"));
+    expect(outline.getByRole("button", { name: `${t("Expand outline")} (2)` })).toBe(toggle);
+    expect(outline.getAllByRole("button")).toHaveLength(1);
+    expect(toggle.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
     expect(list.hidden).toBe(true);
 
     fireEvent.click(toggle);
