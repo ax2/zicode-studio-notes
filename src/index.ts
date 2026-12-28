@@ -3,8 +3,8 @@ import { createDesktopNoteDraftRepository } from "./desktop-draft-repository";
 import { createDesktopShortcutRepository } from "./desktop-shortcut-repository";
 import { createShortcutRepository } from "./shortcut-repository";
 import { createTrayPinnedNotes } from "./tray-pinned-notes";
-import { createNotesStore, type NotesStoreOptions } from "./notesStore";
-import { createNotesView, type NotesViewHandle } from "./notes-view";
+import type { NotesStoreOptions } from "./notesStore";
+import { setupNotesApp as setupNotesView, type NotesViewHandle } from "./notes-view";
 
 export interface NotesAppHandle extends NotesViewHandle {
   refreshTrayPinnedNotes(): Promise<void>;
@@ -27,7 +27,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
   const shortcutRepository = options.shortcutRepository ?? (nativeShortcuts
     ? createDesktopShortcutRepository(nativeShortcuts)
     : createShortcutRepository());
-  const store = createNotesStore({ ...options, draftRepository, shortcutRepository });
+  const { store, view } = setupNotesView({ ...options, draftRepository, shortcutRepository });
   const { invoke } = options;
   const trayScope = () => {
     const target = options.getTarget?.();
@@ -87,13 +87,13 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
     else unlistenSyncChanges = unlisten;
   }).catch((error) => console.warn("Could not listen for Notes sync changes", error));
 
-  const view = createNotesView(store, options.clearNotice);
   return {
     ...view,
     async refreshTrayPinnedNotes() {
       await tray?.refresh();
     },
     destroy() {
+      if (destroyed) return;
       destroyed = true;
       if (timer !== undefined) clearInterval(timer);
       document.removeEventListener("visibilitychange", resume);

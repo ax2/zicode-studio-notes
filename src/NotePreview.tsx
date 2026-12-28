@@ -1,4 +1,5 @@
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import { NotesPane } from "./notes-pane";
 import { attachmentViewer } from "@zicode/studio-sdk";
 import { initImageLightbox } from "@zicode/studio-sdk";
 import { initCodeCopyDelegation, renderMarkdown } from "@zicode/studio-sdk";
@@ -10,8 +11,8 @@ import { buildHeadingOutline, NOTE_PREVIEW_READING_LINE, type OutlineEntry } fro
 import type { NoteSummary } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
 
-function keepReadingPosition(article: HTMLElement) {
-  const scrollHost = article.closest<HTMLElement>(".plugin-main-view");
+function keepReadingPosition(article: HTMLElement, pane: HTMLElement | null) {
+  const scrollHost = (pane ?? article).closest<HTMLElement>(".plugin-main-view");
   if (!scrollHost || typeof ResizeObserver === "undefined") return;
   let width = article.clientWidth;
   let anchor: { block: Element; progress: number } | null = null;
@@ -68,6 +69,8 @@ export function NotePreview({
   onToggleOutline(): void;
 }) {
   const locale = getLocale();
+  const previewId = useId();
+  const pane = useContext(NotesPane);
   const renderedContent = useRef<string | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[]>([]);
 
@@ -86,22 +89,23 @@ export function NotePreview({
       initImageLightbox(article);
       attachmentViewer.initAttachmentViewer(article);
       initCodeCopyDelegation(article);
-      setOutline(buildHeadingOutline(article));
+      setOutline(buildHeadingOutline(article, `note-h-${previewId}-`));
       renderedContent.current = content;
     }
     markUnresolvedWikilinks(article, notes, notebookId, locale);
-  }, [articleRef, content, locale, notebookId, notes, store]);
+  }, [articleRef, content, locale, notebookId, notes, previewId, store]);
 
   useLayoutEffect(() => {
     const article = articleRef.current;
     if (!article || !content) return;
-    return keepReadingPosition(article);
-  }, [articleRef, content]);
+    return keepReadingPosition(article, pane);
+  }, [articleRef, content, pane]);
 
   return (
     <div className="notes-preview-wrap">
       {outline.length > 0 && (
         <NotePreviewOutline
+          articleRef={articleRef}
           entries={outline}
           collapsed={outlineCollapsed}
           onToggle={onToggleOutline}

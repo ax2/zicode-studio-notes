@@ -1,10 +1,12 @@
-import { createNotesStore } from "../src/notesStore";
-import { createNotesView } from "../src/notes-view";
+import { setupNotesApp } from "../src/notes-view";
 import { createGateway } from "./gateway";
 import { setupShellLanguage } from "./shell-language";
+import { setupShellLayout } from "./shell-layout";
 
 const native = import.meta.env.MODE === "native";
 const stopLanguage = setupShellLanguage(native);
+const stopLayout = setupShellLayout();
+const previousPlugin = document.body.dataset.activePlugin;
 document.body.dataset.activePlugin = "com.zicode.notes";
 const status = document.createElement("output");
 status.setAttribute("role", "status");
@@ -15,7 +17,8 @@ function clearNotice() {
   window.clearTimeout(timer);
   status.textContent = "";
 }
-const store = createNotesStore({
+const { view: app } = setupNotesApp({
+  clearNotice,
   gateway: createGateway(native),
   isolated: true,
   getTarget: () => ({ sceneId: "programming", workspaceId: native ? "dev-native" : "dev-memory" }),
@@ -27,12 +30,15 @@ const store = createNotesStore({
   confirmDelete: message => window.confirm(message),
   confirmRestore: message => window.confirm(message),
 });
-const app = createNotesView(store, clearNotice);
 app.renderNavigation(document.querySelector("#directory")!);
 app.renderContent(document.querySelector("#app")!);
-import.meta.hot?.dispose(() => {
+export function dispose() {
+  stopLayout();
   stopLanguage();
+  if (previousPlugin === undefined) delete document.body.dataset.activePlugin;
+  else document.body.dataset.activePlugin = previousPlugin;
   clearNotice();
   status.remove();
   app.destroy();
-});
+}
+import.meta.hot?.dispose(dispose);

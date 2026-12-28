@@ -2,7 +2,9 @@ import { isImeComposing } from "@zicode/studio-sdk";
 import { createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { NotesContent, NotesNav } from "./NotesApp";
-import type { NotesState, NotesStore, ProjectInfo } from "./notesStore";
+import { readNoteSelection } from "./note-selection";
+import { createNotesStore, type NotesState, type NotesStoreOptions, type ProjectInfo } from "./notesStore";
+import { NotesPane } from "./notes-pane";
 
 export interface NotesViewHandle {
   readonly handlesLocaleChange: true;
@@ -24,7 +26,9 @@ export interface NotesViewHandle {
 
 // Both entry points mount the same editor. Host storage, tray and sync stay
 // with the caller so the standalone page needs no desktop adapters.
-export function createNotesView(store: NotesStore, clearNotice?: () => void): NotesViewHandle {
+export function setupNotesApp(options: NotesStoreOptions & { clearNotice?: () => void }) {
+  const { clearNotice } = options;
+  const store = createNotesStore(options);
   const stopNoticeReset = clearNotice && store.subscribe((state, previous) => {
     if ((state.transferBusy && !previous.transferBusy) ||
         (state.error && state.error !== previous.error) ||
@@ -37,10 +41,23 @@ export function createNotesView(store: NotesStore, clearNotice?: () => void): No
     }
   });
 
+  let destroyed = false;
   let navRoot: Root | null = null;
   let navMount: HTMLElement | null = null;
   let contentRoot: Root | null = null;
   let contentMount: HTMLElement | null = null;
+
+  function place(container: HTMLElement, mount: HTMLElement) {
+    if (mount.parentElement === container) return;
+    if (container.isConnected && mount.isConnected && typeof container.moveBefore === "function") {
+      container.moveBefore(mount, null);
+    } else {
+      const active = document.activeElement;
+      const focused = active instanceof HTMLElement && mount.contains(active);
+      container.append(mount);
+      if (focused && container.isConnected) active.focus({ preventScroll: true });
+    }
+  }
 
   function mountNavRoot(container: HTMLElement, element: ReactNode) {
     if (!navMount) {
@@ -49,36 +66,58 @@ export function createNotesView(store: NotesStore, clearNotice?: () => void): No
       navRoot = createRoot(navMount);
     }
     // The shell can detach the sidebar when closing its mobile history entry.
-    if (navMount.parentElement !== container) container.append(navMount);
-    navRoot?.render(element);
+    place(container, navMount);
+    navRoot?.render(createElement(NotesPane.Provider, { value: container }, element));
   }
 
   function mountContentRoot(container: HTMLElement, element: ReactNode) {
-    if (contentRoot && contentMount?.parentElement === container) {
-      contentRoot.render(element);
-      return;
+    if (!contentMount) {
+      contentMount = document.createElement("div");
+      contentMount.dataset.notesRoot = "content";
+      contentMount.className = "notes-main";
+      contentRoot = createRoot(contentMount);
     }
-    if (contentRoot) {
-      contentRoot.unmount();
-      contentRoot = null;
+    // Move our own tree. Recreating it would discard the selection and uncommitted tag input.
+    place(container, contentMount);
+    contentRoot?.render(createElement(NotesPane.Provider, { value: container }, element));
+  }
+
+  function ownsShortcut(event: KeyboardEvent) {
+    const hidden = '[hidden], [inert], [aria-hidden="true"]';
+    if (!contentMount?.isConnected || contentMount.closest(hidden)) return false;
+    const target = event.target === document || event.target === document.body || event.target === document.documentElement
+      ? document.activeElement : event.target;
+    if (!target || target === document.body || target === document.documentElement) {
+      // A preview selection can own the shortcut even when the browser leaves focus on the body.
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && selection.rangeCount) {
+        return selection.rangeCount === 1 &&
+          contentMount.contains(selection.anchorNode) && contentMount.contains(selection.focusNode);
+      }
+      // Keep shell shortcuts when no control has focus, but never guess between two live views.
+      const panes = document.querySelectorAll('[data-notes-root="content"]');
+      return !Array.from(panes).some(pane => pane !== contentMount && !pane.closest(hidden));
     }
-    container.querySelector('[data-notes-root="content"]')?.remove();
-    const wrapper = document.createElement("div");
-    wrapper.dataset.notesRoot = "content";
-    wrapper.className = "notes-main";
-    container.append(wrapper);
-    contentMount = wrapper;
-    contentRoot = createRoot(wrapper);
-    contentRoot.render(element);
+    if (!(target instanceof Element) || target.closest(hidden)) return false;
+    const root = target.closest("[data-notes-root]");
+    if (root) return root === contentMount || root === navMount;
+    if (target === contentMount.parentElement || target === navMount?.parentElement) {
+      // A host may focus its mount point. Do not claim it when another view shares it.
+      return !Array.from(target.children).some(child =>
+        child !== contentMount && child !== navMount && child.hasAttribute("data-notes-root") && !child.closest(hidden));
+    }
+    // PageHeaderActions can portal the controls out of the editor.
+    const editorId = target.closest(".notes-editor-toolbar")?.getAttribute("aria-controls");
+    return !!editorId && editorId === contentMount.querySelector(".notes-editor")?.id;
   }
 
   const handleKeydown = (event: KeyboardEvent) => {
-    if (document.body.dataset.activePlugin !== "com.zicode.notes" || isImeComposing(event)) return;
+    if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey) ||
+        document.body.dataset.activePlugin !== "com.zicode.notes" || isImeComposing(event) || !ownsShortcut(event)) return;
     const state = store.getState();
     if (state.mode === "sync-settings" && !state.externalImport) return;
-    const meta = event.ctrlKey || event.metaKey;
-    if (!meta) return;
     const key = event.key.toLowerCase();
+    if (event.shiftKey && key === "s") return;
     // Consume only Notes shortcuts. Native selection, copy and IME input still work in a review.
     const blocked = state.externalImport || state.editorLocked || state.transferBusy || state.pendingNote;
     const shortcut = (action: () => void) => {
@@ -104,42 +143,26 @@ export function createNotesView(store: NotesStore, clearNotice?: () => void): No
       if (!note || !state.draftContent.trim()) return;
       event.preventDefault();
       if (blocked || state.mode !== "library") return;
-      let selection = "";
-      if (state.preview) {
-        const windowSelection = window.getSelection();
-        const preview = document.querySelector(".notes-preview");
-        if (
-          windowSelection &&
-          preview &&
-          windowSelection.anchorNode &&
-          preview.contains(windowSelection.anchorNode)
-        ) {
-          selection = windowSelection.toString().trim();
-        }
-      } else {
-        const textarea = document.querySelector<HTMLTextAreaElement>(
-          ".notes-content-input",
-        );
-        if (textarea) {
-          selection = textarea.value
-            .slice(textarea.selectionStart, textarea.selectionEnd)
-            .trim();
-        }
-      }
-      void state.discussInChat(note, selection);
+      const selection = readNoteSelection(
+        contentMount?.querySelector<HTMLTextAreaElement>(".notes-content-input"),
+        contentMount?.querySelector<HTMLElement>(".notes-preview"),
+      );
+      if (selection !== null) void state.discussInChat(note, selection);
     }
   };
   document.addEventListener("keydown", handleKeydown);
 
-  return {
+  const view: NotesViewHandle = {
     handlesLocaleChange: true,
     renderNavigation(container) {
+      if (destroyed) return;
       mountNavRoot(container, createElement(NotesNav, { store }));
       if (!store.getState().loading && store.getState().snapshot.notebooks.length === 0 && !store.getState().error) {
         void store.getState().load();
       }
     },
     renderContent(container) {
+      if (destroyed) return;
       mountContentRoot(container, createElement(NotesContent, { store }));
       if (!store.getState().loading && store.getState().snapshot.notebooks.length === 0 && !store.getState().error) {
         void store.getState().load();
@@ -179,6 +202,8 @@ export function createNotesView(store: NotesStore, clearNotice?: () => void): No
       return store.getState().canDeactivate();
     },
     destroy() {
+      if (destroyed) return;
+      destroyed = true;
       stopNoticeReset?.();
       document.removeEventListener("keydown", handleKeydown);
       store.getState().destroy();
@@ -188,7 +213,9 @@ export function createNotesView(store: NotesStore, clearNotice?: () => void): No
       navMount = null;
       contentRoot?.unmount();
       contentRoot = null;
+      contentMount?.remove();
       contentMount = null;
     },
   };
+  return { store, view };
 }

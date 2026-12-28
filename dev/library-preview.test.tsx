@@ -36,9 +36,10 @@ async function setup(report = sample()) {
   await store.getState().selectNote(store.getState().snapshot.notes[0]);
   const view = render(<><NoteTransferActions store={store} /><NotesImportPreview store={store} /></>);
   const button = (key: string) => view.getByRole("button", { name: t(key) }) as HTMLButtonElement;
-  fireEvent.click(button("Import Joplin library (.jex)"));
+  fireEvent.click(view.getByText(t("Import notes")));
+  fireEvent.click(button("Import notes from a file"));
   const region = await view.findByRole("region", { name: t("Notes import preview") });
-  expect(chooseFile).toHaveBeenCalledWith(".jex");
+  expect(chooseFile).toHaveBeenCalledWith(".jex,.enex,.html,.htm,.txt");
   return { file, store, read, view, panel: within(region), button };
 }
 

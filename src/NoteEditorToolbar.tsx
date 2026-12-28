@@ -14,7 +14,7 @@ function focusMenuItem(item: HTMLElement | null) {
   item?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
-export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: Note }) {
+export function NoteEditorToolbar({ store, note, editorId }: { store: NotesStore; note: Note; editorId: string }) {
   const preview = store(state => state.preview);
   const pendingTag = store(state => !!state.pendingTag);
   const invalidTag = store(state => !!state.pendingTag?.invalid);
@@ -51,7 +51,10 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
       if (!moreMenuRef.current?.contains(target) && !moreButtonRef.current?.contains(target)) closeMore();
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (isImeComposing(event)) return;
+      if (event.defaultPrevented || isImeComposing(event)) return;
+      const target = event.target === document ? document.activeElement : event.target;
+      if (!(target instanceof Node) ||
+          (!moreMenuRef.current?.contains(target) && !moreButtonRef.current?.contains(target))) return;
       if (event.key === "Escape") {
         event.preventDefault();
         closeMore(true);
@@ -80,7 +83,7 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
 
   return <>
     <PageHeaderActions owner="com.zicode.notes" locked={editorLocked}>
-      <div className="notes-editor-toolbar">
+      <div className="notes-editor-toolbar" role="group" aria-controls={editorId} aria-label={t("Note toolbar")}>
         {/* biome-ignore lint/a11y/useSemanticElements: the shell groups related note mode buttons. */}
         <div className="notes-editor-tabs" role="group" aria-label={t("Note view")}>
           <ToolbarButton label={t("Edit")} icon={ICONS.edit} className="notes-edit-tab"
@@ -92,12 +95,12 @@ export function NoteEditorToolbar({ store, note }: { store: NotesStore; note: No
         </div>
         {/* biome-ignore lint/a11y/useSemanticElements: the shell groups note action buttons. */}
         <div className="notes-editor-actions" role="group" aria-label={t("Note actions")}>
+          <span className="notes-save-state" data-save-state={saveState} aria-live="polite">{status}</span>
           <ToolbarButton label={t("Save")} icon={ICONS.save} className="notes-save" variant="ui-button--primary"
             ariaDisabled={saveDisabled} busy={saveState === "saving"} hint="Ctrl+S"
             onClick={() => {
               if (!saveDisabled && store.getState().pendingTag?.commit() !== false) void store.getState().saveEditor();
             }} />
-          <span className="notes-save-state" data-save-state={saveState} aria-live="polite">{status}</span>
           <ToolbarButton label={t("More actions")} icon={ICONS.more} className="notes-more-btn" variant="ui-button--ghost"
             buttonRef={moreButtonRef} menuId={moreId} ariaExpanded={moreOpen}
             onClick={() => moreOpen ? closeMore(true) : setMoreOpen(true)} />

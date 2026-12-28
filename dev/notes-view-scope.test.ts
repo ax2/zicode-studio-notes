@@ -1,0 +1,226 @@
+import { act, fireEvent, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setupNotesApp as setupEmbedded } from "../src";
+import { setupNotesApp, type NotesViewHandle } from "../src/notes-view";
+import { createGateway } from "./gateway";
+
+const apps: NotesViewHandle[] = [];
+const activePlugin = document.body.dataset.activePlugin;
+
+beforeEach(() => { document.body.dataset.activePlugin = "com.zicode.notes"; });
+afterEach(() => {
+  act(() => { for (const app of apps.splice(0)) app.destroy(); });
+  document.body.replaceChildren();
+  if (activePlugin === undefined) delete document.body.dataset.activePlugin;
+  else document.body.dataset.activePlugin = activePlugin;
+});
+
+async function mount(isolated: boolean) {
+  const nav = document.createElement("aside"), content = document.createElement("main");
+  document.body.append(nav, content);
+  const workspaceId = "view-" + apps.length;
+  const gateway = createGateway(false);
+  const onUseInChat = vi.fn(), unlisten = vi.fn();
+  const options = { gateway, isolated, getTarget: () => ({ sceneId: "programming", workspaceId }) };
+  const app = isolated
+    ? setupNotesApp(options).view
+    : setupEmbedded({ ...options, onUseInChat, listenToSyncChanges: async () => unlisten })!;
+  apps.push(app);
+  await act(async () => {
+    app.renderNavigation(nav);
+    app.renderContent(content);
+  });
+  await waitFor(() => expect(content.querySelector(".notes-empty-library")).toBeTruthy());
+  await act(() => app.newNote());
+  const editor = content.querySelector<HTMLTextAreaElement>(".notes-content-input")!;
+  fireEvent.change(editor, { target: { value: "Draft in " + workspaceId } });
+  return { nav, content, editor, app, onUseInChat, unlisten };
+}
+
+function press(target: EventTarget, key: string, init: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true, ...init });
+  act(() => { target.dispatchEvent(event); });
+  return event.defaultPrevented;
+}
+
+it("routes editor and navigation shortcuts to their own view, leaving the shell alone", async () => {
+  const first = await mount(true), second = await mount(false);
+  const search = document.createElement("input");
+  document.body.append(search);
+  search.focus();
+  expect(press(search, "e")).toBe(false);
+  expect(press(document, "s")).toBe(false);
+  search.blur();
+  expect(press(document, "e")).toBe(false);
+  expect(press(second.editor, "e")).toBe(true);
+  expect(second.content.querySelector(".notes-preview")).toBeTruthy();
+  expect(first.content.querySelector(".notes-content-input")).toBe(first.editor);
+  expect(press(second.nav.querySelector("input")!, "e")).toBe(true);
+  expect(second.content.querySelector(".notes-content-input")).toBeTruthy();
+  act(() => second.app.renderContent(first.content));
+  expect(press(first.content, "e")).toBe(false);
+  expect(press(first.editor, "e")).toBe(true);
+  expect(first.content.querySelectorAll(".notes-preview")).toHaveLength(1);
+  expect(first.content.querySelectorAll(".notes-content-input")).toHaveLength(1);
+});
+
+it("reads the selected text from the invoking editor, never its neighbour", async () => {
+  const first = await mount(true), second = await mount(false);
+  first.editor.setSelectionRange(0, 5);
+  second.editor.focus();
+  second.editor.setSelectionRange(9, 15);
+  expect(press(second.editor, "Enter")).toBe(true);
+  await waitFor(() => expect(second.onUseInChat).toHaveBeenCalledOnce());
+  expect(second.onUseInChat.mock.calls[0][1]).toBe("view-1");
+});
+
+it("resolves a portalled toolbar to its editor and respects composition and host shortcuts", async () => {
+  const header = document.createElement("header");
+  header.id = "page-header-actions";
+  document.body.append(header);
+  const first = await mount(false), second = await mount(false);
+  const controls = header.querySelectorAll<HTMLButtonElement>(".notes-save");
+  expect(controls).toHaveLength(2);
+  expect(press(controls[1], "e", { isComposing: true })).toBe(false);
+  expect(press(controls[1], "s", { shiftKey: true })).toBe(false);
+  expect(press(controls[1], "e", { altKey: true })).toBe(false);
+  second.content.hidden = true;
+  expect(press(controls[1], "e")).toBe(false);
+  second.content.hidden = false;
+  expect(press(controls[1], "e", { ctrlKey: false, metaKey: true })).toBe(true);
+  expect(first.content.contains(first.editor)).toBe(true);
+  expect(second.content.querySelector(".notes-preview")).toBeTruthy();
+  act(() => second.app.destroy());
+  expect(header.querySelectorAll(".notes-save")).toHaveLength(1);
+  expect(press(controls[0], "e")).toBe(true);
+});
+
+it("does not hand off a selection crossing the preview boundary by button or shortcut", async () => {
+  await mount(true);
+  const { editor, content, onUseInChat } = await mount(false);
+  expect(press(editor, "e")).toBe(true);
+  const preview = content.querySelector<HTMLElement>(".notes-preview")!;
+  const outside = document.createElement("p");
+  outside.textContent = "Outside the active note";
+  document.body.append(outside);
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  const range = document.createRange();
+  range.setStart(preview.querySelector("p")!.firstChild!, 1);
+  range.setEnd(outside.firstChild!, 6);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  try {
+    await act(async () => {
+      press(preview, "Enter");
+      fireEvent.click(content.querySelector(".notes-use-in-chat")!);
+    });
+    expect(onUseInChat).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+    expect(press(document, "Enter")).toBe(false);
+    range.setEnd(preview.querySelector("p")!.firstChild!, 5);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    expect(selection.toString()).toBe("raft");
+    await act(async () => { expect(press(document, "Enter")).toBe(true); });
+    await waitFor(() => expect(onUseInChat).toHaveBeenCalledOnce());
+    expect(onUseInChat.mock.calls[0][1]).toBe("raft");
+  } finally {
+    selection.removeAllRanges();
+  }
+});
+
+it("keeps outline navigation in the current preview even for identical headings", async () => {
+  const first = await mount(false), second = await mount(true);
+  for (const { editor, content } of [first, second]) {
+    fireEvent.change(editor, { target: { value: "# Plan\n\n## Route" } });
+    press(editor, "e");
+    const toggle = content.querySelector<HTMLButtonElement>(".notes-outline-toggle")!;
+    if (toggle.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
+  }
+  const left = first.content.querySelector<HTMLElement>(".notes-preview h2")!;
+  const right = second.content.querySelector<HTMLElement>(".notes-preview h2")!;
+  left.scrollIntoView = vi.fn();
+  right.scrollIntoView = vi.fn();
+  fireEvent.click(second.content.querySelector('.notes-outline button[title="Route"]')!);
+  expect(left.scrollIntoView).not.toHaveBeenCalled();
+  expect(right.scrollIntoView).toHaveBeenCalledOnce();
+  expect(left.id).not.toBe(right.id);
+  for (const { content } of [first, second]) {
+    const list = content.querySelector(".notes-outline ol")!;
+    expect(document.getElementById(content.querySelector(".notes-outline-toggle")!.getAttribute("aria-controls")!)).toBe(list);
+  }
+});
+
+it.each([true, false])("lists recent summaries without reading bodies and resets scrolling only on note switches (isolated %s)", async isolated => {
+  const gateway = createGateway(false);
+  const snapshot = (await gateway.list("programming", "recent", {})).snapshot!;
+  const book = snapshot.notebooks[0].id;
+  const { note } = await gateway.create("programming", "recent", book, { title: "Route", content: "# Same heading" });
+  const original = snapshot.notes[0];
+  const notes = Array.from({ length: 10 }, (_, index) => ({
+    ...original, id: String(index), title: "Entry " + index, updatedAt: "2025-01-0" + (index % 8 + 1),
+  }));
+  const get = vi.spyOn(gateway, "get");
+  const list = async () => ({ snapshot: { ...snapshot, notes: [
+    { ...original, updatedAt: "2025-10-01T09:00:00Z" }, ...notes, { ...note, updatedAt: "2025-10-02T08:00:00Z" },
+  ] } });
+  const options = { isolated, gateway: { ...gateway, list }, getTarget: () => ({ sceneId: "programming", workspaceId: "recent" }) };
+  const app = isolated ? setupNotesApp(options).view : setupEmbedded(options)!;
+  apps.push(app);
+  const main = document.createElement("main");
+  main.className = "plugin-main-view";
+  document.body.append(main);
+  await act(async () => { app.renderContent(main); });
+  const recent = main.querySelectorAll<HTMLButtonElement>(".notes-recent-list button");
+  expect(recent).toHaveLength(8);
+  expect(recent[0].textContent).toContain("Route");
+  expect(recent[1].textContent).toContain(original.title);
+  expect(get).not.toHaveBeenCalled();
+  main.scrollTop = 100;
+  await act(async () => { fireEvent.click(recent[0]); });
+  expect(main.querySelector<HTMLInputElement>(".notes-title-input")!.value).toBe("Route");
+  expect(main.scrollTop).toBe(0);
+  main.scrollTop = 317;
+  act(() => { app.renderContent(main); });
+  expect(main.scrollTop).toBe(317);
+  await act(() => app.openNote(book, original.id));
+  expect(main.scrollTop).toBe(0);
+  expect(main.querySelector<HTMLInputElement>(".notes-title-input")!.value).toBe(original.title);
+});
+
+it("leaves Tab and Escape in an unrelated host dialog while the note menu is open", async () => {
+  const { content } = await mount(false);
+  fireEvent.click(content.querySelector(".notes-more-btn")!);
+  const dialog = document.createElement("input");
+  document.body.append(dialog);
+  dialog.focus();
+  for (const key of ["Tab", "Escape"]) {
+    expect(fireEvent.keyDown(dialog, { key })).toBe(true);
+    expect(document.activeElement).toBe(dialog);
+  }
+});
+
+it.each([true, false])("moves both panes without replacing draft controls and releases only owned nodes (isolated %s)", async isolated => {
+  const { app, nav, content, editor, unlisten } = await mount(isolated);
+  const other = document.createElement("section"), next = document.createElement("main");
+  const sibling = document.createElement("div");
+  sibling.dataset.notesRoot = "content";
+  next.append(sibling);
+  document.body.append(other, next);
+  editor.focus();
+  editor.setSelectionRange(2, 7);
+  act(() => { app.renderNavigation(other); app.renderContent(next); });
+  expect(nav.childElementCount + content.childElementCount).toBe(0);
+  expect(next.contains(sibling)).toBe(true);
+  expect(next.querySelector(".notes-content-input")).toBe(editor);
+  expect(document.activeElement).toBe(editor);
+  expect(editor.value).toBe("Draft in view-0");
+  expect([editor.selectionStart, editor.selectionEnd]).toEqual([2, 7]);
+  act(() => { app.destroy(); app.destroy(); app.renderContent(content); app.renderNavigation(nav); });
+  expect(next.childElementCount).toBe(1);
+  expect(next.firstChild).toBe(sibling);
+  expect(nav.childElementCount + content.childElementCount + other.childElementCount).toBe(0);
+  if (!isolated) expect(unlisten).toHaveBeenCalledOnce();
+  expect(press(document, "n")).toBe(false);
+});

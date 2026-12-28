@@ -20,13 +20,33 @@ body {
   /* Long titles in the directory must not set the minimum width of the entire shell. */
   grid-template-columns: minmax(0, 1fr);
 }
-#shell { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
-#shell > strong { font-size: 18px; }
-#mode { color: var(--text-secondary); font-size: 13px; }
-#language { margin-inline-start: auto; color: var(--accent-text); }
+#shell {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+  padding: 10px 16px; border-bottom: 1px solid var(--border);
+}
+#shell > strong { font-size: 17px; letter-spacing: -.02em; }
+#mode {
+  margin-inline-end: auto; color: var(--text-secondary); background: var(--bg-glass);
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  font-size: 12px; padding: 3px 9px; white-space: nowrap;
+}
+#language { color: var(--accent-text); font-size: 13px; text-decoration: none; }
+#language:hover { text-decoration: underline; }
+#toggle-directory, #toggle-theme {
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  background: transparent; border: 1px solid transparent; color: var(--text-secondary);
+}
+#toggle-directory[aria-expanded="true"], #shell > button:hover { color: var(--accent); background: var(--accent-subtle); }
+#shell > button svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.5; fill: none; stroke-linecap: round; }
+#toggle-theme[data-dark="true"] svg:first-child, #toggle-theme:not([data-dark="true"]) svg:last-child { display: none; }
+#page-header-actions:empty { display: none; }
+#page-header-actions { margin-inline-end: 6px; padding-inline-end: 14px; border-inline-end: 1px solid var(--border); }
 #workspace { display: flex; min-height: 0; }
-#directory { width: min(36%, var(--sidebar-width)); overflow: auto; position: relative; padding-block: 12px; background: var(--bg-glass); border-right: 1px solid var(--border); }
-#app { flex: 1; min-width: 0; }
+#directory {
+  width: min(36%, var(--sidebar-width)); overflow: auto; position: relative;
+  padding: 12px 10px; flex-shrink: 0; background: var(--bg-glass); border-right: 1px solid var(--border);
+}
+#app { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding-top: var(--space-3); }
 .plugin-app-mount { height: 100%; }
 .ui-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 button, input, textarea, select { font: inherit; color: inherit; border: 1px solid var(--border); background: var(--bg-solid); border-radius: 6px; padding: 5px 9px; }
@@ -37,13 +57,24 @@ button:enabled:hover, button[aria-pressed=true] { background: var(--accent-subtl
 .ui-icon-button { display: inline-grid; place-items: center; }
 .ui-icon-button svg { width: 18px; height: 18px; }
 h2, h3 { margin: 0; }
-@media (max-width: 620px) {
+@media (max-width: 940px) {
+  #shell { gap: 6px; padding: 8px 12px; }
+  #page-header-actions { order: 1; width: 100%; margin: 0; padding: 0; border: 0; }
+  #page-header-actions .notes-editor-toolbar { width: 100%; }
+}
+@media (max-width: 720px) {
   #workspace { flex-direction: column; }
-  #directory { width: 100%; max-height: 24vh; }
-  #shell { gap: 6px; }
-  #app { min-height: 0; }
-  /* The stacked directory and a wrapping header reduce the usable editor height. */
+  #directory { width: 100%; max-height: min(40dvh, 22rem); border-right: none; border-bottom: 1px solid var(--border); }
   #app:has(.notes-link-pages) { container-type: size; }
+}
+@media (max-width: 500px) {
+  #shell > strong { display: none; }
+  #mode { padding-inline: 6px; }
+}
+@media (max-width: 360px) {
+  #shell { padding-inline: 6px; gap: 4px; }
+  #mode { font-size: 11px; }
+  #mode span { display: none; }
 }
 :root {
   --app-content-max-width: 980px; --bg: var(--bg-solid); --bg-glass-hover: var(--accent-subtle);
@@ -55,10 +86,8 @@ h2, h3 { margin: 0; }
   --surface-hover: var(--accent-subtle); --surface-muted: var(--bg-glass); --z-popover: 25;
   --shadow-md: 0 4px 20px #0002; --shadow-lg: 0 10px 38px #0003;
 }
-#app { overflow: auto; }
-#directory { padding-inline: 10px; flex-shrink: 0; }
 #shell output:empty { display: none; }
-#shell output { color: var(--text-secondary); font-size: 13px; }
-.page-header-content { display:flex; gap:8px; }
+#shell output { width: 100%; order: 2; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.page-header-content { display: flex; gap: 8px; min-width: 0; }
 button svg { width: 16px; height:16px; }
 a { color: var(--accent); }

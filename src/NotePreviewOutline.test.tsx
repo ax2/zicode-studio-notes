@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "@zicode/studio-sdk";
 import { NotePreviewOutline } from "./NotePreviewOutline";
@@ -11,13 +11,15 @@ const entries = [
 
 function OutlineFixture() {
   const [collapsed, setCollapsed] = useState(false);
+  const articleRef = useRef<HTMLElement>(null);
   return (
     <>
-      <article>
+      <article ref={articleRef}>
         <h1 id="plan">Plan</h1>
         <h2 id="next">Next heading</h2>
       </article>
       <NotePreviewOutline
+        articleRef={articleRef}
         entries={entries}
         collapsed={collapsed}
         onToggle={() => setCollapsed((value) => !value)}

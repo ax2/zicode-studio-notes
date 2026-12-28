@@ -247,7 +247,7 @@ export function createNoteTransfers({
 
   return {
     selectExternalImport: (kind?: "document" | "evernote") => run(async (scope) => {
-      const accept = kind === "document" ? ".txt,.html,.htm" : kind === "evernote" ? ".enex" : ".jex";
+      const accept = kind === "document" ? ".txt,.html,.htm" : kind === "evernote" ? ".enex" : ".jex,.enex,.html,.htm,.txt";
       const file = await chooseFile(get().isolated ? accept : ".jex,.enex,.html,.htm,.txt,.md,.markdown,.zicode-notes");
       if (file) await previewExternal(scope, file);
     }),
