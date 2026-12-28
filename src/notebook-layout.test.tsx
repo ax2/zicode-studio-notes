@@ -8,9 +8,10 @@ const handles: ReturnType<typeof createNotesStore>[] = [];
 afterEach(() => { cleanup(); for (const store of handles.splice(0)) store.getState().destroy(); localStorage.removeItem('zicode.notes-layout.v1:["programming","layout-v2"]'); });
 const books = [{ id: "a", title: "A notebook with a very long complete title" }, { id: "b", title: "B notebook" }];
 const note = { id: "one", notebookId: "a", title: "Note title stretches to the edge", content: "Body", tags: [], version: 1 };
-async function fixture(overrides: Partial<NotesGatewayLike> = {}) {
+async function fixture(overrides: Partial<NotesGatewayLike> = {}, invoke?: import("./notesStore").NotesStoreOptions["invoke"]) {
   const del = vi.fn(async () => ({}));
   const store = createNotesStore({
+    invoke,
     getTarget: () => ({ sceneId: "programming", workspaceId: "layout-v2" }),
     gateway: {
       list: async () => ({ snapshot: { notebooks: books, notes: [note], tags: [] } }),
@@ -166,13 +167,13 @@ it("keeps notebook controls usable on the collapsed root and folder badges secon
 });
 
 it("opens saved sync settings inside Notes without starting sync or changing credentials", async () => {
-  const { store } = await fixture();
   const invoke = vi.fn(async (_command: string, args: { request: { kind: string } }) => {
     if (args.request.kind !== "status") throw Error("unexpected operation");
     return { revision: null, connection: { endpoint: "https://synthetic.invalid/", username: "fixture", vaultId: "existing" },
       credentialStorage: "system", passwordConfigured: false, keyConfigured: false, state: "unconfigured", syncAvailable: false };
   });
-  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  const { store } = await fixture({}, (command, args) => invoke(command, args as { request: { kind: string } }));
+  vi.stubGlobal("__TAURI__", { core: { invoke: () => { throw Error("Unexpected global access"); } } });
   try {
     const view = render(<><NotesNav store={store} /><NotesContent store={store} /></>);
     fireEvent.click(view.getByText(t("Data management")));

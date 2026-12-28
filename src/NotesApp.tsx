@@ -1,4 +1,4 @@
-import { NotesSyncTab } from "@zicode/studio-sdk";
+import { lazy, Suspense } from "react";
 import { IconWarning, NoteIconInput } from "./NoteIconInput";
 import { TagEditor } from "./TagEditor";
 import { NoteTagTree } from "./NoteTagTree";
@@ -612,6 +612,15 @@ export function NotesContent({ store }: { store: NotesStore }) {
   return <>{recoveryError && <p className="notes-error-banner" role="alert">{recoveryError}</p>}<NotesContentBody store={store} /></>;
 }
 
+const NotesSyncTab = lazy(() => import("./NotesSyncTab").then(module => ({ default: module.NotesSyncTab })));
+
+async function sampleSyncStatus(command: string, { request }: { request: Record<string, unknown> }) {
+  if (command !== "notes_sync_settings" || request.kind !== "status") throw Error("notes_sync_credentials_disabled");
+  return { revision: null, connection: { endpoint: "", username: "", vaultId: "" },
+    credentialStorage: "disabled", passwordConfigured: false, keyConfigured: false,
+    state: "credentialStorageDisabled", syncAvailable: false };
+}
+
 function NotesSyncPanel({ store }: { store: NotesStore }) {
   const isolated = store(state => state.isolated);
   return (
@@ -622,13 +631,17 @@ function NotesSyncPanel({ store }: { store: NotesStore }) {
           {t("Back")}
         </button>
       </header>
-      {isolated ? (
+      {isolated && (
         <div className="notes-local-info">
           <h2>{t("Local sample only")}</h2>
           <p>{t("This sample cannot access workspace credentials. Configure WebDAV in Studio Desktop.")}</p>
           <p>{t("Attachments, web capture and chat also require Studio Desktop.")}</p>
         </div>
-      ) : <NotesSyncTab getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />}
+      )}
+      <Suspense fallback={<p role="status">{t("Loading...")}</p>}>
+        <NotesSyncTab invoke={isolated ? sampleSyncStatus : store.getState().syncInvoke}
+          getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />
+      </Suspense>
     </section>
   );
 }

@@ -153,7 +153,10 @@ it("keeps Markdown editing and local transfers available without desktop actions
   expect(buttons).toContain(t("Notes cloud sync"));
   await act(() => store.getState().openSyncSettings());
   expect(container.textContent).toContain(t("Local sample only"));
-  expect(container.querySelector(".notes-sync-settings input")).toBeNull();
+  const field = await within(container).findByLabelText(t("WebDAV address"));
+  expect((field as HTMLInputElement).value).toBe("");
+  expect(field.matches(":disabled")).toBe(true);
+  expect(within(container).getByText(t("Save cloud sync settings")).matches(":disabled")).toBe(true);
 });
 
 it("shows repair only for the affected notebook and keeps website building out of data management", async () => {

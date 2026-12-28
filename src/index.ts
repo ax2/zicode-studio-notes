@@ -6,6 +6,8 @@ import { createTrayPinnedNotes } from "./tray-pinned-notes";
 import type { NotesStoreOptions } from "./notesStore";
 import { setupNotesApp as setupNotesView, type NotesViewHandle } from "./notes-view";
 
+export const loadNotesSyncTab = () => import("./NotesSyncTab");
+
 export interface NotesAppHandle extends NotesViewHandle {
   refreshTrayPinnedNotes(): Promise<void>;
 }

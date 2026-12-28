@@ -195,6 +195,7 @@ export interface ProjectInfo {
 
 export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   readonly isolated: boolean;
+  readonly syncInvoke?: NotesStoreOptions["invoke"];
   readonly canImportFile: boolean;
   readonly canImportFolder: boolean;
   workflowBusy: NoteWorkflow | null;
@@ -408,6 +409,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     shortcuts = createNoteShortcuts({ get, set, capture: operationScope.capture, gateway, repository: options.shortcutRepository ?? createShortcutRepository(), notify });
     return {
     isolated: options.isolated === true,
+    syncInvoke: options.isolated ? undefined : invoke,
     canImportFile: !!gateway.importExternal,
     canImportFolder: !!gateway.importFolder,
     ...recovery.actions,
