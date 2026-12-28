@@ -1,17 +1,21 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { findActiveOutlineId, type OutlineEntry } from "./note-outline";
 import { fitOutlineList, moveOutlineFocus, revealOutlineItem } from "./outline-list";
 
 export function NotePreviewOutline({
+  articleRef,
   entries,
   collapsed,
   onToggle,
 }: {
+  articleRef: RefObject<HTMLElement | null>;
   entries: OutlineEntry[];
   collapsed: boolean;
   onToggle: () => void;
 }) {
+  const listId = useId();
+  const headings = useRef(new Map<string, HTMLElement>());
   const outlineListRef = useRef<HTMLOListElement | null>(null);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const destination = useRef<{ id: string; offset: number; distance: number } | null>(null);
@@ -23,7 +27,7 @@ export function NotePreviewOutline({
   }
 
   function jump(id: string) {
-    const heading = document.getElementById(id);
+    const heading = headings.current.get(id);
     const list = outlineListRef.current;
     if (!heading || !list) return;
     const host = list.closest<HTMLElement>(".plugin-main-view");
@@ -41,11 +45,14 @@ export function NotePreviewOutline({
   useEffect(() => {
     destination.current = null;
     const list = outlineListRef.current;
-    if (!list) return;
-    const scrollHost = list.closest(".plugin-main-view");
+    const article = articleRef.current;
+    if (!list || !article) return;
+    const targets = new Map(Array.from(article.querySelectorAll<HTMLElement>("h1, h2, h3"), node => [node.id, node]));
+    headings.current = targets;
     let frame = 0;
     const updateActive = () => {
       frame = 0;
+      const scrollHost = list.closest(".plugin-main-view");
       fitOutlineList(list, scrollHost);
       // Several headings near the end can share the same scroll position.
       // Follow the chosen one there, until the reader scrolls away.
@@ -61,7 +68,7 @@ export function NotePreviewOutline({
       }
       const viewportTop = scrollHost?.getBoundingClientRect().top ?? 0;
       const items = entries.flatMap(({ id }) => {
-        const heading = document.getElementById(id);
+        const heading = targets.get(id);
         return heading ? [{ id, top: heading.getBoundingClientRect().top }] : [];
       });
       setActiveOutlineId(findActiveOutlineId(items, viewportTop));
@@ -71,19 +78,22 @@ export function NotePreviewOutline({
     };
     updateActive();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onScroll) : null;
-    if (scrollHost) observer?.observe(scrollHost);
-    // Scroll events do not bubble, but a capture-phase document listener
-    // catches scrolls from any scrollable container (the app main view
-    // scrolls internally, not the window).
-    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    // The shell may move this live editor between scroll containers.
+    observer?.observe(article);
+    const onPaneScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node && (target.contains(article) || article.contains(target))) onScroll();
+    };
+    document.addEventListener("scroll", onPaneScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
       observer?.disconnect();
-      document.removeEventListener("scroll", onScroll, { capture: true } as EventListenerOptions);
+      document.removeEventListener("scroll", onPaneScroll, true);
+      targets.clear();
       window.removeEventListener("resize", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [entries]);
+  }, [articleRef, entries]);
 
   useLayoutEffect(() => {
     const list = outlineListRef.current;
@@ -92,6 +102,7 @@ export function NotePreviewOutline({
     if (activeOutlineId) revealOutlineItem(list, list.querySelector('[aria-current="location"]'));
   }, [activeOutlineId, collapsed]);
 
+  const action = collapsed ? t("Expand outline") : t("Collapse outline");
   return (
     <nav className="notes-outline" aria-label={t("Outline")}
       onKeyDown={(event) => {
@@ -108,33 +119,29 @@ export function NotePreviewOutline({
           ref={toggleRef}
           className="notes-outline-toggle"
           aria-expanded={!collapsed}
-          aria-controls="notes-outline-list"
-          title={collapsed ? t("Expand outline") : t("Collapse outline")}
-          aria-label={
-            collapsed
-              ? `${t("Expand outline")} (${entries.length})`
-              : `${t("Collapse outline")} (${entries.length})`
-          }
+          aria-controls={listId}
+          title={action}
+          aria-label={`${action} (${entries.length})`}
           onClick={onToggle}
         >
-          <span className="notes-outline-chevron" aria-hidden="true">
-            <svg
-              viewBox="0 0 12 12"
-              width="12"
-              height="12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              {collapsed ? <path d="M4 2l4 4-4 4" /> : <path d="M2 4l4 4 4-4" />}
-            </svg>
-          </span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 12 12"
+            width="12"
+            height="12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d={collapsed ? "M4 2l4 4-4 4" : "M2 4l4 4 4-4"} />
+            <path className="notes-outline-icon" d="M1 2h.1M4 2h7M1 6h.1M4 6h7M1 10h.1M4 10h7" />
+          </svg>
         </button>
       </div>
       <ol
-        id="notes-outline-list"
+        id={listId}
         ref={outlineListRef}
         hidden={collapsed}
         onKeyDown={moveOutlineFocus}

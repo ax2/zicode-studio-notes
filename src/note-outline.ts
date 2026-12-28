@@ -6,7 +6,7 @@ export interface OutlineEntry {
 
 // A real heading such as “Setup-2” owns its spelling even if a second
 // “Setup” comes before it. Reserve all base names before allocating suffixes.
-export function buildHeadingOutline(root: ParentNode): OutlineEntry[] {
+export function buildHeadingOutline(root: ParentNode, prefix = "note-h-"): OutlineEntry[] {
   const headings = Array.from(root.querySelectorAll("h1, h2, h3"), element => {
     const text = (element.textContent ?? "").trim();
     const name = text.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-");
@@ -19,7 +19,7 @@ export function buildHeadingOutline(root: ParentNode): OutlineEntry[] {
     let index = (counters.get(base) ?? 0) + 1;
     while (index > 1 && reserved.has(base + "-" + index)) index++;
     counters.set(base, index);
-    const id = "note-h-" + (index === 1 ? base : base + "-" + index);
+    const id = prefix + (index === 1 ? base : base + "-" + index);
     element.id = id;
     return { id, level: Number(element.tagName.slice(1)), text };
   });

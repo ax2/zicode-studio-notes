@@ -11,6 +11,7 @@ import { iconIssue, NoteFieldError, NoteSizeError, titleLimitMessage, titleTooLo
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
+import { readNoteSelection } from "./note-selection";
 import { handleLinkSuggestionKey, NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
 import { useNoteLinkTargets } from "./note-link-targets";
 import { PendingNoteEditor } from "./PendingNoteEditor";
@@ -30,8 +31,9 @@ import { TrashView } from "./TrashView";
 
 export { markUnresolvedWikilinks, wikilinkMarkdown } from "./note-links";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { FirstRunGuide } from "@zicode/studio-sdk";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { NotesPane } from "./notes-pane";
+import { NotesHome } from "./NotesHome";
 import { getLocale, t } from "@zicode/studio-sdk";
 import { isImeComposing } from "@zicode/studio-sdk";
 import {
@@ -72,9 +74,10 @@ export function NotesNav({ store }: { store: NotesStore }) {
   const [batchDeleteArmed, setBatchDeleteArmed] = useState(false);
   const batchArmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
+  const pane = useContext(NotesPane);
   useEffect(() => {
     const nav = navRef.current;
-    const sidebar = nav?.closest<HTMLElement>("#sidebar");
+    const sidebar = (pane ?? nav)?.closest<HTMLElement>("#sidebar");
     if (!nav || !sidebar) return;
     const resumeNoteNavigation = (event: FocusEvent) => {
       if (!(event.relatedTarget instanceof HTMLElement) || event.relatedTarget.id !== "sidebar-toggle") return;
@@ -85,7 +88,7 @@ export function NotesNav({ store }: { store: NotesStore }) {
     };
     sidebar.addEventListener("focus", resumeNoteNavigation);
     return () => sidebar.removeEventListener("focus", resumeNoteNavigation);
-  }, []);
+  }, [pane]);
 
   const armBatchDelete = () => {
     if (!batchDeleteArmed) {
@@ -572,14 +575,13 @@ function TagsSection({ store }: { store: NotesStore }) {
 }
 
 function DataManagementSection({ store }: { store: NotesStore }) {
-  const isolated = store(state => state.isolated);
   const trashCount = store((state) => state.trash.length);
   useEffect(() => {
     void store.getState().loadTrash();
   }, [store]);
   return (
     <NavSection titleKey="Data management" store={store}>
-      {!isolated && <NavAction label={t("Notes cloud sync")} onClick={() => void store.getState().openSyncSettings()} />}
+      <NavAction label={t("Notes cloud sync")} onClick={() => void store.getState().openSyncSettings()} />
       <NoteTransferActions store={store} />
 
       <NoteDraftRecovery store={store} />
@@ -610,6 +612,27 @@ export function NotesContent({ store }: { store: NotesStore }) {
   return <>{recoveryError && <p className="notes-error-banner" role="alert">{recoveryError}</p>}<NotesContentBody store={store} /></>;
 }
 
+function NotesSyncPanel({ store }: { store: NotesStore }) {
+  const isolated = store(state => state.isolated);
+  return (
+    <section className="notes-sync-settings">
+      <header className="notes-home-header">
+        <h1>{t("Notes cloud sync")}</h1>
+        <button type="button" className="ui-button ui-button--ghost" onClick={() => store.setState({ mode: "library" })}>
+          {t("Back")}
+        </button>
+      </header>
+      {isolated ? (
+        <div className="notes-local-info">
+          <h2>{t("Local sample only")}</h2>
+          <p>{t("This sample cannot access workspace credentials. Configure WebDAV in Studio Desktop.")}</p>
+          <p>{t("Attachments, web capture and chat also require Studio Desktop.")}</p>
+        </div>
+      ) : <NotesSyncTab getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />}
+    </section>
+  );
+}
+
 function NotesContentBody({ store }: { store: NotesStore }) {
   const loading = store((state) => state.loading);
   const selectedNote = store((state) => state.selectedNote);
@@ -626,10 +649,7 @@ function NotesContentBody({ store }: { store: NotesStore }) {
   if (hasImportPreview) return <NotesImportPreview store={store} />;
   if (mode === "new-notebook") return <NotebookForm store={store} />;
   if (mode === "capture") return <CaptureForm store={store} TagEditor={TagEditor} />;
-  if (mode === "sync-settings") return <div className="notes-sync-settings">
-    <button type="button" className="ui-button ui-button--ghost" onClick={() => store.setState({ mode: "library" })}>{t("Back")}</button>
-    <NotesSyncTab getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />
-  </div>;
+  if (mode === "sync-settings") return <NotesSyncPanel store={store} />;
   if (mode === "trash") return <TrashView store={store} />;
   if (loading && !selectedNote) {
     return <StateCard text={t("Loading notes…")} />;
@@ -864,12 +884,10 @@ function FilterResultsView({ store }: { store: NotesStore }) {
 
 function EmptyLibrary({ store }: { store: NotesStore }) {
   const isolated = store(state => state.isolated);
-  const snapshot = store((state) => state.snapshot);
   const sourceOnly = store((state) => state.sourceOnly);
   const selectedTag = store((state) => state.selectedTag);
   const newNote = store((state) => state.newNote);
   const startCapture = store((state) => state.startCapture);
-  const startNewNotebook = store((state) => state.startNewNotebook);
   const applyFilter = store((state) => state.applyFilter);
   if (sourceOnly) {
     return (
@@ -899,85 +917,7 @@ function EmptyLibrary({ store }: { store: NotesStore }) {
       </Panel>
     );
   }
-  return (
-    <>
-      {!isolated && <FirstRunGuide
-        storageKey="notes"
-        title={t("Your local Markdown library")}
-        steps={[
-          t("Create a notebook, then write or capture notes."),
-          t("Organize with tags and folders, or drag notes between notebooks."),
-          t("Bring notes into a conversation, export, or publish them."),
-        ]}
-        ctaLabel={t("Start writing")}
-        onCta={() => {
-          if (snapshot.notebooks.length) void newNote();
-          else void startNewNotebook();
-        }}
-      />}
-    <section className="notes-state-panel notes-empty-library ui-card">
-      <div className="notes-empty-hero">
-        <span className="notes-empty-hero-icon" aria-hidden="true">
-          {snapshot.notebooks.length ? "📓" : "🗂️"}
-        </span>
-        <h1>{snapshot.notebooks.length ? t("No note selected") : t("Your local Notes library")}</h1>
-        <p>
-          {isolated && !snapshot.notebooks.length ? t("Create notebook") : snapshot.notebooks.length
-            ? t("Choose a note from the function area or create a new one.")
-            : t(
-                "Create a notebook to start your local-first Markdown library: write notes, capture web pages, organize with tags, bring notes into a conversation, or publish them as a blog.",
-              )}
-        </p>
-        <div className="notes-empty-actions">
-          {snapshot.notebooks.length ? (
-            <>
-              <button
-                type="button"
-                className="ui-button ui-button--primary"
-                title={`${t("New note")} (Ctrl+N)`}
-                onClick={() => void newNote()}
-              >
-                {t("New note")}
-              </button>
-              {!isolated && <button type="button" className="ui-button ui-button--secondary" onClick={() => void startCapture()}>
-                {t("Capture URL")}
-              </button>}
-            </>
-          ) : (
-            <button type="button" className="ui-button ui-button--primary" onClick={() => void startNewNotebook()}>
-              {t("Create notebook")}
-            </button>
-          )}
-        </div>
-      </div>
-      {!isolated && !snapshot.notebooks.length ? (
-        <aside className="notes-empty-quickstart" aria-label={t("Quick start")}>
-          <h2>{t("Quick start")}</h2>
-          <ul>
-            <li>
-              <span className="notes-empty-step-icon" aria-hidden="true">
-                📝
-              </span>
-              <span>{t("Create or open a note from the notebook tree")}</span>
-            </li>
-            <li>
-              <span className="notes-empty-step-icon" aria-hidden="true">
-                🌐
-              </span>
-              <span>{t("Capture a public web page into a note")}</span>
-            </li>
-            <li>
-              <span className="notes-empty-step-icon" aria-hidden="true">
-                💬
-              </span>
-              <span>{t("Discuss a note or selection in Chat")}</span>
-            </li>
-          </ul>
-        </aside>
-      ) : null}
-    </section>
-    </>
-  );
+  return <NotesHome store={store} />;
 }
 
 function backlinkKindLabel(kind: string): string {
@@ -1037,10 +977,14 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
       contentRef.current = null;
     };
   }, [noteKey]);
+  const titleRef = useRef<HTMLInputElement | null>(null);
   useLayoutEffect(() => {
     if (editorPosition.current?.noteKey !== noteKey) editorPosition.current = null;
+    // Navigating from a long article should reveal the next title, without moving a sibling pane.
+    const host = titleRef.current?.closest<HTMLElement>(".plugin-main-view");
+    if (host) host.scrollTop = 0;
   }, [noteKey]);
-  const titleRef = useRef<HTMLInputElement | null>(null);
+  const editorId = useId();
   const titleHintId = useId();
   const sizeHintId = useId();
   const invalidSize = saveState === "failed" && error instanceof NoteSizeError;
@@ -1095,26 +1039,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     store.setState({ focusTitleOnNextRender: false });
   }, [focusTitleOnNextRender, store]);
 
-  const selection = () => {
-    if (preview && previewRef.current) {
-      const windowSelection = window.getSelection();
-      if (
-        windowSelection &&
-        windowSelection.rangeCount > 0 &&
-        windowSelection.anchorNode &&
-        previewRef.current.contains(windowSelection.anchorNode)
-      ) {
-        return windowSelection.toString().trim();
-      }
-      return "";
-    }
-    return (
-      contentRef.current?.value.slice(
-        contentRef.current.selectionStart ?? 0,
-        contentRef.current.selectionEnd ?? 0,
-      ).trim() ?? ""
-    );
-  };
+  const selection = () => readNoteSelection(contentRef.current, preview ? previewRef.current : null);
 
   const currentSelectionRef = useRef("");
   const [hasSelection, setHasSelection] = useState(false);
@@ -1122,7 +1047,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   useEffect(() => {
     const sync = () => {
       const value = selection();
-      currentSelectionRef.current = value;
+      currentSelectionRef.current = value ?? "";
       setHasSelection(Boolean(value));
     };
     sync();
@@ -1147,7 +1072,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   };
 
   const syncEditorSelection = (textarea: HTMLTextAreaElement) => {
-    currentSelectionRef.current = selection();
+    currentSelectionRef.current = selection() ?? "";
     if (linkAnchor.current && !linkAtCaret(textarea)) dismissLink();
   };
 
@@ -1250,8 +1175,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   return (
     <>
       {editorLocked && <p className="ui-muted" role="status">{t("Finishing the note operation. Editing will resume shortly.")}</p>}
-    <section className={hidden ? undefined : "notes-editor"} hidden={hidden} inert={editorLocked || hidden} aria-busy={editorLocked}>
-      {!hidden && <NoteEditorToolbar store={store} note={note} />}
+    <section id={editorId} className={hidden ? undefined : "notes-editor"} hidden={hidden} inert={editorLocked || hidden} aria-busy={editorLocked}>
+      {!hidden && <NoteEditorToolbar store={store} note={note} editorId={editorId} />}
       {error && (saveState !== "failed" || invalidSize) &&
         <div className="notes-error-banner" id={invalidSize ? sizeHintId : undefined} role="alert">{error.message}</div>}
       <div className="notes-title-row">
@@ -1295,10 +1220,11 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
       />
       <NoteSourceDetails source={note.source} openSource={openSource} />
       <div className="notes-document-toolbar">
-        {!isolated && <div className="notes-document-tools">
+        <div className="notes-document-tools">
           <ToolbarButton
             label={attachmentBusy ? t("Adding attachment…") : t("Attach")}
-            disabled={attachmentBusy}
+            disabled={isolated || attachmentBusy}
+            hint={isolated ? t("Requires Studio Desktop") : undefined}
             icon={ICONS.attach}
             className="notes-attach"
             variant="ui-button--ghost"
@@ -1311,19 +1237,15 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             icon={ICONS.chat}
             className="notes-use-in-chat"
             variant="ui-button--secondary"
-            hint={`Ctrl+Enter · ${t("Selected text or whole note")}`}
-            disabled={Boolean(workflowBusy) || !draftContent.trim()}
-            title={
-              !draftContent.trim() ? t("The input is empty or incomplete.") : undefined
-            }
+            hint={isolated ? t("Requires Studio Desktop") : `Ctrl+Enter · ${t("Selected text or whole note")}`}
+            disabled={isolated || Boolean(workflowBusy) || !draftContent.trim()}
+            title={!isolated && !draftContent.trim() ? t("The input is empty or incomplete.") : undefined}
             onClick={() => {
-              void store.getState().discussInChat(
-                note,
-                selection() || currentSelectionRef.current,
-              );
+              const text = selection();
+              if (text !== null) void store.getState().discussInChat(note, text || currentSelectionRef.current);
             }}
           />
-        </div>}
+        </div>
         {!preview && (
         <div className="notes-format-bar" role="toolbar" aria-label={t("Markdown formatting")}>
             <button
@@ -1373,12 +1295,12 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
                 <option value="#9162c4">{t("Purple")}</option>
               </select>
             </label>
-            {!isolated && <button
+            <button
               type="button"
               className="notes-format-btn"
-              title={t("Insert image")}
+              title={isolated ? `${t("Insert image")} (${t("Requires Studio Desktop")})` : t("Insert image")}
               aria-label={t("Insert image")}
-              disabled={attachmentBusy}
+              disabled={isolated || attachmentBusy}
               onClick={async event => {
                 if (composingRef.current) return;
                 const button = event.currentTarget;
@@ -1395,7 +1317,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
               }}
             >
               <Icon svg={ICONS.image} />
-            </button>}
+            </button>
             <button
               type="button"
               className="notes-format-btn"
@@ -1494,7 +1416,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
           outlineCollapsed={outlineCollapsed}
           store={store}
           onSelection={() => {
-            currentSelectionRef.current = selection();
+            currentSelectionRef.current = selection() ?? "";
           }}
           onToggleOutline={() => setOutlineCollapsed((value) => !value)}
         />

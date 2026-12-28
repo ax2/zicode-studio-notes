@@ -1,19 +1,26 @@
 import { act, fireEvent, waitFor } from "@testing-library/react";
 import { getLocale, setLocale } from "@zicode/studio-sdk";
 import { expect, it, vi } from "vitest";
-import * as notes from "../src";
+import * as notes from "../src/notes-view";
+import shell from "../index.html?raw";
 
-it("switches both standalone panes in place and keeps the current editor", async () => {
+it("mounts the standalone editor without desktop sync and keeps both panes on language changes", async () => {
+  const listen = vi.spyOn(window, "addEventListener");
   const setup = vi.spyOn(notes, "setupNotesApp");
   const original = { url: location.href, state: history.state, lang: document.documentElement.lang, locale: getLocale() };
   history.replaceState({ page: 4 }, "", "?view=wide&lang=zh-CN#notes");
-  document.body.innerHTML = `
-    <header id="shell"><span id="mode"></span><a id="language"></a><div id="page-header-actions"></div></header>
-    <aside id="directory"></aside><main id="app"></main>`;
+  const narrow = Object.assign(new EventTarget(), { matches: false });
+  const dark = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", (query: string) => query.includes("max-width") ? narrow : dark);
+  document.body.innerHTML = new DOMParser().parseFromString(shell, "text/html").body.innerHTML;
+  const sidebar = document.querySelector<HTMLElement>("#directory")!;
+  const toggle = document.querySelector<HTMLButtonElement>("#toggle-directory")!;
+  const theme = document.querySelector<HTMLButtonElement>("#toggle-theme")!;
+  let dispose: (() => void) | undefined;
   const link = document.querySelector<HTMLAnchorElement>("#language")!;
   try {
-    await act(async () => { await import("./main"); });
-    const app = setup.mock.results[0].value as notes.NotesAppHandle;
+    await act(async () => { dispose = (await import("./main")).dispose; });
+    const app = setup.mock.results[0].value.view as notes.NotesViewHandle;
     await waitFor(() => expect(document.querySelector(".notes-notebook-title")).toBeTruthy());
     await act(() => app.newNote());
     const management = Array.from(document.querySelectorAll("#directory summary")).find(item => item.textContent === "数据管理")!;
@@ -25,10 +32,28 @@ it("switches both standalone panes in place and keeps the current editor", async
     fireEvent.change(title, { target: { value: "Settings" } });
     fireEvent.change(body, { target: { value: "明日清单 · Copy" } });
     body.setSelectionRange(2, 4);
+    expect(sidebar.hidden).toBe(false);
+    narrow.matches = true;
+    narrow.dispatchEvent(new Event("change"));
+    expect(sidebar.hidden).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    const search = sidebar.querySelector("input")!;
+    search.focus();
+    fireEvent.keyDown(search, { key: "Escape", isComposing: true });
+    expect(sidebar.hidden).toBe(false);
+    fireEvent.keyDown(sidebar, { key: "Escape" });
+    expect(sidebar.hidden).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(theme);
+    expect(document.documentElement.style.colorScheme).toBe("dark");
     for (const locale of ["en", "zh-CN"]) {
       const zh = locale === "zh-CN";
       expect(fireEvent.click(link)).toBe(false);
       expect(document.documentElement.lang).toBe(locale);
+      expect(toggle.title).toBe(zh ? "显示目录" : "Show sidebar");
+      expect(theme.title).toBe(zh ? "切换到浅色" : "Switch to light mode");
+      expect(document.querySelector("#mode")?.textContent).toContain(zh ? "样例" : "Sample");
       expect(location.search).toBe("?view=wide&lang=" + locale);
       expect(location.hash).toBe("#notes");
       expect(history.state).toEqual({ page: 4 });
@@ -43,14 +68,28 @@ it("switches both standalone panes in place and keeps the current editor", async
       expect(body.value).toBe("明日清单 · Copy");
       expect([body.selectionStart, body.selectionEnd]).toEqual([2, 4]);
     }
+    narrow.matches = false;
+    narrow.dispatchEvent(new Event("change"));
+    expect(sidebar.hidden).toBe(false);
+    expect(section.open).toBe(true);
+    fireEvent.click(theme);
+    expect(document.documentElement.style.colorScheme).toBe("light");
     expect(setup).toHaveBeenCalledOnce();
+    expect(listen.mock.calls.map(([name]) => name)).not.toContain("zicode:notes-sync-local-change");
   } finally {
-    await act(async () => { setup.mock.results[0]?.value?.destroy(); });
+    await act(async () => { dispose?.(); });
+    vi.unstubAllGlobals();
     setup.mockRestore();
+    listen.mockRestore();
     history.replaceState(original.state, "", original.url);
     document.documentElement.lang = original.lang;
     setLocale(original.locale);
     document.body.replaceChildren();
     delete document.body.dataset.activePlugin;
   }
+  expect(document.documentElement.style.colorScheme).toBe("");
+  narrow.matches = true;
+  narrow.dispatchEvent(new Event("change"));
+  fireEvent.click(toggle);
+  expect(sidebar.hidden).toBe(false);
 });

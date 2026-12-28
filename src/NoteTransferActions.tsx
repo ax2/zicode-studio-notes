@@ -17,37 +17,33 @@ export function NoteTransferActions({ store }: { store: NotesStore }) {
     </button>
   );
   const state = store.getState();
-  if (state.isolated) return <div aria-busy={busy}>
-    {action(t("Import Markdown into this notebook"), state.importMarkdown, !book)}
-    {state.canImportFolder && action(t("Import Markdown folder"), state.selectFolderImport)}
-    {state.canImportFile && <>
-      {action(t("Import text or HTML"), () => state.selectExternalImport("document"))}
-      {action(t("Import Joplin library (.jex)"), state.selectExternalImport)}
-      {action(t("Import Evernote notes (.enex)"), () => state.selectExternalImport("evernote"))}
-    </>}
-    {action(t("Export note as Markdown"), state.downloadNote, !canExport)}
-    {busy && <p role="status">{t("Notes import or export in progress…")}</p>}
-  </div>;
   return (
     <div aria-busy={busy}>
       <details>
         <summary>{t("Import notes")}</summary>
-        {action(t("Import notes from a file"), state.selectExternalImport)}
-        {action(t("Import Markdown folder"), state.selectFolderImport)}
+        {action(t("Import notes from a file"), state.selectExternalImport, !state.canImportFile)}
+        {state.canImportFile && <p className="notes-import-formats">
+          {state.isolated ? "TXT · HTML · JEX · ENEX" : "TXT · HTML · JEX · ENEX · Markdown · .zicode-notes"}
+        </p>}
+        {state.isolated && action(t("Import Markdown into this notebook"), state.importMarkdown, !book)}
+        {action(t("Import Markdown folder"), state.selectFolderImport, !state.canImportFolder)}
+        {(!state.canImportFile || !state.canImportFolder) && <p className="notes-nav-message">{t("This host does not support all import formats.")}</p>}
       </details>
       {action(t("Export note as Markdown"), state.downloadNote, !canExport)}
       <details>
         <summary>{t("Backup and restore")}</summary>
-        <label>{t("Backup scope")}{" "}
-          <select className="ui-input" value={all || !book ? "all" : "current"} disabled={busy || locked}
-            onChange={event => setAll(event.target.value === "all")}>
-            <option value="all">{t("All notebooks")}</option>
-            {book && <option value="current">{book.title}</option>}
-          </select>
-        </label>
-        {action(t("Save backup"), all || !book ? state.exportAllBackup : state.exportBackup)}
-        {action(t("Restore notes from backup"), state.importBackup)}
-        {restoreError && <p className="notes-form-error" role="alert">{restoreError.message}</p>}
+        {state.isolated ? <p className="notes-nav-message">{t("Full backup and restore require Studio Desktop. You can still export Markdown.")}</p> : <>
+          <label>{t("Backup scope")}{" "}
+            <select className="ui-input" value={all || !book ? "all" : "current"} disabled={busy || locked}
+              onChange={event => setAll(event.target.value === "all")}>
+              <option value="all">{t("All notebooks")}</option>
+              {book && <option value="current">{book.title}</option>}
+            </select>
+          </label>
+          {action(t("Save backup"), all || !book ? state.exportAllBackup : state.exportBackup)}
+          {action(t("Restore notes from backup"), state.importBackup)}
+          {restoreError && <p className="notes-form-error" role="alert">{restoreError.message}</p>}
+        </>}
       </details>
       {busy ? <p role="status">{t("Notes import or export in progress…")}</p> : null}
     </div>

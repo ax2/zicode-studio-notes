@@ -141,11 +141,19 @@ it("keeps Markdown editing and local transfers available without desktop actions
   const { container } = render(<><NotesNav store={store} /><NotesContent store={store} /></>);
   expect(container.querySelector(".notes-content-input")).toBeTruthy();
   expect(container.querySelector(".notes-format-bar")).toBeTruthy();
-  expect(container.querySelector(".notes-attach, .notes-use-in-chat, .notes-notebook-capture")).toBeNull();
+  for (const selector of [".notes-attach", ".notes-use-in-chat", ".notes-format-btn[disabled]"]) {
+    const button = container.querySelector<HTMLButtonElement>(selector)!;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toContain(t("Requires Studio Desktop"));
+  }
+  expect(container.querySelector(".notes-notebook-capture")).toBeNull();
   const buttons = Array.from(container.querySelectorAll("button"), button => button.textContent?.trim());
   expect(buttons).toContain(t("Export note as Markdown"));
   expect(buttons).toContain(t("Import Markdown into this notebook"));
-  expect(buttons).not.toContain(t("Notes cloud sync"));
+  expect(buttons).toContain(t("Notes cloud sync"));
+  await act(() => store.getState().openSyncSettings());
+  expect(container.textContent).toContain(t("Local sample only"));
+  expect(container.querySelector(".notes-sync-settings input")).toBeNull();
 });
 
 it("shows repair only for the affected notebook and keeps website building out of data management", async () => {
@@ -905,9 +913,9 @@ describe("notes store", () => {
     );
   });
 
-  it("shows the first-run guide on the empty library", async () => {
+  it("shows the first-run guide when a notebook has no notes yet", async () => {
     localStorage.clear();
-    const store = storeWithGateway();
+    const store = storeWithGateway({ list: vi.fn(async () => ({ snapshot: { ...SNAPSHOT, notes: [] } })) });
     await store.getState().load();
     const { container } = render(<NotesContent store={store} />);
     expect(container.querySelector("[data-first-run-guide]")).toBeTruthy();
@@ -1023,6 +1031,7 @@ describe("notes store", () => {
     const selectionStub = {
       rangeCount: 1,
       anchorNode: previewEl,
+      focusNode: previewEl,
       toString: () => "highlighted phrase",
     };
     vi.spyOn(window, "getSelection").mockReturnValue(selectionStub as unknown as Selection);
@@ -4295,7 +4304,9 @@ describe("notes React components", () => {
     await store.getState().load();
     render(<NotesContent store={store} />);
     expect(document.querySelector(".notes-empty-library")).toBeTruthy();
-    expect(document.body.textContent).toContain(t("No note selected"));
+    expect(document.body.textContent).toContain(t("Recently edited"));
+    expect(document.querySelector(".notes-recent-list strong")?.textContent).toBe("Roadmap");
+    expect(document.querySelector("[data-first-run-guide]")).toBeNull();
     expect(document.querySelector(".notes-empty-quickstart")).toBeNull();
   });
 
