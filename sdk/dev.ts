@@ -16,4 +16,3 @@ export { initImageLightbox } from "./ui/image-lightbox.js";
 export { initCodeCopyDelegation } from "./ui/markdown.js";
 import { renderMarkdown as render } from "./ui/markdown.js";
 export const renderMarkdown = render as (text: string, prepare?: (text: string) => string) => string;
-export * from "./NotesSyncTab";

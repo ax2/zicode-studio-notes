@@ -123,3 +123,7 @@ bun run smoke:native
 - 切换分支后可运行 `bun run sdk:restore`。通过 `bun run sdk:verify` 检查文件，通过 `bun run verify` 验证应用。首次离线恢复可用环境变量 `STUDIO_SDK_ARCHIVE` 指定对应版本的 `studio-sdk.json`。摘要和版本检查仍会执行。
 
 [使用清单](studio-sdk.files.json)中的路径都由[版本锁](studio-sdk.lock.json)管理。请在 SDK 仓库修改共享模块，本地编辑会阻止覆盖。[自动升级](.github/workflows/studio-sdk.yml)每六小时检查正式版，兼容升级只修改 SDK 锁，检查通过后合并。应用包声明接口版本 `1.0.0`，不包含 SDK 源码。更新 SDK 不会发布应用或桌面安装包。
+
+### 同步面板与桌面接线
+
+独立入口和内嵌入口通过 NotesApp 按需加载同一份 NotesSyncTab。独立样例用本地只读状态展示连接字段，禁止保存、生成凭据和联网。桌面通过现有的 invoke 提供宿主服务。其他宿主入口可以使用 loadNotesSyncTab 延迟加载组件并传入工作区、场景和同一适配器。同步历史、冲突比较及恢复的合成用例在 src/NotesSync*.test.tsx 中。真实双机验收单独跟踪。

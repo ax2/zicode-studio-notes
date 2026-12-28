@@ -1,0 +1,228 @@
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLocale } from "@zicode/studio-sdk";
+import { NotesSyncTab } from "./NotesSyncTab";
+
+const recoveryCode = `ZNS1-${"A".repeat(43)}`;
+const connection = { endpoint: "https://fixture.invalid/dav/", username: "synthetic", vaultId: "a36d8128-2a5b-4e44-a242-e2f093610eda" };
+const empty = { revision: null, connection: { ...connection, endpoint: "", username: "" }, credentialStorage: "system", passwordConfigured: false, keyConfigured: false, state: "unconfigured", syncAvailable: false };
+const configured = { ...empty, revision: "revision-a", connection, passwordConfigured: true, keyConfigured: true, state: "configured" };
+const workspace = () => "workspace-a";
+beforeEach(() => { setLocale("en"); vi.stubGlobal("fetch", vi.fn()); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it("saves explicit configuration and credentials without note, network or localStorage writes", async () => {
+  const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+  const invoke = vi.fn(async (_command, args) => args.request.kind === "status" ? empty : configured);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  fireEvent.change(view.getByLabelText("WebDAV address"), { target: { value: connection.endpoint } });
+  fireEvent.change(view.getByLabelText("WebDAV username"), { target: { value: connection.username } });
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "synthetic-password" } });
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  expect(view.queryByText("Cloud sync settings have unsaved changes.")).not.toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Save cloud sync settings" }));
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  expect(view.queryByText("Cloud sync settings have unsaved changes.")).toBeNull();
+  expect(invoke.mock.calls).toEqual([
+    ["notes_sync_settings", { request: { kind: "status", workspaceId: "workspace-a" } }],
+    ["notes_sync_settings", { request: { kind: "save", workspaceId: "workspace-a", settings: { expectedRevision: null, connection, password: "synthetic-password", recoveryCode } } }],
+  ]);
+  expect((view.getByLabelText("Cloud password") as HTMLInputElement).value).toBe("");
+  expect((view.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("");
+  expect(storageWrite).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
+});
+
+it("generates only on explicit request and keeps a new recovery code masked until revealed", async () => {
+  const invoke = vi.fn(async (_command, args) => args.request.kind === "status" ? empty : { recoveryCode });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured."); expect(invoke).toHaveBeenCalledOnce();
+  fireEvent.click(view.getByRole("button", { name: "Create recovery code" }));
+  const input = view.getByLabelText("Recovery code") as HTMLInputElement;
+  await waitFor(() => expect(input.value).toBe(recoveryCode));
+  expect(input.type).toBe("password");
+  fireEvent.click(view.getByLabelText("Show recovery code")); expect(input.type).toBe("text");
+  expect(invoke).toHaveBeenLastCalledWith("notes_sync_settings", { request: { kind: "newRecoveryCode", workspaceId: "workspace-a" } });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps the draft and reveal state on cancel, then reloads only after confirmation", async () => {
+  const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  const invoke = vi.fn(async (_command, args) => args.request.kind === "newRecoveryCode" ? { recoveryCode } : empty);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  const endpoint = view.getByLabelText("WebDAV address") as HTMLInputElement;
+  const password = view.getByLabelText("Cloud password") as HTMLInputElement;
+  const recovery = view.getByLabelText("Recovery code") as HTMLInputElement;
+  const refresh = view.getByRole("button", { name: "Refresh" });
+  fireEvent.change(endpoint, { target: { value: connection.endpoint } });
+  fireEvent.change(password, { target: { value: "synthetic-password" } });
+  fireEvent.click(view.getByRole("button", { name: "Create recovery code" }));
+  await waitFor(() => expect(recovery.value).toBe(recoveryCode));
+  fireEvent.click(view.getByLabelText("Show recovery code"));
+
+  await act(async () => { fireEvent.click(refresh); });
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(endpoint.value).toBe(connection.endpoint);
+  expect(password.value).toBe("synthetic-password");
+  expect(recovery.value).toBe(recoveryCode);
+  expect(recovery.type).toBe("text");
+
+  await act(async () => { fireEvent.click(refresh); });
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenLastCalledWith("notes_sync_settings", { request: { kind: "status", workspaceId: "workspace-a" } });
+  expect(endpoint.value).toBe("");
+  expect(password.value).toBe("");
+  expect(recovery.value).toBe("");
+  expect(recovery.type).toBe("password");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("ignores a pending refresh confirmation after loading another workspace", async () => {
+  let finishConfirmation!: (confirmed: boolean) => void;
+  const confirm = vi.fn(() => new Promise<boolean>(resolve => { finishConfirmation = resolve; }));
+  vi.stubGlobal("confirm", confirm);
+  const otherWorkspace = () => "workspace-b";
+  const invoke = vi.fn(async (_command, args) => args.request.workspaceId === "workspace-a"
+    ? empty : { ...configured, connection: { ...connection, username: "workspace-b" } });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+
+  const refresh = view.getByRole("button", { name: "Refresh" });
+  fireEvent.click(refresh);
+  fireEvent.click(refresh);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(invoke).toHaveBeenCalledOnce();
+
+  view.rerender(<NotesSyncTab getWorkspaceId={otherWorkspace} invoke={invoke} />);
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  await act(async () => { finishConfirmation(true); });
+  expect(invoke.mock.calls.map(([, args]) => args.request.workspaceId)).toEqual(["workspace-a", "workspace-b"]);
+  expect((view.getByLabelText("WebDAV username") as HTMLInputElement).value).toBe("workspace-b");
+  expect((view.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("reloads the current workspace when it changes while refresh is reading status", async () => {
+  let workspaceId = "workspace-a";
+  let finishRefresh!: (value: unknown) => void;
+  const getWorkspaceId = () => workspaceId;
+  const confirm = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal("confirm", confirm);
+  const invoke = vi.fn()
+    .mockResolvedValueOnce(empty)
+    .mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }))
+    .mockResolvedValueOnce({ ...configured, connection: { ...connection, username: "workspace-b" } });
+  const view = render(<NotesSyncTab getWorkspaceId={getWorkspaceId} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(finishRefresh).toBeTypeOf("function"));
+
+  workspaceId = "workspace-b";
+  await act(async () => { finishRefresh({ ...configured, connection: { ...connection, username: "old-workspace" } }); });
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  expect((view.getByLabelText("WebDAV username") as HTMLInputElement).value).toBe("workspace-b");
+  expect((view.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("");
+  expect(invoke.mock.calls.map(([, args]) => args.request.workspaceId)).toEqual(["workspace-a", "workspace-a", "workspace-b"]);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps stored secrets absent from the form and sends blank values as preserve intent", async () => {
+  const invoke = vi.fn(async (_command: string, _args: unknown) => configured);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  expect((view.getByLabelText("Cloud password") as HTMLInputElement).value).toBe("");
+  expect((view.getByRole("button", { name: "Create recovery code" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Save cloud sync settings" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+  expect(invoke.mock.calls[1][1]).toEqual({ request: { kind: "save", workspaceId: "workspace-a", settings: { expectedRevision: "revision-a", connection, password: null, recoveryCode: null } } });
+});
+
+it("reports disabled system credentials and cannot save or generate even with a synthetic submit", async () => {
+  const invoke = vi.fn(async () => ({ ...empty, credentialStorage: "disabled", state: "credentialStorageDisabled" }));
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("System credentials are disabled in this isolated profile.");
+  expect(view.container.querySelector("fieldset")?.disabled).toBe(true);
+  fireEvent.submit(view.container.querySelector("form") as HTMLFormElement);
+  fireEvent.click(view.getByRole("button", { name: "Create recovery code" }));
+  expect(invoke).toHaveBeenCalledOnce();
+});
+
+it("shows actual unavailable or incomplete readiness without inventing runtime sync states", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce({ ...configured, state: "credentialsUnavailable" }).mockResolvedValueOnce({ ...empty, connection, state: "credentialsMissing" });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("System credential storage is unavailable. Your saved configuration is kept.");
+  expect(view.queryByText(/Cloud password is missing/)).toBeNull();
+  expect(view.queryByText(/Recovery key is missing/)).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await view.findByText("Configuration saved. Add the cloud password and recovery code to complete setup.");
+  expect(view.queryByRole("button", { name: /sync now|pause/i })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("discards the old workspace's late save response and clears secret inputs before refreshing the new scope", async () => {
+  let workspaceId = "workspace-a", finish!: (value: unknown) => void;
+  const getWorkspaceId = () => workspaceId;
+  const invoke = vi.fn(async (_command, args) => {
+    if (args.request.kind === "save") return new Promise(resolve => { finish = resolve; });
+    return args.request.workspaceId === "workspace-a" ? configured : { ...empty, connection: { ...connection, username: "workspace-b" } };
+  });
+  const view = render(<NotesSyncTab getWorkspaceId={getWorkspaceId} invoke={invoke} />);
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "pending-secret" } });
+  fireEvent.click(view.getByRole("button", { name: "Save cloud sync settings" }));
+  await waitFor(() => expect(finish).toBeTypeOf("function")); workspaceId = "workspace-b";
+  await act(async () => { finish(configured); });
+  await waitFor(() => expect((view.getByLabelText("WebDAV username") as HTMLInputElement).value).toBe("workspace-b"));
+  expect((view.getByLabelText("Cloud password") as HTMLInputElement).value).toBe("");
+  expect(invoke).toHaveBeenLastCalledWith("notes_sync_settings", { request: { kind: "status", workspaceId: "workspace-b" } });
+});
+
+it("uses safe localized errors instead of echoing backend text or typed secrets", async () => {
+  setLocale("zh-CN");
+  const invoke = vi.fn().mockResolvedValueOnce(empty).mockRejectedValueOnce(Error("synthetic-secret-must-not-render"));
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("尚未配置笔记云同步。");
+  fireEvent.click(view.getByRole("button", { name: "保存同步配置" }));
+  expect((await view.findByRole("alert")).textContent).toBe("无法读取或保存笔记云同步设置。");
+  expect(document.body.textContent).not.toContain("synthetic-secret-must-not-render");
+});
+
+it("does not call an unreadable saved configuration unconfigured", async () => {
+  const invoke = vi.fn().mockRejectedValue("notes_sync_settings_invalid");
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync settings could not be read safely. The saved files are kept.");
+  expect(view.getByRole("status").textContent).toBe("Cloud sync status is unavailable.");
+  expect(view.queryByText("Cloud sync is not configured.")).toBeNull();
+});
+
+it("requires confirmation and binds pause and off to the latest grant", async () => {
+  const changes: Record<string, unknown>[] = [];
+  const invoke = vi.fn(async (command, { request }) => {
+    if (command === "notes_sync_task") return { runId: null, running: false, state: "idle", conflictCount: 0, retryAfterSeconds: null };
+    if (request.kind === "history") return [];
+    if (request.kind === "scheduleStatus") return null;
+    if (request.kind === "status") return { ...configured, syncAvailable: true };
+    if (request.kind !== "setSchedule") throw Error();
+    changes.push(request.change);
+    return { ...request.change, scene: request.sceneId, generation: String(changes.length) };
+  });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Periodic sync is off.");
+  fireEvent.change(view.getByLabelText("Interval in minutes"), { target: { value: "60" } });
+  fireEvent.click(view.getByText("Enable periodic sync"));
+  expect(changes).toEqual([]);
+  fireEvent.click(view.getByText("Confirm periodic downloads and uploads"));
+  fireEvent.click(await view.findByText("Pause periodic sync"));
+  await view.findByText("Periodic sync is paused.");
+  fireEvent.click(view.getByText("Turn off periodic sync"));
+  await view.findByText("Periodic sync is off.");
+  expect(changes).toEqual(["enabled", "paused", "off"].map((mode, i) => ({
+    mode, revision: "revision-a", intervalMinutes: 60, expectedGeneration: i ? String(i) : null, confirmed: !i,
+  })));
+  expect(invoke.mock.calls.some(([, args]) => args.request.kind === "start")).toBe(false);
+});
