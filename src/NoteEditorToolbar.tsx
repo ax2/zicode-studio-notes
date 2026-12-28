@@ -83,18 +83,16 @@ export function NoteEditorToolbar({ store, note, editorId }: { store: NotesStore
 
   return <>
     <PageHeaderActions owner="com.zicode.notes" locked={editorLocked}>
-      <div className="notes-editor-toolbar" role="group" aria-controls={editorId} aria-label={t("Note toolbar")}>
-        {/* biome-ignore lint/a11y/useSemanticElements: the shell groups related note mode buttons. */}
-        <div className="notes-editor-tabs" role="group" aria-label={t("Note view")}>
+      <fieldset className="notes-editor-toolbar" aria-controls={editorId} aria-label={t("Note toolbar")}>
+        <fieldset className="notes-editor-tabs" aria-label={t("Note view")}>
           <ToolbarButton label={t("Edit")} icon={ICONS.edit} className="notes-edit-tab"
             variant={preview ? "ui-button--ghost" : "ui-button--secondary"}
             ariaPressed={!preview} hint="Ctrl+E" onClick={() => store.getState().setPreview(false)} />
           <ToolbarButton label={t("Preview")} icon={ICONS.preview} className="notes-preview-tab"
             variant={preview ? "ui-button--secondary" : "ui-button--ghost"}
             ariaPressed={preview} hint="Ctrl+E" onClick={() => store.getState().setPreview(true)} />
-        </div>
-        {/* biome-ignore lint/a11y/useSemanticElements: the shell groups note action buttons. */}
-        <div className="notes-editor-actions" role="group" aria-label={t("Note actions")}>
+        </fieldset>
+        <fieldset className="notes-editor-actions" aria-label={t("Note actions")}>
           <span className="notes-save-state" data-save-state={saveState} aria-live="polite">{status}</span>
           <ToolbarButton label={t("Save")} icon={ICONS.save} className="notes-save" variant="ui-button--primary"
             ariaDisabled={saveDisabled} busy={saveState === "saving"} hint="Ctrl+S"
@@ -104,8 +102,8 @@ export function NoteEditorToolbar({ store, note, editorId }: { store: NotesStore
           <ToolbarButton label={t("More actions")} icon={ICONS.more} className="notes-more-btn" variant="ui-button--ghost"
             buttonRef={moreButtonRef} menuId={moreId} ariaExpanded={moreOpen}
             onClick={() => moreOpen ? closeMore(true) : setMoreOpen(true)} />
-        </div>
-      </div>
+        </fieldset>
+      </fieldset>
     </PageHeaderActions>
     {moreOpen && <div id={moreId} className="notes-more-menu" role="menu" aria-label={t("More actions")} ref={moreMenuRef}
       tabIndex={-1} onKeyDown={event => {
