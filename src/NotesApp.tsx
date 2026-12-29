@@ -18,7 +18,9 @@ import { PendingNoteEditor } from "./PendingNoteEditor";
 import { restoreNewNoteFocus } from "./new-note";
 import { noteHtmlToMarkdown } from "./note-html-paste";
 import { colorMarkdownSelection } from "./note-markdown-color";
-import { applyMarkdownTextareaEdit, insertMarkdownBlock } from "@zicode/studio-sdk";
+import { insertMarkdownBlock } from "@zicode/studio-sdk";
+import { applyNoteEdit } from "./note-editor-edit";
+import { continueNoteList, indentNoteLines } from "./note-line-edit";
 import { NoteRelationshipStatus } from "./NoteRelationshipStatus";
 import { NavSection } from "./NavSection";
 import { NoteQuickAccess } from "./NoteQuickAccess";
@@ -1105,7 +1107,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const applyMarkdownEdit = (edit: MarkdownEdit) => {
     const textarea = contentRef.current;
     if (!textarea || composingRef.current) return;
-    applyMarkdownTextareaEdit(textarea, edit, (value) => setDraft({ content: value }));
+    applyNoteEdit(textarea, edit, (value) => setDraft({ content: value }));
   };
 
   const insertLink = (choice: NoteLinkChoice) => {
@@ -1507,101 +1509,15 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
               }
             } else if (suggestionAtCaret && handleLinkSuggestionKey(event, linkSuggestions, setActiveLinkIndex, insertLink)) {
               event.preventDefault();
-            } else if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !(event.ctrlKey || event.metaKey)
-            ) {
-              const textarea = event.currentTarget as HTMLTextAreaElement;
-              const start = textarea.selectionStart;
-              const end = textarea.selectionEnd;
-              if (start !== end) return;
-              const lineStart = draftContent.lastIndexOf("\n", start - 1) + 1;
-              const line = draftContent.slice(lineStart, start);
-              const listMatch = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
-              if (!listMatch) return;
-              const [, indent, marker, content] = listMatch;
+            } else if (event.key === "Enter" && !event.shiftKey && !(event.ctrlKey || event.metaKey)) {
+              const edit = continueNoteList(event.currentTarget);
+              if (!edit) return;
               event.preventDefault();
-              if (!content) {
-                setDraft({
-                  content: `${draftContent.slice(0, lineStart)}${draftContent.slice(start)}`,
-                });
-                window.setTimeout(() => {
-                  textarea.selectionStart = textarea.selectionEnd = lineStart;
-                }, 0);
-                return;
-              }
-              const numbered = marker.match(/^(\d+)([.)])$/);
-              const nextMarker = numbered
-                ? `${Number(numbered[1]) + 1}${numbered[2]}`
-                : marker;
-              const inserted = `\n${indent}${nextMarker} `;
-              setDraft({
-                content: `${draftContent.slice(0, start)}${inserted}${draftContent.slice(end)}`,
-              });
-              const cursor = start + inserted.length;
-              window.setTimeout(() => {
-                textarea.selectionStart = textarea.selectionEnd = cursor;
-              }, 0);
+              applyMarkdownEdit(edit);
             } else if (event.key === "Tab") {
               event.preventDefault();
-              const textarea = event.currentTarget as HTMLTextAreaElement;
-              const start = textarea.selectionStart;
-              const end = textarea.selectionEnd;
-              if (start === end) {
-                if (event.shiftKey) {
-                  const lineStart = draftContent.lastIndexOf("\n", start - 1) + 1;
-                  const leading =
-                    draftContent
-                      .slice(lineStart)
-                      .match(/^ {1,2}/)?.[0]?.length ?? 0;
-                  if (leading > 0) {
-                    setDraft({
-                      content: `${draftContent.slice(
-                        0,
-                        lineStart,
-                      )}${draftContent.slice(lineStart + leading)}`,
-                    });
-                    const cursor = Math.max(lineStart, start - leading);
-                    window.setTimeout(() => {
-                      textarea.selectionStart = textarea.selectionEnd = cursor;
-                    }, 0);
-                  }
-                } else {
-                  setDraft({
-                    content: `${draftContent.slice(0, start)}  ${draftContent.slice(start)}`,
-                  });
-                  const cursor = start + 2;
-                  window.setTimeout(() => {
-                    textarea.selectionStart = textarea.selectionEnd = cursor;
-                  }, 0);
-                }
-                return;
-              }
-              const blockStart = draftContent.lastIndexOf("\n", start - 1) + 1;
-              const lineEnd = draftContent.indexOf("\n", end);
-              const blockEnd = lineEnd === -1 ? draftContent.length : lineEnd;
-              const block = draftContent.slice(blockStart, blockEnd);
-              const nextBlock = event.shiftKey
-                ? block
-                    .split("\n")
-                    .map((line) => line.replace(/^ {1,2}/, ""))
-                    .join("\n")
-                : block
-                    .split("\n")
-                    .map((line) => `  ${line}`)
-                    .join("\n");
-              setDraft({
-                content: `${draftContent.slice(0, blockStart)}${nextBlock}${draftContent.slice(
-                  blockEnd,
-                )}`,
-              });
-              const cursor = event.shiftKey
-                ? Math.max(blockStart, start - 2)
-                : start + 2;
-              window.setTimeout(() => {
-                textarea.selectionStart = textarea.selectionEnd = cursor;
-              }, 0);
+              const edit = indentNoteLines(event.currentTarget, event.shiftKey);
+              if (edit) applyMarkdownEdit(edit);
             }
           }}
         ></textarea>
