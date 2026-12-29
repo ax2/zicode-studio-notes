@@ -1,6 +1,8 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderMarkdown, t } from "@zicode/studio-sdk";
+import { wikilinkMarkdown } from "../src/note-links";
+import { renderNoteMarkdown } from "../src/note-markdown";
 import { createGateway } from "./gateway";
 import { noteBytes } from "./library/model";
 
@@ -249,6 +251,27 @@ it("converts ENML checklists and reports omitted resources, protected text and i
   const added = await load(source, again.digest);
   expect(added.notebooks?.[0].id).not.toBe(plant.notebookId);
   expect(await get(plant)).toEqual(plant);
+});
+
+it.each(["html", "enex"])("reads imported %s code and quotes with the note viewer", async format => {
+  const { load, list, get } = setup();
+  const markup = "<blockquote><p>2026. Room<strong> 12 </strong>seats&mdash;20</p>" +
+    "<p>&gt; 12 <del>old</del> ~~new~~</p></blockquote>" +
+    "<p><code>\x60\x60two\x60\x60</code> then <code>\x60field\x60</code></p>" +
+    "<pre><div>&copy; [[example]]</div><div style='display:none'>hidden</div><div>  &amp;copy;</div></pre>";
+  const source = format === "html" ? file("记录.html", markup) : exportFile(item("记录", "<en-note>" + markup + "</en-note>"));
+  const preview = await load(source);
+  await load(source, preview.digest);
+  const note = await get((await list()).notes.find(n => n.title === "记录")!);
+  const page = document.createElement("template");
+  page.innerHTML = renderNoteMarkdown(wikilinkMarkdown(note.content));
+  const quote = page.content.querySelector("blockquote")!;
+  expect(quote.textContent).toContain("2026. Room 12 seats—20");
+  expect(quote.textContent).toContain("> 12 old ~~new~~");
+  expect(quote.querySelector("del")?.textContent).toBe("old");
+  expect(Array.from(page.content.querySelectorAll("code"), code => code.textContent))
+    .toEqual(["\x60\x60two\x60\x60", "\x60field\x60", "© [[example]]\n  &copy;"]);
+  expect(page.content.querySelector("a")).toBeNull();
 });
 
 it("converts named punctuation in a later ENML note once and preserves its checklist, tags and link", async () => {

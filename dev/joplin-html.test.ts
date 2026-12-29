@@ -76,6 +76,50 @@ it("converts only HTML notes and binds their links to this JEX without loading m
   expect(readHtml('<a href=":/' + id(3) + '">北门</a>')).toMatchObject({ content: "北门", unsupportedLinks: 1 });
 });
 
+it("preserves a backtick-wrapped link example and resolves only the real JEX link", async () => {
+  const { load, get } = setup();
+  const example = "\x60[示例](:/" + id(3) + ")\x60";
+  const file = archive('<p><code>' + example + '</code> 后到<a href=":/' + id(3) + '">北门</a></p>');
+  const review = await load(file);
+  await load(file, review.digest);
+  const target = await get("候车室");
+  expect((await get("行前通知")).content).toBe("\x60\x60 " + example +
+    " \x60\x60 后到[北门](zicode-note://" + target.notebookId + "/" + target.id + ")");
+});
+
+it("keeps spaces around a link when resolving an HTML note into this JEX", async () => {
+  const { load, get } = setup();
+  const file = archive('<p>Meet<a href=":/' + id(3) + '"> at the gate </a>by<strong> 9 </strong>am.</p>');
+  const review = await load(file);
+  expect(review.preview[0].entries?.[0].snippet).toBe("Meet at the gate by 9 am.");
+  await load(file, review.digest);
+  const target = await get("候车室");
+  expect((await get("行前通知")).content).toBe(
+    "Meet [at the gate](zicode-note://" + target.notebookId + "/" + target.id + ") by **9** am.");
+  expect(target.content).toBe(markdown);
+});
+
+it("shows literal comparisons and years in the Joplin summary and preserves the Markdown sibling", async () => {
+  const { load, get } = setup();
+  const file = archive("<p>2026. 出发</p><p>&gt; 12 人</p><p>## 说明</p><p>~~文字~~</p>");
+  const review = await load(file);
+  expect(review.preview[0].entries?.[0].snippet).toBe("2026. 出发 > 12 人 ## 说明 ~~文字~~");
+  await load(file, review.digest);
+  expect((await get("行前通知")).content).toContain("2026\\. 出发");
+  expect((await get("候车室")).content).toBe(markdown);
+});
+
+it("keeps the quoted speaker's link bound to the same JEX without changing a Markdown note", async () => {
+  const { load, get } = setup();
+  const file = archive('<p>来信</p><blockquote>请到<a href=":/' + id(3) + '">北门</a>。</blockquote><p>收到</p>');
+  const review = await load(file);
+  await load(file, review.digest);
+  const target = await get("候车室");
+  expect(target.content).toBe(markdown);
+  expect((await get("行前通知")).content).toBe("来信\n\n> 请到[北门](zicode-note://" +
+    target.notebookId + "/" + target.id + ")。\n\n收到");
+});
+
 it("keeps task states and numbered links to another Joplin note when importing a checklist", async () => {
   const { load, get, list } = setup();
   const html = '<ol start="5"><li><input type="checkbox" checked value="omitted">到站</li>' +
