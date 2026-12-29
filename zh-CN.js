@@ -18,6 +18,7 @@ export default {
   "Restore {count} notebook(s) as independent copies? Existing notebooks will not be overwritten.": "将 {count} 个笔记本恢复为独立副本？不会覆盖现有笔记本。",
   "Backup scope": "备份范围",
   "All notebooks": "全部笔记本",
+  "1 note": "1 篇笔记",
   "Save backup": "保存备份",
   "Restore notes from backup": "从备份恢复笔记",
   "Repair note index": "修复笔记索引",
@@ -253,6 +254,8 @@ export default {
   Backlinks: "反向链接",
   "Link to note": "链接到笔记",
   "This note does not exist yet": "这篇笔记尚不存在",
+  "Cannot check this title right now. Use a note ID link to open the target.":
+    "暂时无法核对这个标题，请使用笔记 ID 链接打开目标笔记。",
   "Cannot check this title right now. Clear the search and filters to try again.": "暂时无法核对这个标题，请清空搜索和筛选后重试。",
   "Web clip": "网页剪藏",
   "Each notebook is a readable Astro-compatible Markdown vault.":

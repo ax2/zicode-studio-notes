@@ -128,7 +128,7 @@ export function NotePreview({
             notes,
             notebookId,
             store.getState().openNote,
-            (message) => store.setState({ error: new Error(message) }),
+            (error) => store.setState({ error }),
           );
         }}
         onMouseUp={onSelection}
