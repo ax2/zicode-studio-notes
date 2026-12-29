@@ -50,6 +50,7 @@ async function fixture() {
 
 it("reloads a conflicted dirty note from its banner and keeps an independent recovery copy", async () => {
   const { store, records, saved } = await fixture();
+  await store.getState().refreshDrafts();
   const view = render(<NotesContent store={store} />);
   const button = view.container.querySelector(".notes-error-banner button") as HTMLButtonElement;
   expect(button).toBeTruthy();
@@ -59,6 +60,8 @@ it("reloads a conflicted dirty note from its banner and keeps an independent rec
   expect(store.getState().dirty).toBe(false);
   expect(store.getState().error).toBeNull();
   expect(store.getState().editorLocked).toBe(false);
+  // Refreshing the active draft must not orphan it when a conflict copy replaces it.
+  expect(records.size).toBe(1);
   const retained = [...records.values()].find((draft) => draft.content === "My unsaved 中文 edits");
   if (!retained) throw new Error("Expected retained conflict draft");
   expect(retained).toMatchObject({ title: "My title", icon: "🌱", tags: ["local"], note: { version: 1 } });
@@ -270,6 +273,79 @@ it("can save retained edits as a separate note without overwriting the saved ver
   expect(gateway.create).toHaveBeenCalledWith("programming", "conflict-workspace", "conflict-book", { title: "My title", content: "My unsaved 中文 edits", icon: "🌱", tags: ["local"] });
   expect(saved()).toMatchObject({ version: 2, content: "Saved elsewhere" });
   expect(store.getState()).toMatchObject({ selectedNote: { id: "copy-note" }, draftContent: "My unsaved 中文 edits", dirty: false });
+});
+
+it.each(["save", "discard", "unconfirmed"])("refreshes a retained copy after another window chooses %s", async action => {
+  const { store, records, repository, gateway, target, saved } = await fixture();
+  await store.getState().reloadConflictedNote();
+  const [copy] = store.getState().recoveryDrafts;
+  const neighbor = { ...copy, id: "other", content: "Keep this copy" };
+  await repository.put(neighbor);
+  const peer = createNotesStore({ gateway, draftRepository: repository, getTarget: () => target });
+  stores.push(peer);
+  await peer.getState().load();
+  await peer.getState().refreshDrafts();
+  if (action === "unconfirmed") vi.mocked(gateway.create).mockRejectedValueOnce(new Error("No response"));
+  if (action === "discard") await peer.getState().discardDraft(copy.id, copy.revision);
+  else await peer.getState().recoverDraft(copy.id, true);
+  if (action === "unconfirmed") expect(records.get(copy.id)?.saveAttemptNotebookId).toBe(copy.note.notebookId);
+  else expect(records.has(copy.id)).toBe(false);
+
+  await store.getState().refreshDrafts();
+  const list = store.getState().recoveryDrafts;
+  expect(list).toContainEqual(neighbor);
+  expect(list.find(item => item.id === copy.id)).toEqual(records.get(copy.id));
+  expect(store.getState()).toMatchObject({ draftContent: "Saved elsewhere", dirty: false });
+  expect(saved().version).toBe(2);
+  expect(gateway.create).toHaveBeenCalledTimes(action === "discard" ? 0 : 1);
+});
+
+it.each(["edit", "switch"])("rejects a stale conflict list after a local %s during refresh", async action => {
+  const { store, repository, target, records } = await fixture();
+  await store.getState().reloadConflictedNote();
+  const [copy] = store.getState().recoveryDrafts;
+  records.delete(copy.id);
+  let finish!: () => void;
+  vi.mocked(repository.list).mockImplementationOnce(async () => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    return { drafts: action === "switch" ? [copy] : [], unreadable: 0 };
+  });
+  const refreshing = store.getState().refreshDrafts();
+  await waitFor(() => expect(finish).toBeDefined());
+  if (action === "switch") {
+    target.workspaceId = "another";
+    await store.getState().setTarget();
+  } else {
+    store.getState().setDraft({ content: "Typing during refresh" });
+    store.getState().cancelAutosave();
+  }
+  finish();
+  await refreshing;
+  if (action === "switch") {
+    expect(store.getState().recoveryDrafts).toEqual([]);
+  } else {
+    expect(store.getState().recoveryDrafts).toMatchObject([{ content: "Typing during refresh" }]);
+    expect(store.getState()).toMatchObject({ dirty: true, draftContent: "Typing during refresh" });
+    await store.getState().refreshDrafts();
+    expect([...records.values()]).toMatchObject([{ content: "Typing during refresh" }]);
+  }
+});
+
+it("does not retire a cached conflict copy until recovery can be fully read", async () => {
+  const { store, repository, records } = await fixture();
+  await store.getState().reloadConflictedNote();
+  const [copy] = store.getState().recoveryDrafts;
+  records.delete(copy.id);
+  vi.mocked(repository.list).mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({ drafts: [], unreadable: 1 })
+    .mockResolvedValueOnce({ drafts: [], unreadable: 0, migrationPending: true });
+  for (let i = 0; i < 3; i++) {
+    await store.getState().refreshDrafts();
+    expect(store.getState().recoveryDrafts).toEqual([copy]);
+    expect(store.getState().recoveryError).toBeTruthy();
+  }
+  await store.getState().refreshDrafts();
+  expect(store.getState().recoveryDrafts).toEqual([]);
 });
 
 it("serializes saves requested in the same event turn", async () => {

@@ -82,11 +82,9 @@ export function setupNotesApp(options: NotesStoreOptions & { clearNotice?: () =>
     contentRoot?.render(createElement(NotesPane.Provider, { value: container }, element));
   }
 
-  function ownsShortcut(event: KeyboardEvent) {
+  function ownsShortcut(target: EventTarget | null) {
     const hidden = '[hidden], [inert], [aria-hidden="true"]';
     if (!contentMount?.isConnected || contentMount.closest(hidden)) return false;
-    const target = event.target === document || event.target === document.body || event.target === document.documentElement
-      ? document.activeElement : event.target;
     if (!target || target === document.body || target === document.documentElement) {
       // A preview selection can own the shortcut even when the browser leaves focus on the body.
       const selection = window.getSelection();
@@ -113,18 +111,22 @@ export function setupNotesApp(options: NotesStoreOptions & { clearNotice?: () =>
 
   const handleKeydown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey) ||
-        document.body.dataset.activePlugin !== "com.zicode.notes" || isImeComposing(event) || !ownsShortcut(event)) return;
+        document.body.dataset.activePlugin !== "com.zicode.notes" || isImeComposing(event)) return;
+    const target = event.target === document || event.target === document.body || event.target === document.documentElement
+      ? document.activeElement : event.target;
+    if (!ownsShortcut(target)) return;
     const state = store.getState();
     if (state.mode === "sync-settings" && !state.externalImport) return;
     const key = event.key.toLowerCase();
     if (event.shiftKey && key === "s") return;
     // Consume only Notes shortcuts. Native selection, copy and IME input still work in a review.
-    const blocked = state.externalImport || state.editorLocked || state.transferBusy || state.pendingNote;
+    const inspectingDraft = target instanceof Element && target.matches(".notes-draft-recovery textarea[readonly]");
+    const blocked = inspectingDraft || state.externalImport || state.editorLocked || state.transferBusy || state.pendingNote;
     const shortcut = (action: () => void) => {
       event.preventDefault();
       if (!blocked && state.pendingTag?.commit() !== false) action();
     };
-    if (key === "s" && state.pendingNote) {
+    if (key === "s" && state.pendingNote && !inspectingDraft) {
       event.preventDefault();
       state.pendingNote.requestSave();
       return;
