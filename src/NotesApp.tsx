@@ -18,7 +18,9 @@ import { PendingNoteEditor } from "./PendingNoteEditor";
 import { restoreNewNoteFocus } from "./new-note";
 import { noteHtmlToMarkdown } from "./note-html-paste";
 import { colorMarkdownSelection } from "./note-markdown-color";
-import { applyMarkdownTextareaEdit, insertMarkdownBlock } from "@zicode/studio-sdk";
+import { insertMarkdownBlock } from "@zicode/studio-sdk";
+import { applyNoteEdit } from "./note-editor-edit";
+import { continueNoteList, indentNoteLines } from "./note-line-edit";
 import { NoteRelationshipStatus } from "./NoteRelationshipStatus";
 import { NavSection } from "./NavSection";
 import { NoteQuickAccess } from "./NoteQuickAccess";
@@ -29,6 +31,7 @@ import { NoteWorkflowActions } from "./NoteWorkflowActions";
 import { referenceKey } from "./shortcut-repository";
 import { TrashView } from "./TrashView";
 
+import { completeNoteLink, type NoteLinkAnchor, type NoteLinkChoice } from "./note-links";
 export { markUnresolvedWikilinks, wikilinkMarkdown } from "./note-links";
 
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -1010,7 +1013,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const linkTargets = useNoteLinkTargets(store, preview
     ? draftContent.includes("[[") || draftContent.includes("zicode-note://")
     : linkOpen);
-  const linkAnchor = useRef<{ noteKey: string; value: string; cursor: number } | null>(null);
+  const linkAnchor = useRef<(NoteLinkAnchor & { noteKey: string }) | null>(null);
   const [activeLinkIndex, setActiveLinkIndex] = useState(0);
   const composingRef = useRef(false);
   const [pasteNotice, setPasteNotice] = useState<{ noteKey: string; message: string } | null>(null);
@@ -1081,7 +1084,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const linkAtCaret = (textarea: HTMLTextAreaElement) => {
     const anchor = linkAnchor.current;
     return anchor?.noteKey === referenceKey(note) && anchor.value === textarea.value &&
-      anchor.cursor === textarea.selectionStart && anchor.cursor === textarea.selectionEnd;
+      anchor.cursor === textarea.selectionStart && anchor.cursor === textarea.selectionEnd ? anchor : null;
   };
 
   const syncEditorSelection = (textarea: HTMLTextAreaElement) => {
@@ -1093,35 +1096,25 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     const { value, selectionStart, selectionEnd } = textarea;
     const match = selectionStart === selectionEnd && value.slice(0, selectionStart).match(/\[\[([^\]\n]*)$/);
     if (!match) { dismissLink(); return; }
-    linkAnchor.current = { noteKey: referenceKey(note), value, cursor: selectionStart };
+    linkAnchor.current = {
+      noteKey: referenceKey(note), value, start: selectionStart - match[0].length, cursor: selectionStart,
+    };
     setLinkQuery(match[1]);
     setLinkOpen(true);
     setActiveLinkIndex(0);
   };
 
-  const insertLink = (markdown: string) => {
-    const textarea = contentRef.current;
-    if (!textarea || !linkAtCaret(textarea)) { dismissLink(); return; }
-    const { value, selectionStart: cursor } = textarea;
-    const match = value.slice(0, cursor).match(/\[\[([^\]\n]*)$/);
-    if (!match) return;
-    const start = cursor - match[0].length;
-    const next = value.slice(0, start) + markdown + value.slice(cursor);
-    setDraft({ content: next });
-    dismissLink();
-    const cursorAfter = start + markdown.length;
-    window.requestAnimationFrame(() => {
-      const el = contentRef.current;
-      if (el !== textarea || el.value !== next) return;
-      el.focus();
-      el.setSelectionRange(cursorAfter, cursorAfter);
-    });
-  };
-
   const applyMarkdownEdit = (edit: MarkdownEdit) => {
     const textarea = contentRef.current;
     if (!textarea || composingRef.current) return;
-    applyMarkdownTextareaEdit(textarea, edit, (value) => setDraft({ content: value }));
+    applyNoteEdit(textarea, edit, (value) => setDraft({ content: value }));
+  };
+
+  const insertLink = (choice: NoteLinkChoice) => {
+    const textarea = contentRef.current;
+    const anchor = textarea && linkAtCaret(textarea);
+    if (anchor) applyMarkdownEdit(completeNoteLink(anchor, choice));
+    dismissLink();
   };
 
   const wrapSelection = (wrapper: string) => {
@@ -1516,101 +1509,15 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
               }
             } else if (suggestionAtCaret && handleLinkSuggestionKey(event, linkSuggestions, setActiveLinkIndex, insertLink)) {
               event.preventDefault();
-            } else if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !(event.ctrlKey || event.metaKey)
-            ) {
-              const textarea = event.currentTarget as HTMLTextAreaElement;
-              const start = textarea.selectionStart;
-              const end = textarea.selectionEnd;
-              if (start !== end) return;
-              const lineStart = draftContent.lastIndexOf("\n", start - 1) + 1;
-              const line = draftContent.slice(lineStart, start);
-              const listMatch = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
-              if (!listMatch) return;
-              const [, indent, marker, content] = listMatch;
+            } else if (event.key === "Enter" && !event.shiftKey && !(event.ctrlKey || event.metaKey)) {
+              const edit = continueNoteList(event.currentTarget);
+              if (!edit) return;
               event.preventDefault();
-              if (!content) {
-                setDraft({
-                  content: `${draftContent.slice(0, lineStart)}${draftContent.slice(start)}`,
-                });
-                window.setTimeout(() => {
-                  textarea.selectionStart = textarea.selectionEnd = lineStart;
-                }, 0);
-                return;
-              }
-              const numbered = marker.match(/^(\d+)([.)])$/);
-              const nextMarker = numbered
-                ? `${Number(numbered[1]) + 1}${numbered[2]}`
-                : marker;
-              const inserted = `\n${indent}${nextMarker} `;
-              setDraft({
-                content: `${draftContent.slice(0, start)}${inserted}${draftContent.slice(end)}`,
-              });
-              const cursor = start + inserted.length;
-              window.setTimeout(() => {
-                textarea.selectionStart = textarea.selectionEnd = cursor;
-              }, 0);
+              applyMarkdownEdit(edit);
             } else if (event.key === "Tab") {
               event.preventDefault();
-              const textarea = event.currentTarget as HTMLTextAreaElement;
-              const start = textarea.selectionStart;
-              const end = textarea.selectionEnd;
-              if (start === end) {
-                if (event.shiftKey) {
-                  const lineStart = draftContent.lastIndexOf("\n", start - 1) + 1;
-                  const leading =
-                    draftContent
-                      .slice(lineStart)
-                      .match(/^ {1,2}/)?.[0]?.length ?? 0;
-                  if (leading > 0) {
-                    setDraft({
-                      content: `${draftContent.slice(
-                        0,
-                        lineStart,
-                      )}${draftContent.slice(lineStart + leading)}`,
-                    });
-                    const cursor = Math.max(lineStart, start - leading);
-                    window.setTimeout(() => {
-                      textarea.selectionStart = textarea.selectionEnd = cursor;
-                    }, 0);
-                  }
-                } else {
-                  setDraft({
-                    content: `${draftContent.slice(0, start)}  ${draftContent.slice(start)}`,
-                  });
-                  const cursor = start + 2;
-                  window.setTimeout(() => {
-                    textarea.selectionStart = textarea.selectionEnd = cursor;
-                  }, 0);
-                }
-                return;
-              }
-              const blockStart = draftContent.lastIndexOf("\n", start - 1) + 1;
-              const lineEnd = draftContent.indexOf("\n", end);
-              const blockEnd = lineEnd === -1 ? draftContent.length : lineEnd;
-              const block = draftContent.slice(blockStart, blockEnd);
-              const nextBlock = event.shiftKey
-                ? block
-                    .split("\n")
-                    .map((line) => line.replace(/^ {1,2}/, ""))
-                    .join("\n")
-                : block
-                    .split("\n")
-                    .map((line) => `  ${line}`)
-                    .join("\n");
-              setDraft({
-                content: `${draftContent.slice(0, blockStart)}${nextBlock}${draftContent.slice(
-                  blockEnd,
-                )}`,
-              });
-              const cursor = event.shiftKey
-                ? Math.max(blockStart, start - 2)
-                : start + 2;
-              window.setTimeout(() => {
-                textarea.selectionStart = textarea.selectionEnd = cursor;
-              }, 0);
+              const edit = indentNoteLines(event.currentTarget, event.shiftKey);
+              if (edit) applyMarkdownEdit(edit);
             }
           }}
         ></textarea>

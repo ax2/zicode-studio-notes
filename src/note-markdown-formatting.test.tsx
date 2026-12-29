@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { afterEach, expect, it, vi } from "vitest";
 import { setLocale } from "@zicode/studio-sdk";
 import { noteHtmlToMarkdown } from "./note-html-paste";
-import { applyMarkdownTextareaEdit } from "@zicode/studio-sdk";
+import { applyNoteEdit } from "./note-editor-edit";
 import { NotesContent } from "./NotesApp";
 import type { Note } from "./notesLogic";
 import { createNotesStore, type NotesGatewayLike } from "./notesStore";
@@ -210,22 +210,59 @@ it("inserts table and code blocks from the middle of existing text", async () =>
   expect(view.container.querySelector(".notes-preview")?.textContent).toContain("After");
 });
 
-it("passes exactly one native textarea replacement to the editing command", () => {
+it.each([
+  ["b", "新站台", 1, 1, "新****站台", 3, 3],
+  ["i", "新站台", 1, 3, "新*站台*", 2, 4],
+  ["Enter", "1. 站台\n末项", 5, 5, "1. 站台\n2. \n末项", 9, 9],
+  ["Enter", "- \n末项", 2, 2, "\n末项", 0, 0],
+  ["Tab", "站台\n末项", 1, 1, "站  台\n末项", 3, 3],
+  ["Shift+Tab", "  站台\n末项", 3, 3, "站台\n末项", 1, 1],
+  ["Tab", "站台\n南门\n末项", 1, 4, "  站台\n  南门\n末项", 3, 3],
+  ["Shift+Tab", " 南门\n  出站", 2, 6, "南门\n出站", 1, 1],
+] as const)("applies %s to %s before the next character", async (action, value, start, end, next, from, to) => {
+  const { editor } = await fixture().open();
+  const textarea = editor();
+  textarea.focus();
+  fireEvent.change(textarea, { target: { value } });
+  textarea.setSelectionRange(start, end);
+  fireEvent.keyDown(textarea, {
+    key: action === "Shift+Tab" ? "Tab" : action,
+    ctrlKey: action.length === 1,
+    shiftKey: action === "Shift+Tab",
+  });
+  expect(textarea.value).toBe(next);
+  expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([from, to]);
+});
+
+it.each([
+  ["before 源 after", 7, "before **目标** after", 7, "源", "**目标**"],
+  ["见[[车站|会合时间]]，带好水。", 5, "见[[车站会合|会合时间]]，带好水。", 5, "|会合时间]]", "会合|会合时间]]"],
+  ["- \n末项", 2, "\n末项", 0, "- ", ""],
+  ["- 一\n- 二", 3, "- 一\n- \n- 二", 3, "", "\n- "],
+  ["图🚊", 3, "图🚂", 1, "🚊", "🚂"],
+  ["图🌏", 3, "图🐏", 1, "🌏", "🐏"],
+] as const)("uses one native command at the edited range in %s", (value, caret, next, start, removed, added) => {
   const textarea = document.createElement("textarea");
   document.body.append(textarea);
-  textarea.value = "before 源 after";
-  const commands = vi.fn(function () {
+  textarea.value = value;
+  textarea.setSelectionRange(caret, caret);
+  const commands = vi.fn(() => {
     expect(document.activeElement).toBe(textarea);
-    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe("源");
-    return true;
+    expect(textarea.selectionStart).toBe(start);
+    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe(removed);
+    return false;
   });
   const original = Object.getOwnPropertyDescriptor(document, "execCommand");
   Object.defineProperty(document, "execCommand", { configurable: true, value: commands });
   try {
     const update = vi.fn();
-    applyMarkdownTextareaEdit(textarea, { next: "before **目标** after", cursor: 13 }, update);
-    expect(commands).toHaveBeenCalledExactlyOnceWith("insertText", false, "**目标**");
-    expect(update).toHaveBeenCalledExactlyOnceWith("before **目标** after");
+    const cursor = start + added.length;
+    applyNoteEdit(textarea, { next, cursor }, update);
+    if (added) expect(commands).toHaveBeenCalledExactlyOnceWith("insertText", false, added);
+    else expect(commands).toHaveBeenCalledExactlyOnceWith("delete", false);
+    expect(update).toHaveBeenCalledExactlyOnceWith(next);
+    expect(textarea.value).toBe(next);
+    expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([cursor, cursor]);
   } finally {
     textarea.remove();
     if (original) Object.defineProperty(document, "execCommand", original);
