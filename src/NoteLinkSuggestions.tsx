@@ -1,6 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useMemo, useRef } from "react";
-import { linkTitleKey, selectedNoteLink } from "./note-links";
+import { linkTitleKey, type NoteLinkChoice } from "./note-links";
 import { textPrefix } from "./note-text";
 import { notebookPath } from "./notebook-tree";
 import { DEFAULT_NOTE_ICON, type NoteSummary, stripMarkdown } from "./notesLogic";
@@ -44,7 +44,7 @@ export function useNoteLinkSuggestions(
       const duplicate = (counts.get(linkTitleKey(note.title)) ?? 0) > 1;
       const snippet = duplicate && textPrefix(stripMarkdown(note.snippet ?? ""), 48, "…");
       const detail = duplicate ? [notebookPath(note.notebookId, byId), snippet].filter(Boolean).join(" · ") : "";
-      return { note, detail, markdown: selectedNoteLink(note, duplicate) };
+      return { note, detail, duplicate };
     });
   }, [results, start]);
   return { choices, start, active, total };
@@ -60,14 +60,14 @@ export function handleLinkSuggestionKey(
   event: KeyboardEvent<HTMLTextAreaElement>,
   { choices, start, active, total }: Suggestions,
   highlight: (index: number) => void,
-  choose: (markdown: string) => void,
+  choose: (choice: NoteLinkChoice) => void,
 ) {
   if (!total) return false;
   const { key } = event;
   if (key === "ArrowDown" || key === "ArrowUp") {
     highlight((active + (key === "ArrowDown" ? 1 : -1) + total) % total);
   } else if (key === "Enter" || key === "Tab") {
-    choose(choices[active - start].markdown);
+    choose(choices[active - start]);
   } else if (total > pageSize && (key === "PageDown" || key === "PageUp")) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
     highlight(key === "PageDown" ? Math.min(start + pageSize, total - 1) : Math.max(start - pageSize, 0));
@@ -79,7 +79,7 @@ export function NoteLinkSuggestions({ id, suggestions, highlight, choose }: {
   id: string;
   suggestions: Suggestions;
   highlight(index: number): void;
-  choose(markdown: string): void;
+  choose(choice: NoteLinkChoice): void;
 }) {
   const { choices, start, active, total } = suggestions;
   const panel = useRef<HTMLDivElement>(null);
@@ -110,7 +110,8 @@ export function NoteLinkSuggestions({ id, suggestions, highlight, choose }: {
           onMouseDown={keepEditorFocus} disabled={start + pageSize >= total} onClick={() => highlight(start + pageSize)}>{t("Next page")}</button>
       </div>}
       <div id={id} className="notes-link-options" role="listbox" aria-label={t("Link to note")} onMouseDown={keepEditorFocus}>
-        {choices.map(({ note, detail, markdown }, offset) => {
+        {choices.map((choice, offset) => {
+          const { note, detail } = choice;
           const index = start + offset;
           const identical = detail && choices.some(other =>
             other.note !== note && other.note.title === note.title && other.detail === detail);
@@ -126,7 +127,7 @@ export function NoteLinkSuggestions({ id, suggestions, highlight, choose }: {
               aria-setsize={total}
               aria-selected={index === active}
               onMouseMove={() => highlight(index)}
-              onClick={() => choose(markdown)}
+              onClick={() => choose(choice)}
             >
               <span className="notes-link-suggestion-icon" aria-hidden="true">{note.icon || DEFAULT_NOTE_ICON}</span>
               <span translate="no">
