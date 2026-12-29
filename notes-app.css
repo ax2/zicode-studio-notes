@@ -2362,11 +2362,34 @@ body.notes-dragging .notes-result-item {
   margin: var(--space-3) auto;
   padding: var(--space-4);
 }
-.notes-sync-settings fieldset { min-width: 0; padding: 0; border: 0; }
-.notes-sync-settings .settings-row { flex-wrap: wrap; gap: var(--space-2); }
-.notes-sync-settings .ui-input { min-width: 0; max-width: 100%; }
+.notes-sync-tab {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notes-sync-tab fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.notes-sync-tab .settings-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+.notes-sync-tab .settings-label { flex: 0 1 10rem; }
+.notes-sync-tab :is(.ui-input, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 16rem;
+}
+.notes-sync-tab table { width: 100%; table-layout: fixed; }
+.notes-sync-tab :is(th, td) { text-align: start; vertical-align: top; }
+.notes-sync-tab .ui-button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  margin-block: var(--space-1);
+}
 .notes-sync-settings p { margin-block: var(--space-2); }
-.notes-sync-settings .ui-button { margin-block: var(--space-1); }
 .notes-sync-settings .settings-section .settings-section {
   margin-top: var(--space-3);
   padding: var(--space-3);

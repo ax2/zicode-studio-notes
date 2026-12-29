@@ -31,7 +31,7 @@ export function NotesSyncHistory({ workspace, current, invoke, disabled, restore
     {failed && <p role="alert">{t("Could not load sync settings history.")}</p>}
     {entries?.length === 0 && <p>{t("No earlier sync settings.")}</p>}
     {entries && entries.length > 0 && <label className="settings-row">{t("Archived settings")}
-      <select value={selected?.revision ?? ""} onChange={event => setSelected(entries.find(entry => entry.revision === event.target.value) ?? null)}>
+      <select className="ui-input" value={selected?.revision ?? ""} onChange={event => setSelected(entries.find(entry => entry.revision === event.target.value) ?? null)}>
         <option value="">{t("Select a version to preview")}</option>
         {entries.map(entry => <option key={entry.revision} value={entry.revision}>{new Date(entry.archivedAt).toLocaleString()} · {entry.connection.endpoint} · {entry.revision.slice(0, 8)}</option>)}
       </select></label>}
