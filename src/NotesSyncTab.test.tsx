@@ -226,3 +226,107 @@ it("requires confirmation and binds pause and off to the latest grant", async ()
   })));
   expect(invoke.mock.calls.some(([, args]) => args.request.kind === "start")).toBe(false);
 });
+
+it("keeps a draft on same-workspace rerenders but clears it if a stable getter switches workspaces", async () => {
+  let id = "workspace-a";
+  const getWorkspaceId = () => id;
+  const invoke = vi.fn(async (_command, { request }) => ({
+    ...empty, connection: { ...empty.connection, username: request.workspaceId },
+  }));
+  const view = render(<NotesSyncTab getWorkspaceId={() => id} invoke={invoke} />);
+  await view.findByDisplayValue("workspace-a");
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "draft-only" } });
+  view.rerender(<NotesSyncTab getWorkspaceId={getWorkspaceId} invoke={invoke} />);
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(view.getByDisplayValue("draft-only")).toBeTruthy();
+  id = "workspace-b";
+  view.rerender(<NotesSyncTab getWorkspaceId={getWorkspaceId} invoke={invoke} />);
+  expect(view.queryByDisplayValue("draft-only")).toBeNull();
+  await view.findByDisplayValue("workspace-b");
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it("clears old secrets when a save rejects after the workspace changes", async () => {
+  let id = "workspace-a", reject!: (error: Error) => void;
+  const invoke = vi.fn(async (_command, { request }) => request.kind === "save"
+    ? new Promise((_, fail) => { reject = fail; })
+    : { ...empty, connection: { ...empty.connection, username: request.workspaceId } });
+  const view = render(<NotesSyncTab getWorkspaceId={() => id} invoke={invoke} />);
+  await view.findByDisplayValue("workspace-a");
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "sample-only" } });
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  fireEvent.click(view.getByLabelText("Show recovery code"));
+  fireEvent.click(view.getByText("Save cloud sync settings"));
+  id = "workspace-b";
+  await act(async () => { reject(Error("notes_sync_settings_changed")); });
+  expect(view.queryByDisplayValue("sample-only")).toBeNull();
+  expect(view.queryByDisplayValue(recoveryCode)).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
+  await view.findByDisplayValue("workspace-b");
+  expect((view.getByLabelText("Recovery code") as HTMLInputElement).type).toBe("password");
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "save", "status"]);
+});
+
+const enabled = { generation: "g1", mode: "enabled", intervalMinutes: 60, revision: "revision-a", scene: "programming" };
+
+function scheduleHost(read: () => Promise<unknown>, change: () => Promise<unknown>) {
+  return vi.fn(async (command, { request }) => {
+    if (command === "notes_sync_task") return { runId: null, running: false, state: "idle", conflictCount: 0, retryAfterSeconds: null };
+    if (request.kind === "scheduleStatus") return read();
+    if (request.kind === "setSchedule") return change();
+    if (request.kind === "status") return { ...configured, syncAvailable: true };
+    throw Error("unexpected request");
+  });
+}
+
+it("retries just the periodic status without losing settings or claiming a failed pause succeeded", async () => {
+  const read = vi.fn().mockResolvedValueOnce(enabled).mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce({ ...enabled, mode: "paused", generation: "g2" });
+  const change = vi.fn().mockRejectedValue(Error("receipt lost"));
+  const invoke = scheduleHost(read, change);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  fireEvent.click(await view.findByText("Pause periodic sync"));
+  await view.findByRole("alert");
+  expect(view.queryByText("Periodic sync is on.")).toBeNull();
+  expect(view.queryByText("Periodic sync is paused.")).toBeNull();
+  fireEvent.change(view.getByLabelText("WebDAV username"), { target: { value: "draft-user" } });
+  fireEvent.click(view.getByText("Retry"));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  fireEvent.click(await view.findByText("Retry"));
+  await view.findByText("Periodic sync is paused.");
+  expect(view.getByDisplayValue("draft-user")).toBeTruthy();
+  expect(change).toHaveBeenCalledOnce();
+  expect(invoke.mock.calls.filter(([, args]) => args.request.kind === "status")).toHaveLength(2);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([undefined, {}, { ...enabled, scene: "other" }, { ...enabled, mode: "unknown" }, { ...enabled, intervalMinutes: 0 }])(
+  "does not claim periodic sync is on or off for an invalid policy %j", async policy => {
+    const invoke = scheduleHost(async () => policy, vi.fn());
+    const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+    await view.findByRole("alert");
+    expect(view.queryByText(/Periodic sync is/)).toBeNull();
+    expect(view.getByText("Retry")).toBeTruthy();
+  },
+);
+
+it("rejects a periodic change receipt for another revision", async () => {
+  const invoke = scheduleHost(async () => null, async () => ({ ...enabled, revision: "stale" }));
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Periodic sync is off.");
+  fireEvent.click(view.getByText("Enable periodic sync"));
+  fireEvent.click(view.getByText("Confirm periodic downloads and uploads"));
+  await view.findByRole("alert");
+  expect(view.queryByText("Periodic sync is on.")).toBeNull();
+});
+
+it.each(["Save cloud sync settings", "Create recovery code"])("keeps input when %s returns an incomplete receipt", async button => {
+  const invoke = vi.fn().mockResolvedValueOnce(empty).mockResolvedValueOnce({ state: "configured" });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  fireEvent.click(view.getByText(button));
+  await view.findByText("Could not read or save cloud sync settings.");
+  expect(view.getByDisplayValue(recoveryCode)).toBeTruthy();
+  expect(view.queryByText(/credentials are saved/)).toBeNull();
+});

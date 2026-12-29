@@ -1,4 +1,5 @@
-import { act, fireEvent, waitFor } from "@testing-library/react";
+import { setLocale } from "@zicode/studio-sdk";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setupNotesApp as setupEmbedded } from "../src";
 import { setupNotesApp, type NotesViewHandle } from "../src/notes-view";
@@ -223,4 +224,52 @@ it.each([true, false])("moves both panes without replacing draft controls and re
   expect(nav.childElementCount + content.childElementCount + other.childElementCount).toBe(0);
   if (!isolated) expect(unlisten).toHaveBeenCalledOnce();
   expect(press(document, "n")).toBe(false);
+});
+
+it.each([true, false])("isolates sync settings across container changes and remounts (isolated %s)", async isolated => {
+  setLocale("en");
+  const first = document.createElement("main"), next = document.createElement("main");
+  const outside = document.createElement("input");
+  document.body.append(first, next, outside);
+  let finish!: (value: unknown) => void;
+  const invoke = vi.fn(async (_command, { request }) => {
+    if (request.kind === "history") return new Promise(resolve => { finish = resolve; });
+    if (request.kind !== "status") throw Error("unexpected request");
+    return {
+      revision: "same-revision", credentialStorage: "system", state: "configured", syncAvailable: false,
+      passwordConfigured: true, keyConfigured: true,
+      connection: { endpoint: "https://fixture.invalid/", username: request.workspaceId, vaultId: "sample" },
+    };
+  });
+  async function open(container: HTMLElement, workspaceId: string) {
+    const options = { isolated, invoke, gateway: createGateway(false), getTarget: () => ({ sceneId: "programming", workspaceId }) };
+    const app = isolated ? setupNotesApp(options).view : setupEmbedded(options)!;
+    apps.push(app);
+    await act(async () => { app.renderContent(container); });
+    await act(() => app.openSyncSettings());
+    const view = within(container);
+    if (isolated) await view.findByText("System credentials are disabled in this isolated profile.");
+    else await view.findByDisplayValue(workspaceId);
+    return app;
+  }
+  const app = await open(first, "workspace-a");
+  const password = within(first).getByLabelText("Cloud password") as HTMLInputElement;
+  expect(password.matches(":disabled")).toBe(isolated);
+  if (!isolated) {
+    fireEvent.change(password, { target: { value: "synthetic-input" } });
+    fireEvent.click(within(first).getByText("Sync settings history"));
+  }
+  act(() => { app.renderContent(next); });
+  expect(within(next).getByLabelText("Cloud password")).toBe(password);
+  expect(password.value).toBe(isolated ? "" : "synthetic-input");
+  outside.focus();
+  expect(fireEvent.keyDown(outside, { key: "n", ctrlKey: true })).toBe(true);
+  expect(document.activeElement).toBe(outside);
+  act(() => app.destroy());
+  expect(next.childElementCount).toBe(0);
+  await open(next, "workspace-b");
+  if (!isolated) await act(async () => { finish([]); });
+  expect(within(next).queryByText("No earlier sync settings.")).toBeNull();
+  expect((within(next).getByLabelText("Cloud password") as HTMLInputElement).value).toBe("");
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(isolated ? [] : ["status", "history", "status"]);
 });

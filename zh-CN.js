@@ -1,4 +1,5 @@
 export default {
+  "Periodic sync status is unavailable.": "无法确认定期同步状态，请重试读取。",
   "Could not load the trash view.": "无法加载回收站，请返回后重试。",
   "Import mode": "导入方式",
   "Append": "追加",
