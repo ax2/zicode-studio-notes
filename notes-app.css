@@ -2022,7 +2022,8 @@
   color: var(--text-primary);
 }
 
-.notes-preview .task-list {
+/* A list that starts with a task can still contain ordinary bullets. */
+.notes-preview .task-list:not(:has(> li:not(.task-list-item))) {
   padding-left: 0;
   list-style: none;
 }

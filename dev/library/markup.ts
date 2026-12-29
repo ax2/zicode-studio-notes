@@ -1,6 +1,6 @@
 import { textPrefix } from "../../src/note-text";
 import { importMessage } from "./messages";
-import { codeParts, proseParts } from "./markup-code";
+import { codeParts, markdownCode, proseParts } from "../../src/markup-code";
 import { hidden, listItem, orderedList } from "./markup-list";
 import { MarkupTable } from "./markup-table";
 import { tooLarge } from "./model";
@@ -94,18 +94,8 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     const block = pre || body.includes("\n");
     if (tableDepth && (block || /[|\x60]/.test(body))) return literal(body, true);
     if (!block && !body.trim()) return body;
-    const longest = (body.match(/\x60+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
-    if (block) {
-      const fence = "\x60".repeat(Math.max(longest + 1, 3));
-      return "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n";
-    }
-    // A Markdown code span drops one padding space from each side. Keep
-    // the original spaces and prevent literal ticks merging with the fence.
-    const pad = body.startsWith("\x60") || body.endsWith("\x60") ||
-      (body.startsWith(" ") && body.endsWith(" ")) ? " " : "";
-    const fence = "\x60".repeat(Math.max(longest + 1, pad ? 2 : 1));
-    const span = fence + pad + body + pad + fence;
-    return strikeDepth ? wrapInline(span, "~~") : span;
+    const span = markdownCode(body, block);
+    return strikeDepth && !block ? wrapInline(span, "~~") : span;
   }
   function render(node: Node, depth: number, verbatim: boolean, counter?: ReturnType<typeof orderedList>, table?: MarkupTable): string {
     if (++nodes > 60_000 || depth > 64) tooLarge();
