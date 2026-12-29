@@ -133,3 +133,7 @@ bun run smoke:native
 ### 同步面板与桌面接线
 
 独立入口和内嵌入口通过 NotesApp 按需加载同一份 NotesSyncTab。独立样例用本地只读状态展示连接字段，禁止保存、生成凭据和联网。桌面通过现有的 invoke 提供宿主服务。其他宿主入口可以使用 loadNotesSyncTab 延迟加载组件并传入工作区、场景和同一适配器。同步历史、冲突比较及恢复的合成用例在 src/NotesSync*.test.tsx 中。真实双机验收单独跟踪。
+
+## Studio 共享设置
+
+独立调试与本地运行默认使用本机 Studio 的 programming 场景，可用 ZICODE_STUDIO_SCENE 指定场景，ZICODE_STUDIO_SETTINGS_ROOT 指向隔离配置的 system 目录。刷新页面读取主题和语言，显式语言参数优先。“Studio 设置”按需读取可用模型、默认模型和本应用选择。只读，不传递密钥，不改变离线样例或真实发送权限。旧版只能显示已保存的模型引用。

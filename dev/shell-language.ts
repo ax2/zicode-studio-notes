@@ -1,6 +1,6 @@
 import { getLocale, setLocale } from "@zicode/studio-sdk";
 
-export function setupShellLanguage(native: boolean) {
+export function setupShellLanguage(native: boolean, locale?: string) {
   const link = document.querySelector<HTMLAnchorElement>("#language")!;
   const mode = document.querySelector<HTMLElement>("#mode")!;
 
@@ -11,7 +11,7 @@ export function setupShellLanguage(native: boolean) {
   }
 
   function update() {
-    const zh = new URLSearchParams(location.search).get("lang") !== "en";
+    const zh = (new URLSearchParams(location.search).get("lang") ?? locale) !== "en";
     setLocale(zh ? "zh-CN" : "en");
     document.documentElement.lang = getLocale();
     link.href = nextUrl().href;
