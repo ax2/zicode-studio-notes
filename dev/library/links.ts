@@ -1,3 +1,5 @@
+import { wikiLabel } from "../../src/wiki-markdown";
+
 // Only touch link destinations in ordinary Markdown, keeping escaped text,
 // inline code, indented examples and fenced blocks verbatim.
 export function mapLinks(content: string, resolve: (target: string, wiki: boolean) => string | undefined) {
@@ -24,7 +26,7 @@ export function mapLinks(content: string, resolve: (target: string, wiki: boolea
           const [name, ...alias] = wiki.split("|");
           const url = resolve(name.trim(), true);
           if (!url) return match;
-          const label = (alias.length ? alias.join("|") : name).trim().replace(/[\\[\]]/g, "\\$&");
+          const label = wikiLabel(alias.length ? alias.join("|") : name);
           return "[" + label + "](" + url + ")";
         }
         const url = target && resolve(target, false);
