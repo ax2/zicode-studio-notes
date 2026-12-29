@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import { maxNoteBytes } from "../../src/note-text";
+import { checkImportTitle } from "./field-limits";
 import { importMessage } from "./messages";
 
 export interface SourceNote {
@@ -40,7 +41,8 @@ export function tooLarge(): never {
 }
 
 export function validTitle(value: string) {
-  if (!value.trim() || value.length > 400 || [...value].length > 200 || /[\0\r\n]/.test(value)) invalidLibrary();
+  if (!value.trim() || /[\0\r\n]/.test(value)) invalidLibrary();
+  checkImportTitle(value);
   return value;
 }
 

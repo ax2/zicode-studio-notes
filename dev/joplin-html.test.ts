@@ -44,6 +44,34 @@ function setup() {
   return { load, list, get };
 }
 
+it("removes a literal Joplin target before clipping the example and leaves the stored code alone", async () => {
+  const { load, get } = setup();
+  const prefix = "文".repeat(109);
+  const example = "[示例](:/" + id(3) + ")";
+  const file = archive(prefix + "<code>" + example + "</code>，见正文。");
+  const preview = await load(file);
+  expect(preview.preview[0].entries?.[0].snippet).toBe(prefix + "[示例]，见正文。");
+  await load(file, preview.digest);
+  expect((await get("行前通知")).content).toContain(example);
+});
+
+it("previews the visible code and link label without changing the source or a Markdown note", async () => {
+  const { load, list, get } = setup();
+  const url = "https://example.invalid/" + "route/".repeat(32);
+  const file = archive('<h2>集合</h2><p>检查 <code>first\x60\x60second</code>。</p>' +
+    '<p>查看<a href="' + url + '">地图</a>，在<strong>南门</strong>见。</p>' +
+    '<div aria-hidden="true">保密</div><script>omit()</script><p>带好门票。</p>');
+  const before = await list();
+  const review = await load(file);
+  expect(review.preview[0].entries?.map(entry => entry.snippet)).toEqual([
+    "集合 检查 first\x60\x60second。 查看地图，在南门见。 带好门票。", markdown.replace(/\s+/g, " "),
+  ]);
+  expect(await list()).toEqual(before);
+  await load(file, review.digest);
+  expect((await get("行前通知")).content).toContain("[地图](" + url + ")");
+  expect((await get("候车室")).content).toBe(markdown);
+});
+
 it("converts only HTML notes and binds their links to this JEX without loading markup into the page", async () => {
   const { load, list, get } = setup();
   const before = await list();

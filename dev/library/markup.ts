@@ -1,3 +1,4 @@
+import { textPrefix } from "../../src/note-text";
 import { importMessage } from "./messages";
 import { codeParts, proseParts } from "./markup-code";
 import { hidden, listItem, orderedList } from "./markup-list";
@@ -83,6 +84,9 @@ function joinProse(parts: string[]) {
 // Read from a detached template or a parsed ENML document. No source
 // element, attribute, script or stylesheet is inserted into the application.
 export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: RegExp) {
+  // Capture visible text during the same traversal. Stripping Markdown later
+  // can remove literal code or spend the entire preview on a link destination.
+  const preview: string[] = [];
   let media = 0, encrypted = 0, unsupportedLinks = 0, nodes = 0;
   const tables = { remaining: 32_768, simplified: false };
   let tableDepth = 0, strikeDepth = 0;
@@ -107,6 +111,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (++nodes > 60_000 || depth > 64) tooLarge();
     if (node.nodeType === 3 || node.nodeType === 4) {
       const text = node.nodeValue ?? "";
+      preview.push(text);
       if (verbatim) return text;
       const value = literal(text.replace(/\s+/g, " "), tableDepth > 0);
       return strikeDepth ? wrapInline(value, "~~") : value;
@@ -119,14 +124,23 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
       if (cell) table?.cell(element, "");
       return "";
     }
+    const boundary = blocks.has(name) || breakLine.has(name) || cell || /^(?:h[1-6]|li|pre|br|hr)$/.test(name);
+    if (boundary) preview.push(" ");
     if (name === "br" && tableDepth && !verbatim) return "<br>";
     if (name === "br" || name === "hr") return "\n";
-    if (name === "en-todo") return element.getAttribute("checked") === "true" ? "- [x] " : "- [ ] ";
+    if (name === "en-todo") {
+      const check = element.getAttribute("checked") === "true" ? "[x] " : "[ ] ";
+      preview.push(check);
+      return "- " + check;
+    }
     if (name === "en-crypt") {
       encrypted++;
-      return "(" + importMessage("Encrypted section skipped") + ")";
+      const label = "(" + importMessage("Encrypted section skipped") + ")";
+      preview.push(label);
+      return label;
     }
     if (name === "img" || name === "en-media" || name === "picture") {
+      preview.push(" ", importMessage("Media skipped"), " ");
       media++;
       const alt = element.getAttribute("alt")?.trim();
       return "(" + (alt ? literal(alt, tableDepth > 0) + " · " : "") + importMessage("Media skipped") + ")";
@@ -148,6 +162,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     const pieces = code ? codeParts(node, read) : proseParts(node, read, formatCode);
     if (deleted) strikeDepth--;
     const body = code ? pieces.join("") : joinProse(pieces);
+    if (boundary) preview.push(" ");
     if (verbatim) return body;
     const text = body.trim();
     if (grid) {
@@ -176,7 +191,13 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     return body;
   }
   const content = render(root, 0, false).trim();
-  return { content, media, encrypted, unsupportedLinks, simplifiedTables: tables.simplified };
+  const visible = preview.join("").replace(/\s+/g, " ").trim();
+  // A literal Markdown example may include an internal ID. Omit that
+  // destination before clipping so the snippet never ends halfway through it.
+  const summary = localNoteLink ? visible.replace(/\]\((:[^()\s]+)\)/g,
+    (value, href) => localNoteLink.test(href) ? "]" : value) : visible;
+  const previewText = textPrefix(summary, 120, "…");
+  return { content, previewText, media, encrypted, unsupportedLinks, simplifiedTables: tables.simplified };
 }
 
 export function readHtml(text: string, localNoteLink?: RegExp) {

@@ -2,6 +2,7 @@ import type { Note, Notebook } from "../../src/notesLogic";
 import type { ExternalNotesPreview } from "../../src/notesStore";
 import { textPrefix } from "../../src/note-text";
 import { reviewDestinations } from "./destinations";
+import { checkImportTags } from "./field-limits";
 import { hasAmbiguousLinks, indexDuplicates } from "./duplicates";
 import { invalidLibrary, noteBytes, tooLarge, type Library } from "./model";
 
@@ -50,8 +51,8 @@ export async function review(library: Library, state: Collection) {
     const path = incoming.get(book.key)!.key;
     const conflicts = [];
     for (const note of book.notes) {
-      if (note.tags.length > 20 || note.tags.some(tag => !tag.trim() || tag.length > 128 || [...tag].length > 64) ||
-          new TextEncoder().encode(note.content).length > noteBytes) tooLarge();
+      checkImportTags(note.title, note.tags);
+      if (new TextEncoder().encode(note.content).length > noteBytes) tooLarge();
       const found = duplicates.find(path, note);
       if (!found) continue;
       const { match, count, sameTitle, sameContent } = found;
