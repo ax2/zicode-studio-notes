@@ -21,8 +21,20 @@ function link(raw: string | null) {
   }
 }
 
-function literal(value: string) {
-  return value.replace(/[\\[\]*_\x60]/g, "\\$&");
+// Escape source text before adding real headings, tasks, links or lists.
+// A new text node can follow a break or finish a number split across spans.
+function literal(value: string, inTable = false) {
+  const text = value
+    .replace(/[\\[\]*_~\x60]|&(?=(?:amp|lt|gt|quot|apos);)|!$/g, "\\$&")
+    .replace(/^(\s*)(?=>|#{1,6}(?:\s|$)|[+-](?:\s|$)|--)/, "$1\\")
+    .replace(/^(\s*\d*)\.(?=\s|$)/, "$1\\.");
+  // MarkupTable escapes pipes when it knows the cell boundaries.
+  return inTable ? text.replaceAll("<br>", "\\<br>") : text.replaceAll("|", "\\|");
+}
+
+function strike(value: string) {
+  const text = value.trim();
+  return text ? value.replace(text, () => "~~" + text + "~~") : value;
 }
 
 // Fold paragraph spacing only where siblings meet. Their interior may
@@ -46,14 +58,14 @@ function joinProse(parts: string[]) {
 export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: RegExp) {
   let media = 0, encrypted = 0, unsupportedLinks = 0, nodes = 0;
   const tables = { remaining: 32_768, simplified: false };
-  let tableDepth = 0;
+  let tableDepth = 0, strikeDepth = 0;
   function render(node: Node, depth: number, verbatim: boolean, counter?: ReturnType<typeof orderedList>, table?: MarkupTable): string {
     if (++nodes > 60_000 || depth > 64) tooLarge();
     if (node.nodeType === 3 || node.nodeType === 4) {
       const text = node.nodeValue ?? "";
       if (verbatim) return text;
-      const value = literal(text.replace(/\s+/g, " "));
-      return tableDepth ? value.replaceAll("<br>", "\\<br>") : value;
+      const value = literal(text.replace(/\s+/g, " "), tableDepth > 0);
+      return strikeDepth ? strike(value) : value;
     }
     if (node.nodeType !== 1 && node.nodeType !== 11) return "";
     const element = node as Element;
@@ -73,7 +85,7 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (name === "img" || name === "en-media" || name === "picture") {
       media++;
       const alt = element.getAttribute("alt")?.trim();
-      return "(" + (alt ? literal(alt) + " · " : "") + importMessage("Media skipped") + ")";
+      return "(" + (alt ? literal(alt, tableDepth > 0) + " · " : "") + importMessage("Media skipped") + ")";
     }
     const code = verbatim || name === "code" || name === "pre";
     const grid = !code && name === "table" ? new MarkupTable(tables) : undefined;
@@ -82,12 +94,16 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (name === "tr") table?.startRow(element);
     const parent = grid ?? (group || name === "tr" ? table : undefined);
     const sequence = !code && name === "ol" ? orderedList(element) : undefined;
+    // Keep generated list markers, table dividers and line breaks outside the strikethrough.
+    const deleted = name === "del" || name === "s" || name === "strike";
+    if (deleted) strikeDepth++;
     const pieces: string[] = [];
     for (const child of node.childNodes) {
       const part = render(child, depth + 1, code, sequence, parent);
       if (!code && (name === "ol" || name === "ul") && part === " ") continue;
       pieces.push(part);
     }
+    if (deleted) strikeDepth--;
     const body = code ? pieces.join("") : joinProse(pieces);
     if (verbatim) return body;
     const text = body.trim();
@@ -100,10 +116,12 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (name === "li") return listItem(element, text, counter);
     if (!text && !(name === "pre" && body)) return body;
     if (name === "pre" || name === "code") {
-      if (tableDepth && (name === "pre" || /[|\n\x60]/.test(body))) return literal(body).replaceAll("<br>", "\\<br>");
+      if (tableDepth && (name === "pre" || /[|\n\x60]/.test(body))) return literal(body, true);
       const longest = (text.match(/\x60+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
       const fence = "\x60".repeat(Math.max(longest + 1, name === "pre" ? 3 : 1));
-      return name === "pre" ? "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n" : fence + body + fence;
+      if (name === "pre") return "\n\n" + fence + "\n" + body + "\n" + fence + "\n\n";
+      const span = fence + body + fence;
+      return strikeDepth ? strike(span) : span;
     }
     if (name === "a") {
       const raw = element.getAttribute("href")?.trim() ?? "";
