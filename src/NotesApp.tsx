@@ -60,7 +60,7 @@ import {
   ICONS,
   type Note,
   type Notebook,
-  stripMarkdown,
+  searchResultText,
   tagIcon,
 } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
@@ -809,7 +809,7 @@ function FilterResultsView({ store }: { store: NotesStore }) {
       </h1>
       <div className="notes-results-meta">
         <span aria-live="polite">
-          {snapshot.notes.length} {t("notes")}
+          {snapshot.notes.length === 1 ? t("1 note") : `${snapshot.notes.length} ${t("notes")}`}
         </span>
         <button
           type="button"
@@ -876,7 +876,7 @@ function FilterResultsView({ store }: { store: NotesStore }) {
               ) : null}
               {note.snippet ? (
                 <span className="notes-result-snippet">
-                  <HighlightedText text={stripMarkdown(note.snippet)} query={query} />
+                  <HighlightedText text={searchResultText(note.snippet, query)} query={query} />
                 </span>
               ) : null}
               {note.tags && note.tags.length > 0 ? (

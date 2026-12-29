@@ -69,6 +69,25 @@ describe("note preview outline", () => {
     expect(list.hidden).toBe(false);
   });
 
+  it("keeps compact navigation and focus scoped to its own reader", () => {
+    render(<><OutlineFixture /><OutlineFixture /></>);
+    const [wide, compact] = screen.getAllByRole("navigation").map(node => within(node));
+    const [left, right] = screen.getAllByRole("heading", { name: "Next heading" });
+    left.scrollIntoView = vi.fn();
+    right.scrollIntoView = vi.fn();
+    const toggle = compact.getByRole("button", { expanded: true });
+    const list = compact.getByRole("list");
+    list.style.position = "absolute";
+    expect(toggle.getAttribute("aria-controls")).toBe(list.id);
+    expect(list.id).not.toBe(wide.getByRole("list").id);
+    fireEvent.click(compact.getByRole("button", { name: "Next heading" }));
+    expect(left.scrollIntoView).not.toHaveBeenCalled();
+    expect(right.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(list.hidden).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+    expect(wide.getByRole("list").hidden).toBe(false);
+  });
+
   it("uses arrows and Home/End to navigate heading buttons", () => {
     render(<OutlineFixture />);
     const outline = within(screen.getByRole("navigation", { name: t("Outline") }));

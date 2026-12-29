@@ -817,52 +817,10 @@ export function estimateReadingMinutes(content: string): number {
   return Math.max(1, Math.round(minutes));
 }
 
-export interface HighlightSegment {
-  text: string;
-  match: boolean;
-}
-
 export { buildHeadingOutline, findActiveOutlineId, NOTE_PREVIEW_READING_LINE, type OutlineEntry } from "./note-outline";
-
-/** Split `text` into highlighted/normal segments for a case-insensitive query. */
-export function highlightSegments(text: string, query: string): HighlightSegment[] {
-  const needle = String(query ?? "")
-    .trim()
-    .toLowerCase();
-  if (!needle || !text) return [{ text, match: false }];
-  const haystack = text.toLowerCase();
-  const segments: HighlightSegment[] = [];
-  let index = 0;
-  while (index < text.length) {
-    const hit = haystack.indexOf(needle, index);
-    if (hit === -1) {
-      segments.push({ text: text.slice(index), match: false });
-      break;
-    }
-    if (hit > index) {
-      segments.push({ text: text.slice(index, hit), match: false });
-    }
-    segments.push({ text: text.slice(hit, hit + needle.length), match: true });
-    index = hit + needle.length;
-  }
-  return segments;
-}
-
-export { conversationNoteTitle } from "./note-text";
+export { highlightSegments, type HighlightSegment, searchResultText } from "./note-search";
+export { conversationNoteTitle, stripMarkdown } from "./note-text";
 export { safeFileName } from "./note-file-name";
-
-export function stripMarkdown(text: string): string {
-  return String(text || "")
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 export function sortNotesByRelevance<T extends { title: string }>(notes: T[], query: string): T[] {
   const needle = query.trim().toLowerCase();

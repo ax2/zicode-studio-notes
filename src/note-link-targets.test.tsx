@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { getLocale, setLocale } from "@zicode/studio-sdk";
 import { afterEach, expect, it, vi } from "vitest";
 import { NotesContent } from "./NotesApp";
 import type { Note, NotesSnapshot } from "./notesLogic";
@@ -19,16 +20,17 @@ const filtered: NotesSnapshot = {
 };
 const full = { ...filtered, notes: [hidden, visible, source] };
 
-async function setup(unfiltered: () => Promise<NotesSnapshot>) {
+async function setup(unfiltered: () => Promise<NotesSnapshot>, linkTargets?: NotesSnapshot["notes"]) {
   let workspaceId = "current";
   const list = vi.fn<NotesGatewayLike["list"]>(async (_, workspace, request) => {
     if (workspace !== "current") return { snapshot: { ...filtered, notes: [], taggedNotes: [] } };
-    if (request.query) return { snapshot: filtered };
+    if (request.query) return { snapshot: { ...filtered, linkTargets } };
     return { snapshot: await unfiltered() };
   });
+  const get = vi.fn(async (_scene: string, _workspace: string, _book: string, id: string) =>
+    ({ note: id === east ? hidden : source }));
   const gateway = {
-    list,
-    get: async (_scene: string, _workspace: string, _book: string, id: string) => ({ note: id === east ? hidden : source }),
+    list, get,
     knowledge: async () => ({ snapshot: { links: [] } }),
   } as unknown as NotesGatewayLike;
   const store = createNotesStore({
@@ -42,8 +44,62 @@ async function setup(unfiltered: () => Promise<NotesSnapshot>) {
     workspaceId = "next";
     await store.getState().setTarget();
   };
-  return { list, store, changeWorkspace };
+  return { list, get, store, changeWorkspace };
 }
+
+it.each([
+  ["en", "Cannot check this title right now. Use a note ID link to open the target."],
+  ["zh-CN", "暂时无法核对这个标题，请使用笔记 ID 链接打开目标笔记。"],
+])("keeps a withheld title index distinct from a missing title in %s", async (locale, message) => {
+  const previous = getLocale();
+  setLocale(locale);
+  const { store, list, get } = await setup(async () => full, []);
+  try {
+    const view = render(<NotesContent store={store} />);
+    const link = view.getByRole("link", { name: "Entrance" });
+    expect(link.title).toBe(message);
+    expect(link.classList.contains("notes-wikilink-unresolved")).toBe(true);
+    get.mockClear();
+    fireEvent.click(link);
+    expect(view.getByRole("alert").textContent).toBe(message);
+    act(() => {
+      setLocale(locale === "en" ? "zh-CN" : "en");
+      window.dispatchEvent(new Event("zicode:locale-changed"));
+    });
+    expect(link.title).not.toBe(message);
+    expect(view.getByRole("alert").textContent).toBe(link.title);
+    expect(store.getState().selectedNote?.id).toBe(source.id);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("link", { name: "East" }));
+    await waitFor(() => expect(store.getState().selectedNote?.id).toBe(east));
+    expect(get).toHaveBeenCalledWith("test", "current", book, east);
+  } finally {
+    store.getState().destroy();
+    setLocale(previous);
+  }
+});
+
+it("rechecks the same link when an unavailable index becomes complete", async () => {
+  const { store, list } = await setup(async () => full, []);
+  try {
+    const view = render(<NotesContent store={store} />);
+    const link = view.getByRole("link", { name: "Entrance" });
+    const update = (linkTargets: NotesSnapshot["notes"]) =>
+      act(() => { store.setState({ snapshot: { ...filtered, linkTargets } }); });
+    update([source]);
+    expect(link.title).toMatch(/尚不存在|does not exist/);
+    update(full.notes);
+    expect(link.title).toMatch(/有多篇|Several notes/);
+    update([source, hidden]);
+    expect(link.hasAttribute("title")).toBe(false);
+    update([]);
+    expect(link.title).toMatch(/暂时无法核对|Cannot check/);
+    expect(list).toHaveBeenCalledTimes(1);
+  } finally {
+    store.getState().destroy();
+  }
+});
 
 it("reads unfiltered summaries on demand, once per list, without disturbing the visible results", async () => {
   const { store, list } = await setup(async () => full);
