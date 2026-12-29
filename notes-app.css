@@ -235,14 +235,14 @@
   gap: var(--space-1-5);
 }
 
-.notes-incoming-draft :is(.ui-input, .ui-textarea, .ui-select),
+.notes-draft-recovery :is(.ui-input, .ui-textarea, .ui-select),
 .notes-draft-recovery article .ui-button {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
 }
 
-.notes-incoming-draft .ui-textarea {
+.notes-draft-recovery .ui-textarea {
   resize: vertical;
 }
 
