@@ -5,10 +5,12 @@ let graphemes: Intl.Segmenter | undefined;
 // Rust counts Unicode scalar values. Input maxlength counts UTF-16 units instead.
 export const maxTitleCharacters = 200;
 
+export function exceedsCharacterLimit(value: string, limit: number) {
+  return value.length > limit && (value.length > 2 * limit || [...value].length > limit);
+}
+
 export function titleTooLong(value: string) {
-  const text = value.trim();
-  return text.length > maxTitleCharacters &&
-    (text.length > 2 * maxTitleCharacters || [...text].length > maxTitleCharacters);
+  return exceedsCharacterLimit(value.trim(), maxTitleCharacters);
 }
 
 export const titleLimitMessage = () =>
