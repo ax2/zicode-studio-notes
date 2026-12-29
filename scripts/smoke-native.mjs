@@ -11,7 +11,7 @@ async function session(name, check) {
   // Vite starts a new native host when we create the server. Each process
   // inherits only its own database location, including when both are live.
   process.env.STUDIO_NOTES_DEV_DIR = join(directory, name);
-  const server = await createServer({ mode: "native", optimizeDeps: { noDiscovery: true, include: [] }, server: { hmr: false } });
+  const server = await createServer({ mode: "native", optimizeDeps: { noDiscovery: true, include: [] }, server: { hmr: false, watch: null } });
   try {
     // Reserve a loopback socket without competing with interactive dev sessions.
     const listening = once(server.httpServer, "listening");
@@ -245,10 +245,32 @@ try {
     assert.deepEqual((await call(read)).data, saved);
     return saved;
   });
+  // Reopen SQLite between operations. Keep the same ID and reject a stale
+  // confirmation even when the new content now matches the file exactly.
+  const original = text.state.notes[0];
+  let snapshot = text;
+  for (const mode of ["merge", "overwrite"]) {
+    snapshot = await session("library", async ({api, peer, call}) => {
+      assert.deepEqual((await call(read)).data, snapshot);
+      const file = new File(["## " + mode], "小记.md");
+      const {digest} = await api.importExternal(...scope, file);
+      const target = original.notebookId;
+      const result = await peer.importExternal(...scope, file, digest, target, mode);
+      assert.equal(result.note.id, original.id);
+      assert.equal(result.note.notebookId, target);
+      assert.equal(result.note.content, mode === "merge" ? original.content + "\n\n## merge" : "## overwrite");
+      const saved = (await call(read)).data;
+      assert.equal(saved.revision, snapshot.revision + 1);
+      assert.deepEqual(saved.state.books, text.state.books);
+      assert.deepEqual(saved.state.notes, [result.note, ...text.state.notes.slice(1)]);
+      await assert.rejects(api.importExternal(...scope, file, digest, target, mode), {code:"invalid_parameters"});
+      return saved;
+    });
+  }
   await session("library", async ({call}) => {
-    assert.deepEqual((await call(read)).data, text);
+    assert.deepEqual((await call(read)).data, snapshot);
   });
-  console.log("Verified note size boundaries, concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown and library import");
+  console.log("Verified note size boundaries, concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown import, library append, merge and overwrite");
 } finally {
   assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});
