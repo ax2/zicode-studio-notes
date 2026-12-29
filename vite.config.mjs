@@ -3,10 +3,26 @@ import { studioSettingsPlugin } from "./sdk/standalone-settings-server.js";
 import { defineConfig } from "vitest/config";
 import { nativeBridge } from "./dev/bridge.mjs";
 
-export default defineConfig(({ mode }) => ({
-  plugins: [studioSettingsPlugin("notes"), ...(mode === "native" ? [nativeBridge()] : [])],
+// Keep this check on the standalone entry. The optional Milkdown engine has its own chunk.
+const checkStandaloneEntry = {
+  name: "notes-standalone-entry",
+  apply: "build",
+  generateBundle(_, bundle) {
+    const entries = Object.values(bundle).filter(file => file.type === "chunk" && file.isEntry);
+    if (entries.length !== 1 || entries[0].imports.length) this.error("Expected a single Notes startup script");
+    const entry = entries[0];
+    if (Buffer.byteLength(entry.code) >= 500_000) this.error("Notes startup script must stay below 500 kB");
+    const unexpected = entry.moduleIds.filter(id =>
+      /\/(CaptureForm|ModelToolPicker|desktop-draft-repository|desktop-shortcut-repository|tray-pinned-notes|notes-sync-refresh|NotesSyncTab|NotesImportPreview|TrashView|import-tools|visualEngine)\.tsx?$/.test(id));
+    if (unexpected.length) this.error("Unexpected Notes startup modules: " + unexpected.join(", "));
+  },
+};
+
+export default defineConfig(({ command, mode }) => ({
+  define: command === "build" ? { __STUDIO_NOTES_STANDALONE__: true } : {},
+  plugins: [checkStandaloneEntry, studioSettingsPlugin("notes"), ...(mode === "native" ? [nativeBridge()] : [])],
   // Keep the first cold page on one React instance, even without HMR.
-  optimizeDeps: { include: ["react/jsx-dev-runtime"] },
+  optimizeDeps: { include: ["react/jsx-dev-runtime", "react/jsx-runtime"] },
   resolve: { alias: { "@zicode/studio-sdk": fileURLToPath(new URL("./sdk/dev.ts", import.meta.url)) } },
   server: { host: "127.0.0.1", port: mode === "native" ? 5183 : 5193, strictPort: true, cors: false, fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.cache/**", "**/*.sqlite3*"] } },
   build: { target: "es2022", sourcemap: true },

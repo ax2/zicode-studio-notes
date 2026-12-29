@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { getLocale, setLocale, t } from "@zicode/studio-sdk";
-import { NoteTransferActions, NotesImportPreview } from "../src/NoteTransferActions";
+import { NotesImportPreview } from "../src/NotesImportPreview";
+import { NoteTransferActions } from "../src/NoteTransferActions";
 import { createNotesStore, type ExternalNotesPreview } from "../src/notesStore";
 import { createGateway } from "./gateway";
 

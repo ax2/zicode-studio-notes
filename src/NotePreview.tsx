@@ -1,4 +1,5 @@
 import { type RefObject, useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import { standaloneBuild } from "./standalone-build";
 import { NotesPane } from "./notes-pane";
 import { attachmentViewer } from "@zicode/studio-sdk";
 import { initImageLightbox } from "@zicode/studio-sdk";
@@ -86,9 +87,11 @@ export function NotePreview({
       if (store.getState().isolated) renderIsolated(article, html);
       else article.innerHTML = html;
       colors.restore(article);
-      rewriteAttachmentUrls(article, store);
+      if (!standaloneBuild && !store.getState().isolated) {
+        rewriteAttachmentUrls(article, store);
+        attachmentViewer.initAttachmentViewer(article);
+      }
       initImageLightbox(article);
-      attachmentViewer.initAttachmentViewer(article);
       initCodeCopyDelegation(article);
       setOutline(buildHeadingOutline(article, `note-h-${previewId}-`));
       renderedContent.current = content;
@@ -149,7 +152,7 @@ function renderIsolated(article: HTMLElement, html: string) {
     const label = image.alt ? image.alt + " · " : "";
     image.replaceWith("[" + label + t("Image not imported") + "]");
   }
-  for (const link of template.content.querySelectorAll('a[href^=":/"]'))
+  for (const link of template.content.querySelectorAll('a[href^=":/"], a[href^="/attachments/"]'))
     link.replaceWith(link.textContent + " · " + t("Link unavailable"));
   article.replaceChildren(template.content);
 }

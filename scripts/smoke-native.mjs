@@ -267,10 +267,38 @@ try {
       return saved;
     });
   }
-  await session("library", async ({call}) => {
+  const relocated = await session("library", async ({api, call}) => {
     assert.deepEqual((await call(read)).data, snapshot);
+    // Import two namesakes and move the linked note into just one of them.
+    const files = ["苏州", "杭州"].map(city => {
+      const file = new File([city], "中文笔记.md");
+      Object.defineProperty(file, "webkitRelativePath", { value: "旅行/" + city + "/散步/中文笔记.md" });
+      return file;
+    });
+    const preview = await api.importFolder(...scope, files);
+    await api.importFolder(...scope, files, preview.digest);
+    const before = (await call(read)).data;
+    const { state: { books, notes } } = before;
+    const parent = books.find(book => book.title === "杭州");
+    const dest = books.find(book => book.title === "散步" && book.parentId === parent.id);
+    const route = library.state.notes[1];
+    await api.moveNote(...scope, { notebookId: route.notebookId, noteId: route.id,
+      expectedVersion: route.version, targetNotebookId: dest.id });
+    const saved = (await call(read)).data;
+    assert.equal(saved.revision, before.revision + 1);
+    assert.deepEqual(saved.state.books, books);
+    const others = list => list.filter(note => note.id !== route.id);
+    assert.deepEqual(others(saved.state.notes), others(notes));
+    return { saved, dest };
   });
-  console.log("Verified note size boundaries, concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown import, library append, merge and overwrite");
+  await session("library", async ({api, call}) => {
+    assert.deepEqual((await call(read)).data, relocated.saved);
+    const route = library.state.notes[1];
+    const { note } = await api.get(...scope, route.notebookId, route.id);
+    assert.equal(note.notebookId, relocated.dest.id);
+    assert.equal(note.content, route.content);
+  });
+  console.log("Verified note size boundaries, concurrent first open, isolated hosts, restart persistence, conflict protection, move, nested trash recovery, Markdown import, library append, merge, overwrite and move across namesake notebooks");
 } finally {
   assert.equal(dirname(directory), tempRoot);
   rmSync(directory, {recursive:true, force:true, maxRetries:5});

@@ -1411,7 +1411,7 @@ describe("notes store", () => {
     await store.getState().loadTrash();
     store.getState().setMode("trash");
     const { container } = render(<NotesContent store={store} />);
-    expect(container.querySelector(".notes-trash-panel")).toBeTruthy();
+    await waitFor(() => expect(container.querySelector(".notes-trash-panel")).toBeTruthy());
     expect(container.textContent).toContain(t("Trash"));
     expect(container.textContent).toContain("Roadmap");
     expect(container.querySelector(".notes-trash-restore")).toBeTruthy();
@@ -2532,7 +2532,7 @@ describe("notes store", () => {
     await store.getState().load();
     const view = render(<NotesContent store={store} />);
     await act(() => store.getState().openAssociatedFile(file));
-    const preview = view.getByRole("region", { name: t("Notes import preview") });
+    const preview = await view.findByRole("region", { name: t("Notes import preview") });
     expect(preview.textContent).toContain(file.name);
     expect(importExternal).toHaveBeenCalledExactlyOnceWith("programming", "ws-1", file);
     expect(within(preview).queryByRole("combobox", { name: t("Import into notebook") })).toBeNull();
@@ -2559,7 +2559,10 @@ describe("notes store", () => {
     const store = storeWithGateway({ importExternal });
     await store.getState().load();
     const view = render(<NotesContent store={store} />);
-    const open = () => act(() => store.getState().openAssociatedFile(file));
+    const open = async () => {
+      await act(() => store.getState().openAssociatedFile(file));
+      await view.findByRole("region", { name: t("Notes import preview") });
+    };
     const preview = () => view.getByRole("region", { name: t("Notes import preview") });
     const click = (key: string) => fireEvent.click(within(preview()).getByRole("button", { name: t(key) }));
 
