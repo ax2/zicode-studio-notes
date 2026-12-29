@@ -14,7 +14,9 @@ function focusMenuItem(item: HTMLElement | null) {
   item?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
-export function NoteEditorToolbar({ store, note, editorId }: { store: NotesStore; note: Note; editorId: string }) {
+export function NoteEditorToolbar({ store, note, editorId, writing, setWriting }: {
+  store: NotesStore; note: Note; editorId: string; writing: boolean; setWriting(value: boolean): void;
+}) {
   const preview = store(state => state.preview);
   const pendingTag = store(state => !!state.pendingTag);
   const invalidTag = store(state => !!state.pendingTag?.invalid);
@@ -85,9 +87,12 @@ export function NoteEditorToolbar({ store, note, editorId }: { store: NotesStore
     <PageHeaderActions owner="com.zicode.notes" locked={editorLocked}>
       <fieldset className="notes-editor-toolbar" aria-controls={editorId} aria-label={t("Note toolbar")}>
         <fieldset className="notes-editor-tabs" aria-label={t("Note view")}>
-          <ToolbarButton label={t("Edit")} icon={ICONS.edit} className="notes-edit-tab"
-            variant={preview ? "ui-button--ghost" : "ui-button--secondary"}
-            ariaPressed={!preview} hint="Ctrl+E" onClick={() => store.getState().setPreview(false)} />
+          <ToolbarButton label={t("Visual")} icon={ICONS.edit} className="notes-writing-tab"
+            variant={writing && !preview ? "ui-button--secondary" : "ui-button--ghost"}
+            ariaPressed={writing && !preview} onClick={() => setWriting(true)} />
+          <ToolbarButton label={t("Source")} title={t("Markdown source")} icon={'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4 1 8l4 4M11 4l4 4-4 4M9 2 7 14" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>'} className="notes-edit-tab"
+            variant={preview || writing ? "ui-button--ghost" : "ui-button--secondary"}
+            ariaPressed={!preview && !writing} hint="Ctrl+E" onClick={() => setWriting(false)} />
           <ToolbarButton label={t("Preview")} icon={ICONS.preview} className="notes-preview-tab"
             variant={preview ? "ui-button--secondary" : "ui-button--ghost"}
             ariaPressed={preview} hint="Ctrl+E" onClick={() => store.getState().setPreview(true)} />

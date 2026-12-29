@@ -3,7 +3,7 @@ import { editorFingerprint } from "./editor-save";
 import { noteFrontmatter, safeFileName, type Note, type Notebook } from "./notesLogic";
 import { revealNotebook } from "./notebook-tree";
 import { readMarkdownFile } from "./read-markdown-file";
-import type { NotesGatewayLike, NotesState } from "./notesStore";
+import type { ImportStrategy, NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
 function hasVisibleContent(state: NotesState) {
@@ -120,7 +120,10 @@ export function createNoteTransfers({
       throw new Error(t("Import file must be between 1 byte and 70 MiB"));
     const locale = getLocale();
     const report = await gateway.importExternal(scope.sceneId, scope.workspaceId, file);
-    if (scope.isCurrent()) set({ externalImport: { source: file, name: file.name, locale, report } });
+    if (scope.isCurrent()) {
+      const initialTarget = report.updates && report.targetNotebooks ? get().selectedNotebookId ?? undefined : undefined;
+      set({ externalImport: { source: file, name: file.name, locale, report, initialTarget } });
+    }
   }
 
   async function selectFolder(scope: NotesOperationScope) {
@@ -143,10 +146,11 @@ export function createNoteTransfers({
     if (scope.isCurrent()) set({ externalImport: { source: files, name, locale, report } });
   }
 
-  async function commitExternal(scope: NotesOperationScope, targetNotebookId?: string, strategy?: "skip") {
+  async function commitExternal(scope: NotesOperationScope, targetNotebookId?: string, strategy?: ImportStrategy) {
     const selection = get().externalImport;
     if (!selection) return;
-    if (strategy && (targetNotebookId || selection.report.duplicateReviewIncomplete || selection.report.ambiguousLinks ||
+    if (strategy && strategy !== "skip" && !selection.report.updates) return;
+    if (strategy === "skip" && (targetNotebookId || selection.report.duplicateReviewIncomplete || selection.report.ambiguousLinks ||
         !selection.report.preview.some(book => book.conflicts?.length))) return;
     if (targetNotebookId && (Array.isArray(selection.source) ||
         !selection.report.targetNotebooks?.some(({ id }) => id === targetNotebookId))) {
@@ -154,7 +158,7 @@ export function createNoteTransfers({
     }
     if (!(await saved(scope))) return;
     const editor = editorFingerprint(get());
-    const duplicateStrategy: [] | ["skip"] = strategy ? [strategy] : [];
+    const duplicateStrategy: [] | [ImportStrategy] = strategy ? [strategy] : [];
     const response: { notebooks?: Notebook[]; note?: Note; skippedNotes?: number } | undefined = Array.isArray(selection.source)
       ? await gateway.importFolder?.(scope.sceneId, scope.workspaceId, selection.source, selection.report.digest, ...duplicateStrategy)
       : await gateway.importExternal?.(scope.sceneId, scope.workspaceId, selection.source, selection.report.digest, targetNotebookId, ...duplicateStrategy);
@@ -180,7 +184,9 @@ export function createNoteTransfers({
       });
       if (opened) get().syncDraftFromNote();
     }
-    await get().load({ preserveSelection: preserveEditor || !!(get().isolated && response.note) });
+    await get().load({ preserveSelection: preserveEditor || !!(get().isolated && response.note),
+      refreshOpenNote: preserveEditor && !get().dirty && (strategy === "merge" || strategy === "overwrite"),
+    });
     if (scope.isCurrent()) {
       notify(response.skippedNotes
         ? `${t("Conflicting notes skipped")} · ${response.skippedNotes}`
@@ -246,8 +252,8 @@ export function createNoteTransfers({
   }
 
   return {
-    selectExternalImport: (kind?: "document" | "evernote") => run(async (scope) => {
-      const accept = kind === "document" ? ".txt,.html,.htm" : kind === "evernote" ? ".enex" : ".jex,.enex,.html,.htm,.txt";
+    selectExternalImport: (kind?: "document" | "evernote" | "markdown") => run(async (scope) => {
+      const accept = kind === "markdown" ? ".md,.markdown" : kind === "document" ? ".txt,.html,.htm" : kind === "evernote" ? ".enex" : ".jex,.enex,.html,.htm,.txt,.md,.markdown";
       const file = await chooseFile(get().isolated ? accept : ".jex,.enex,.html,.htm,.txt,.md,.markdown,.zicode-notes");
       if (file) await previewExternal(scope, file);
     }),
@@ -264,7 +270,7 @@ export function createNoteTransfers({
       if (report && scope.isCurrent() && selection === get().externalImport)
         set({ externalImport: { ...selection, locale, report } });
     }, "review"),
-    commitExternalImport: (targetNotebookId?: string, strategy?: "skip") => run((scope) => commitExternal(scope, targetNotebookId, strategy), "review"),
+    commitExternalImport: (targetNotebookId?: string, strategy?: ImportStrategy) => run((scope) => commitExternal(scope, targetNotebookId, strategy), "review"),
     cancelExternalImport: () => {
       if (!get().transferBusy && get().externalImport) set({ externalImport: null, error: null });
     },

@@ -711,7 +711,7 @@ describe("notes store", () => {
       if (!(textarea instanceof HTMLTextAreaElement)) throw new Error("Expected note textarea");
       return textarea;
     };
-    const edit = () => fireEvent.click(view.getByRole("button", { name: t("Edit") + " (Ctrl+E)" }));
+    const edit = () => fireEvent.click(view.getByRole("button", { name: t("Source") + " (Ctrl+E)" }));
     const preview = () => fireEvent.click(view.getByRole("button", { name: t("Preview") + " (Ctrl+E)" }));
     edit();
     text().setSelectionRange(3, 9, "backward");
@@ -3485,7 +3485,7 @@ describe("notes React components", () => {
     fireEvent.click(await view.findByRole("button", { name: `${t("Expand outline")} (1)` }));
     expect(await view.findByRole("button", { name: "Plan" })).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: `${t("Collapse outline")} (1)` }));
-    fireEvent.click(view.getByRole("button", { name: `${t("Edit")} (Ctrl+E)` }));
+    fireEvent.click(view.getByRole("button", { name: `${t("Source")} (Ctrl+E)` }));
     expect(view.queryByRole("navigation", { name: t("Outline") })).toBeNull();
 
     const editor = view.getByRole("textbox", { name: t("Note content") });
