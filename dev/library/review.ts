@@ -1,6 +1,7 @@
 import type { Note, Notebook } from "../../src/notesLogic";
 import type { ExternalNotesPreview } from "../../src/notesStore";
 import { textPrefix } from "../../src/note-text";
+import { planUpdates } from "./updates";
 import { reviewDestinations } from "./destinations";
 import { checkImportTags } from "./field-limits";
 import { hasAmbiguousLinks, indexDuplicates } from "./duplicates";
@@ -41,7 +42,7 @@ async function digest(value: unknown) {
   return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function review(library: Library, state: Collection) {
+export async function review(library: Library, state: Collection, target?: string) {
   const current = paths(state.books);
   const titles = new Map(state.books.map(book => [book.id, book.title]));
   const existing = new Set([...current.values()].map(path => path.key));
@@ -77,13 +78,16 @@ export async function review(library: Library, state: Collection) {
   const ambiguousLinks = hasAmbiguousLinks(library, matches);
   const first = library.books[0]?.notes[0];
   const destinations = library.singleDocument && first ? reviewDestinations(state.books, state.notes, first) : undefined;
+  const plan = planUpdates(state, library, current, incoming, target);
+  const revisions = library.singleDocument ? undefined : [[...plan.books], [...plan.notes].map(([key, n]) => [key, n.id, n.version]), plan.ambiguous];
   const report: ExternalNotesPreview = {
-    digest: await digest([library.books, library.warnings, preview, duplicates.versions(), destinations, ambiguousLinks]),
+    updates: { matched: plan.notes.size, ambiguous: plan.ambiguous },
+    digest: await digest([library.books, library.warnings, preview, duplicates.versions(), destinations, ambiguousLinks, revisions]),
     ...(ambiguousLinks && { ambiguousLinks }),
     preview, warnings: library.warnings, targetNotebooks: destinations?.targetNotebooks,
     sample: library.singleDocument && first
       ? { title: first.title, text: textPrefix(first.content, 420, "…") }
       : undefined,
   };
-  return { report, matches };
+  return { report, matches, plan };
 }

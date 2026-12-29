@@ -39,7 +39,7 @@ async function setup(report = sample()) {
   fireEvent.click(view.getByText(t("Import notes")));
   fireEvent.click(button("Import notes from a file"));
   const region = await view.findByRole("region", { name: t("Notes import preview") });
-  expect(chooseFile).toHaveBeenCalledWith(".jex,.enex,.html,.htm,.txt");
+  expect(chooseFile).toHaveBeenCalledWith(".jex,.enex,.html,.htm,.txt,.md,.markdown");
   return { file, store, read, view, panel: within(region), button };
 }
 
@@ -259,4 +259,19 @@ it("previews matching titles beyond the first page and keeps the complete consen
   expect(panel.getByRole("status").textContent).toContain(t("Notes") + " 1 / 35");
   fireEvent.click(button("Import the selected notes"));
   await waitFor(() => expect(read).toHaveBeenLastCalledWith("programming", "library-preview", file, "first", undefined));
+});
+
+it("previews the current notebook, defaults to append and sends an explicit overwrite only after review", async () => {
+  const report = { ...sample(), updates: { matched: 1, ambiguous: false } };
+  const { panel, store, read, file, button } = await setup(report);
+  try {
+    const mode = (name: string) => panel.getByRole("radio", { name: t(name) }) as HTMLInputElement;
+    expect(mode("Append").checked).toBe(true);
+    fireEvent.click(mode("Overwrite"));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(panel.getByText(/Replace text and tags|将替换/).textContent).toMatch(/1.*5/);
+    fireEvent.click(button("Confirm overwrite"));
+    await waitFor(() => expect(read).toHaveBeenCalledWith("programming", "library-preview", file, "first", undefined, "overwrite"));
+    await waitFor(() => expect(store.getState().externalImport).toBeNull());
+  } finally { store.getState().destroy(); }
 });

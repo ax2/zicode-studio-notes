@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react";
 import { IconWarning, NoteIconInput } from "./NoteIconInput";
 import { TagEditor } from "./TagEditor";
 import { NoteTagTree } from "./NoteTagTree";
+import { NoteWriting } from "./NoteWriting";
+import type { VisualEditor } from "./visualTypes";
 import { NoteFormatOverflow } from "./NoteFormatOverflow";
 import { NoteEditorToolbar, ToolbarButton } from "./NoteEditorToolbar";
 import { isTreeItemVisible } from "./tree-navigation";
@@ -968,6 +970,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const openNote = store((state) => state.openNote);
   const contentRef = useRef<HTMLTextAreaElement | null>(null);
   const noteKey = referenceKey(note);
+  const [writing, setWriting] = useState(false);
+  const visual = useRef<VisualEditor | null>(null);
   const editorPosition = useRef<{
     noteKey: string;
     value: string;
@@ -1055,7 +1059,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     store.setState({ focusTitleOnNextRender: false });
   }, [focusTitleOnNextRender, store]);
 
-  const selection = () => readNoteSelection(contentRef.current, preview ? previewRef.current : null);
+  const selection = () => visual.current?.selected() ?? readNoteSelection(contentRef.current, preview ? previewRef.current : null);
 
   const currentSelectionRef = useRef("");
   const [hasSelection, setHasSelection] = useState(false);
@@ -1069,7 +1073,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     sync();
     document.addEventListener("selectionchange", sync);
     return () => document.removeEventListener("selectionchange", sync);
-  }, [preview]);
+  }, [preview, writing]);
 
   const linkListId = useId();
   const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery, activeLinkIndex);
@@ -1182,7 +1186,11 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     <>
       {editorLocked && <p className="ui-muted" role="status">{t("Finishing the note operation. Editing will resume shortly.")}</p>}
     <section id={editorId} className={hidden ? undefined : "notes-editor"} hidden={hidden} inert={editorLocked || hidden} aria-busy={editorLocked}>
-      {!hidden && <NoteEditorToolbar store={store} note={note} editorId={editorId} />}
+      {!hidden && <NoteEditorToolbar store={store} note={note} editorId={editorId} writing={writing} setWriting={value => {
+        dismissLink();
+        setWriting(value);
+        setPreview(false);
+      }} />}
       {error && (saveState !== "failed" || invalidSize) &&
         <div className="notes-error-banner" id={invalidSize ? sizeHintId : undefined} role="alert">{error.message}</div>}
       <div className="notes-title-row">
@@ -1207,7 +1215,8 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             if (isImeComposing(event.nativeEvent, composingRef.current)) return;
             if (event.key === "Enter" && !preview) {
               event.preventDefault();
-              contentRef.current?.focus();
+              if (visual.current) visual.current.focus();
+              else contentRef.current?.focus();
             } else if (event.key === "Escape") {
               event.preventDefault();
               (event.target as HTMLInputElement).blur();
@@ -1252,7 +1261,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             }}
           />
         </div>
-        {!preview && (
+        {!preview && !writing && (
         <div className="notes-format-bar" role="toolbar" aria-label={t("Markdown formatting")}>
             <button
               type="button"
@@ -1426,6 +1435,15 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
           }}
           onToggleOutline={() => setOutlineCollapsed((value) => !value)}
         />
+      ) : writing ? (
+        <NoteWriting key={noteKey} editor={visual} markdown={draftContent} locked={editorLocked || hidden}
+          change={content => editText({ content })}
+          startComposition={startComposition} endComposition={endComposition}
+          simplified={() => setPasteNotice({ noteKey, message: t("Some rich formatting or links could not be kept in Markdown.") })}
+          failed={() => {
+            setWriting(false);
+            setPasteNotice({ noteKey, message: t("Visual editing unavailable. Switched to Markdown source with your last draft.") });
+          }} />
       ) : (
         <>
         <textarea

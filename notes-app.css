@@ -2410,3 +2410,33 @@ body.notes-dragging .notes-result-item {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Milkdown does not install a global theme. Scope the editable surface to this note. */
+.notes-writing { min-width: 0; }
+.notes-writing .notes-format-bar { width: fit-content; max-width: 100%; }
+.notes-writing form { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-2); }
+.notes-writing form input { flex: 1 1 12rem; min-width: 0; }
+.notes-writing-body .ProseMirror {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 44vh;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  background: var(--bg-solid);
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+  outline: none;
+}
+.notes-writing-body .ProseMirror:focus { border-color: var(--accent); }
+.notes-writing-body .ProseMirror > :first-child { margin-top: 0; }
+.notes-writing-body :is(pre,code,.notes-visual-token) { background: var(--bg-glass); font-family: monospace; }
+.notes-writing-body pre { white-space: pre-wrap; padding: var(--space-3); }
+.notes-writing-body blockquote { border-inline-start: 3px solid var(--accent); margin-inline: 0; padding-inline: var(--space-3); }
+.notes-writing-body table { table-layout: fixed; width: 100%; border-collapse: collapse; }
+.notes-writing-body :is(th, td) { border: 1px solid var(--border); padding: var(--space-1); }
+.notes-writing-body .ProseMirror-selectednode { outline: 2px solid var(--accent); }
+.notes-writing-body a { color: var(--accent-text); }

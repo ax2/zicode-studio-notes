@@ -42,7 +42,10 @@ import { createTrashActions, type TrashExpectation } from "./trash-actions";
 import { type CapturePreview, createWebCapture } from "./web-capture";
 import { createNoteWorkflowActions, type NoteWorkflow } from "./workflow-actions";
 
+export type ImportStrategy = "skip" | "merge" | "overwrite";
+
 export interface ExternalNotesPreview {
+  updates?: { matched: number; ambiguous: boolean };
   digest: string;
   preview: Array<{
     id: string;
@@ -71,6 +74,7 @@ export interface ExternalNotesPreview {
 }
 
 interface ExternalNotesSelection {
+  initialTarget?: string;
   source: File | File[];
   name: string;
   locale: string;
@@ -135,14 +139,14 @@ export interface NotesGatewayLike {
   exportBackup(sceneId: string, workspaceId: string, notebookId: string): Promise<{ backup: unknown }>;
   exportAllBackup(sceneId: string, workspaceId: string): Promise<{ backup: unknown }>;
   importBackup(sceneId: string, workspaceId: string, backup: unknown): Promise<{ notebook: Notebook }>;
-  importFolder?(sceneId: string, workspaceId: string, files: File[], confirmedDigest?: string, strategy?: "skip"): Promise<ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number }>;
+  importFolder?(sceneId: string, workspaceId: string, files: File[], confirmedDigest?: string, strategy?: ImportStrategy): Promise<ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number }>;
   importExternal?(
     sceneId: string,
     workspaceId: string,
     file: File,
     confirmedDigest?: string,
     targetNotebookId?: string,
-    strategy?: "skip",
+    strategy?: ImportStrategy,
   ): Promise<ExternalNotesPreview & { notebooks?: Notebook[]; note?: Note; skippedNotes?: number }>;
   importAllBackup(sceneId: string, workspaceId: string, backup: unknown): Promise<{ notebooks: Notebook[] }>;
   rebuild(sceneId: string, workspaceId: string, notebookId: string): Promise<{ report: { validNotes: number; invalidFiles: unknown[]; orphanAttachmentDirectories?: string[] } }>;
@@ -323,11 +327,11 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   exportAllBackup(): Promise<void>;
   importBackup(): Promise<void>;
   importAllBackup(): Promise<void>;
-  selectExternalImport(kind?: "document" | "evernote"): Promise<void>;
+  selectExternalImport(kind?: "document" | "evernote" | "markdown"): Promise<void>;
   openAssociatedFile(file: File): Promise<void>;
   selectFolderImport(): Promise<void>;
   refreshExternalImport(): Promise<void>;
-  commitExternalImport(targetNotebookId?: string, strategy?: "skip"): Promise<void>;
+  commitExternalImport(targetNotebookId?: string, strategy?: ImportStrategy): Promise<void>;
   cancelExternalImport(): void;
   downloadNote(): Promise<void>;
   copyNote(): Promise<void>;

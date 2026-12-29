@@ -1,23 +1,26 @@
 import { t } from "@zicode/studio-sdk";
 import type { Note, Notebook } from "../../src/notesLogic";
-import type { ExternalNotesPreview } from "../../src/notesStore";
+import { checkImportTags } from "./field-limits";
+import type { planUpdates } from "./updates";
+import type { ExternalNotesPreview, ImportStrategy } from "../../src/notesStore";
 import { checkNoteFileSize } from "../note-file-size";
 import { invalidLibrary, snapshotBytes, tooLarge, type Library } from "./model";
 import { review, type Collection } from "./review";
 
-export type ImportResult = ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number; note?: Note };
+export type ImportResult = ExternalNotesPreview & { notebooks?: Notebook[]; skippedNotes?: number; writtenNotes?: number; note?: Note };
 
-function materialize(library: Library, skip: Map<string, Note | null>) {
+function materialize(library: Library, skip: Map<string, Note | null>,
+  updates?: ReturnType<typeof planUpdates>, merge = false) {
   const books = new Map(library.books.map(book => [book.key, book]));
   const needed = new Set<string>();
   const ids = new Map<string, string>();
   const destinations = new Map<string, Pick<Note, "notebookId" | "id">>();
   for (const [key, note] of skip) if (note) destinations.set(key, note);
   for (const book of library.books) {
-    ids.set(book.key, crypto.randomUUID());
+    ids.set(book.key, updates?.books.get(book.key) ?? crypto.randomUUID());
     if (!skip.size || book.notes.some(note => !skip.has(note.key))) needed.add(book.key);
     for (const note of book.notes) {
-      if (!skip.has(note.key)) destinations.set(note.key, { id: crypto.randomUUID(), notebookId: ids.get(book.key)! });
+      if (!skip.has(note.key)) destinations.set(note.key, { id: updates?.notes.get(note.key)?.id ?? crypto.randomUUID(), notebookId: ids.get(book.key)! });
     }
   }
   for (const key of needed) {
@@ -33,11 +36,18 @@ function materialize(library: Library, skip: Map<string, Note | null>) {
   const now = new Date().toISOString();
   for (const book of library.books) {
     if (!needed.has(book.key)) continue;
-    notebooks.push({ id: ids.get(book.key)!, title: book.title, parentId: book.parent ? ids.get(book.parent) : null });
+    if (!updates?.books.has(book.key)) notebooks.push({ id: ids.get(book.key)!, title: book.title, parentId: book.parent ? ids.get(book.parent) : null });
     for (const note of book.notes) {
       if (skip.has(note.key)) continue;
       const content = library.relink(note, destination);
-      const entry = {
+      const previous = updates?.notes.get(note.key);
+      const tags = previous && merge ? [...new Set([...previous.tags, ...note.tags])] : note.tags;
+      checkImportTags(note.title, tags);
+      const entry = previous ? {
+        ...previous, version: crypto.randomUUID(), updatedAt: now, tags,
+        content: merge && previous.content && content
+          ? previous.content + "\n\n" + content : merge ? previous.content || content : content,
+      } : {
         ...destinations.get(note.key)!, title: note.title, content, tags: note.tags,
         createdAt: note.createdAt ?? now, updatedAt: note.updatedAt ?? note.createdAt ?? now,
         version: crypto.randomUUID(),
@@ -52,12 +62,13 @@ function materialize(library: Library, skip: Map<string, Note | null>) {
 // The gateway supplies a private clone and commits it once, using the same
 // native revision guard as ordinary edits. Preview and all-skipped runs are reads.
 export async function importLibrary(
-  state: Collection, library: Library, confirmed?: string, strategy?: "skip",
+  state: Collection, library: Library, confirmed?: string, strategy?: ImportStrategy,
   target?: string,
 ): Promise<ImportResult> {
-  if (strategy && !confirmed) invalidLibrary();
-  if (target !== undefined && (!library.singleDocument || !confirmed || strategy || !target)) invalidLibrary();
-  const { report, matches } = await review(library, state);
+  const updating = strategy === "merge" || strategy === "overwrite";
+  if (strategy !== undefined && (!confirmed || (!updating && strategy !== "skip"))) invalidLibrary();
+  if (target !== undefined && (!library.singleDocument || !confirmed || strategy === "skip" || !target)) invalidLibrary();
+  const { report, matches, plan } = await review(library, state, target);
   if (confirmed === undefined) return report;
   if (confirmed !== report.digest) {
     throw Object.assign(new Error("The selected files or existing notes changed after preview. Preview the import again."), {
@@ -67,7 +78,8 @@ export async function importLibrary(
   if (strategy === "skip" && report.ambiguousLinks)
     throw new Error(t("Some links have multiple possible destinations. Import copies to keep links within this batch."));
   const skip = strategy === "skip" ? matches : new Map<string, Note>();
-  const { notebooks, notes } = materialize(library, skip);
+  if (updating && plan.ambiguous) throw new Error(t("Multiple destinations match. Append copies or resolve duplicate titles first."));
+  const { notebooks, notes } = materialize(library, skip, updating ? plan : undefined, strategy === "merge");
   if (target) {
     if (notes.length !== 1 || !report.targetNotebooks?.some(book => book.id === target)) invalidLibrary();
     notes[0].notebookId = target;
@@ -75,11 +87,12 @@ export async function importLibrary(
   }
   if (notebooks.length || notes.length) {
     state.books.push(...notebooks);
-    state.notes.unshift(...notes);
+    const changed = new Set(updating ? plan.notes.values() : []);
+    state.notes = [...notes, ...state.notes.filter(n => !changed.has(n))];
     // Reserve space for the native command envelope in either standalone mode.
     if (new TextEncoder().encode(JSON.stringify(state)).length + 128 > snapshotBytes) tooLarge();
   }
-  return { ...report, notebooks, skippedNotes: skip.size, note: library.singleDocument ? notes[0] : undefined };
+  return { ...report, notebooks, ...(updating && { writtenNotes: notes.length }), skippedNotes: skip.size, note: library.singleDocument ? notes[0] : undefined };
 }
 
-export const hasImports = (result: ImportResult) => !!result.note || !!result.notebooks?.length;
+export const hasImports = (result: ImportResult) => !!result.writtenNotes || !!result.note || !!result.notebooks?.length;

@@ -1,3 +1,4 @@
+import { checkEngine } from "./visual-engine.mjs";
 import { install } from "./studio-sdk.mjs";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -8,6 +9,7 @@ const { version } = JSON.parse(read("package.json"));
 const { contract: sdk } = install(process.cwd(), "verify");
 if (process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME !== "v" + version)
   throw Error("Release tag and package version must match");
+await checkEngine();
 const paths = [
   ...readdirSync("src").filter(name => /\.tsx?$/.test(name)).map(name => "src/" + name),
   ...["models", "note_file", "validation", "move_history"].map(name => "native/src/" + name + ".rs"),

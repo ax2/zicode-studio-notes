@@ -23,9 +23,9 @@ export function NoteTransferActions({ store }: { store: NotesStore }) {
         <summary>{t("Import notes")}</summary>
         {action(t("Import notes from a file"), state.selectExternalImport, !state.canImportFile)}
         {state.canImportFile && <p className="notes-import-formats">
-          {state.isolated ? "TXT · HTML · JEX · ENEX" : "TXT · HTML · JEX · ENEX · Markdown · .zicode-notes"}
+          {state.isolated ? "TXT · HTML · JEX · ENEX · Markdown" : "TXT · HTML · JEX · ENEX · Markdown · .zicode-notes"}
         </p>}
-        {state.isolated && action(t("Import Markdown into this notebook"), state.importMarkdown, !book)}
+        {state.isolated && action(t("Import Markdown into this notebook"), state.canImportFile ? () => state.selectExternalImport("markdown") : state.importMarkdown, !book)}
         {action(t("Import Markdown folder"), state.selectFolderImport, !state.canImportFolder)}
         {(!state.canImportFile || !state.canImportFolder) && <p className="notes-nav-message">{t("This host does not support all import formats.")}</p>}
       </details>
