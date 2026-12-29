@@ -10,6 +10,7 @@ import { isTreeItemVisible } from "./tree-navigation";
 import { notebookSubtreeIds } from "./notebook-tree";
 import { isMissingNoteError } from "./note-reference";
 import { iconIssue, NoteFieldError, NoteSizeError, titleLimitMessage, titleTooLong } from "./note-text";
+import { standaloneBuild } from "./standalone-build";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
@@ -28,10 +29,10 @@ import { NavSection } from "./NavSection";
 import { NoteQuickAccess } from "./NoteQuickAccess";
 import { NoteSourceDetails } from "./NoteSourceDetails";
 import { NoteTreeItem } from "./NoteTreeItem";
+import { NoteMoveDestinations } from "./NoteMoveDestinations";
 import { HighlightedText, Icon, PinButton } from "./NotesControls";
 import { NoteWorkflowActions } from "./NoteWorkflowActions";
 import { referenceKey } from "./shortcut-repository";
-import { TrashView } from "./TrashView";
 
 import { completeNoteLink, type NoteLinkAnchor, type NoteLinkChoice } from "./note-links";
 export { markUnresolvedWikilinks, wikilinkMarkdown } from "./note-links";
@@ -52,7 +53,7 @@ import {
   wrapMarkdownSelection,
 } from "@zicode/studio-sdk";
 import { Select } from "@zicode/studio-sdk";
-import { NotesImportPreview, NoteTransferActions } from "./NoteTransferActions";
+import { NoteTransferActions } from "./NoteTransferActions";
 import {
   buildChildrenByParent,
   DEFAULT_NOTEBOOK_ICON,
@@ -76,6 +77,14 @@ export function NotesNav({ store }: { store: NotesStore }) {
   const selectedNoteIds = store((state) => state.selectedNoteIds);
   const snapshot = store((state) => state.snapshot);
   const [batchOpen, setBatchOpen] = useState(false);
+  const batchTrigger = useRef<HTMLButtonElement>(null);
+  const batchPicker = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (batchOpen) batchPicker.current?.querySelector("button")?.focus();
+    else if (wasOpen.current) batchTrigger.current?.focus();
+    wasOpen.current = batchOpen;
+  }, [batchOpen]);
   const [batchDeleteArmed, setBatchDeleteArmed] = useState(false);
   const batchArmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
@@ -188,24 +197,21 @@ export function NotesNav({ store }: { store: NotesStore }) {
       </div>
       {selectMode && selectedNoteIds.length > 0 ? (
         batchOpen ? (
-          <div className="notes-batch-move">
+          <div className="notes-batch-move" ref={batchPicker} role="group" aria-label={t("Move to notebook")}
+            onKeyDown={event => {
+              if (event.key !== "Escape" || isImeComposing(event.nativeEvent)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setBatchOpen(false);
+            }}>
             <strong>{t("Move to notebook")}</strong>
-            {snapshot.notebooks.map((notebook) => (
-              <button
-                key={notebook.id}
-                type="button"
-                className="notes-batch-move-item"
-                onClick={() => {
-                  setBatchOpen(false);
-                  void store.getState().moveSelectedNotes(notebook.id);
-                }}
-              >
-                <span className="notes-nav-item-icon">
-                  {notebook.icon || DEFAULT_NOTEBOOK_ICON}
-                </span>
-                <span className="notes-nav-item-label" translate="no">{notebook.title}</span>
-              </button>
-            ))}
+            <NoteMoveDestinations
+              notebooks={snapshot.notebooks}
+              onMove={id => {
+                setBatchOpen(false);
+                void store.getState().moveSelectedNotes(id);
+              }}
+            />
             <button
               type="button"
               className="notes-batch-move-cancel"
@@ -222,6 +228,7 @@ export function NotesNav({ store }: { store: NotesStore }) {
             <button
               type="button"
               className="ui-button ui-button--secondary ui-button--sm"
+              ref={batchTrigger}
               onClick={() => setBatchOpen(true)}
             >
               {t("Move to…")}
@@ -651,6 +658,31 @@ function NotesSyncPanel({ store }: { store: NotesStore }) {
   );
 }
 
+// Retry on the next visit without reloading an in-memory library.
+function deferredPanel(load: () => Promise<(props: { store: NotesStore }) => React.ReactNode>, message: string) {
+  function Unavailable({ store }: { store: NotesStore }) {
+    const back = () => {
+      const state = store.getState();
+      if (state.externalImport) state.cancelExternalImport();
+      else state.setMode("library");
+    };
+    return <div role="alert">
+      <p>{t(message)}</p>
+      <button type="button" className="ui-button" onClick={back}>{t("Back")}</button>
+    </div>;
+  }
+  return function Panel({ store }: { store: NotesStore }) {
+    const [View] = useState(() => lazy(async () => ({ default: await load().catch(() => Unavailable) })));
+    return <Suspense fallback={<p role="status">{t("Loading…")}</p>}><View store={store} /></Suspense>;
+  };
+}
+
+const ImportReview = deferredPanel(
+  () => import("./NotesImportPreview").then(module => module.NotesImportPreview),
+  "Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes.",
+);
+const TrashView = deferredPanel(() => import("./TrashView").then(module => module.TrashView), "Could not load the trash view.");
+
 function NotesContentBody({ store }: { store: NotesStore }) {
   const loading = store((state) => state.loading);
   const selectedNote = store((state) => state.selectedNote);
@@ -664,9 +696,9 @@ function NotesContentBody({ store }: { store: NotesStore }) {
   const pendingNote = store(state => state.pendingNote);
 
   if (pendingNote && (!selectedNote || mode !== "library")) return <PendingNoteEditor draft={pendingNote} />;
-  if (hasImportPreview) return <NotesImportPreview store={store} />;
+  if (hasImportPreview) return <ImportReview store={store} />;
   if (mode === "new-notebook") return <NotebookForm store={store} />;
-  if (mode === "capture") return <CaptureForm store={store} TagEditor={TagEditor} />;
+  if (!standaloneBuild && mode === "capture" && !store.getState().isolated) return <CaptureForm store={store} TagEditor={TagEditor} />;
   if (mode === "sync-settings") return <NotesSyncPanel store={store} />;
   if (mode === "trash") return <TrashView store={store} />;
   if (loading && !selectedNote) {

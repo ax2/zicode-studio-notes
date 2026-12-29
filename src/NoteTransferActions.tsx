@@ -2,7 +2,6 @@ import { useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { canExportNote } from "./note-transfer";
 import type { NotesStore } from "./notesStore";
-export { NotesImportPreview } from "./NotesImportPreview";
 
 export function NoteTransferActions({ store }: { store: NotesStore }) {
   const busy = store((state) => state.transferBusy);

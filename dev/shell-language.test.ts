@@ -19,7 +19,11 @@ it("mounts the standalone editor without desktop sync and keeps both panes on la
   let dispose: (() => void) | undefined;
   const link = document.querySelector<HTMLAnchorElement>("#language")!;
   try {
-    await act(async () => { dispose = (await import("./main")).dispose; });
+    await act(async () => {
+      const main = await import("./main");
+      dispose = main.dispose;
+      await main.ready;
+    });
     const app = setup.mock.results[0].value.view as notes.NotesViewHandle;
     await waitFor(() => expect(document.querySelector(".notes-notebook-title")).toBeTruthy());
     await act(() => app.newNote());
@@ -92,4 +96,19 @@ it("mounts the standalone editor without desktop sync and keeps both panes on la
   narrow.dispatchEvent(new Event("change"));
   fireEvent.click(toggle);
   expect(sidebar.hidden).toBe(false);
+});
+
+it("does not mount after disposal while settings are still loading", async () => {
+  vi.resetModules();
+  let release!: (response: Response) => void;
+  vi.stubGlobal("fetch", () => new Promise<Response>(resolve => { release = resolve; }));
+  try {
+    const main = await import("./main");
+    main.dispose();
+    release(new Response(null, { status: 404 }));
+    await main.ready;
+    expect(document.body.dataset.activePlugin).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
