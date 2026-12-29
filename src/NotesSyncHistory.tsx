@@ -1,8 +1,22 @@
 import { useState } from "react";
 import { t } from "@zicode/studio-sdk";
+import { readConnection, type Connection } from "./notes-sync-connection";
 
-type Connection = { endpoint: string; username: string; vaultId: string };
 type Entry = { revision: string; archivedAt: number; connection: Connection };
+
+function readHistory(value: unknown): Entry[] {
+  if (!Array.isArray(value)) throw Error("Invalid history");
+  const revisions = new Set<string>();
+  // A restore identifies the preview by revision alone. Never pick the first of two matches.
+  return value.map((entry: Partial<Entry> | null) => {
+    const { revision, archivedAt, connection } = entry ?? {};
+    if (typeof revision !== "string" || !revision.trim() || revisions.has(revision) ||
+      typeof archivedAt !== "number" || !Number.isFinite(new Date(archivedAt).getTime())) throw Error("Invalid history entry");
+    revisions.add(revision);
+    return { revision, archivedAt, connection: readConnection(connection) };
+  });
+}
+
 type Props = {
   workspace: string;
   current: Connection;
@@ -20,7 +34,8 @@ export function NotesSyncHistory({ workspace, current, invoke, disabled, restore
     setLoading(true);
     setFailed(false);
     try {
-      setEntries(await invoke("notes_sync_settings", { request: { kind: "history", workspaceId: workspace } }) as Entry[]);
+      const result = await invoke("notes_sync_settings", { request: { kind: "history", workspaceId: workspace } });
+      setEntries(readHistory(result));
     } catch { setFailed(true); }
     finally { setLoading(false); }
   }

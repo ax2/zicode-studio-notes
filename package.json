@@ -16,7 +16,8 @@
     "build": "bun run sdk:restore && vite build",
     "editor:build": "node scripts/visual-engine.mjs",
     "pack": "node scripts/pack.mjs",
-    "verify": "bun run sdk:verify && bun run typecheck && bun run test && bun run build && bun run pack",
+    "test:sync-package": "node scripts/test-sync-package.mjs",
+    "verify": "bun run sdk:verify && bun run typecheck && bun run test && bun run build && bun run pack && bun run test:sync-package",
     "smoke:native": "cargo build --locked --manifest-path native/Cargo.toml && node scripts/smoke-native.mjs"
   },
   "dependencies": {

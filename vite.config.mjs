@@ -8,6 +8,10 @@ const checkStandaloneEntry = {
   name: "notes-standalone-entry",
   apply: "build",
   generateBundle(_, bundle) {
+    for (const file of Object.values(bundle)) {
+      if (file.type === "chunk" && file.moduleIds.some(id => /\.(test|fixture)\.tsx?$/.test(id)))
+        this.error("Test code must not ship in a Notes runtime chunk: " + file.fileName);
+    }
     const entries = Object.values(bundle).filter(file => file.type === "chunk" && file.isEntry);
     if (entries.length !== 1 || entries[0].imports.length) this.error("Expected a single Notes startup script");
     const entry = entries[0];

@@ -1,4 +1,4 @@
-{
+export const contract = {
   "schemaVersion": 1,
   "requests": {
     "status": { "kind": "status", "workspaceId": "workspace-a", "sceneId": "programming" },
@@ -18,4 +18,4 @@
     { "kind": "cancel", "workspaceId": "workspace-a", "sceneId": "programming", "runId": 42 },
     { "kind": "status", "workspaceId": "workspace-a", "sceneId": "programming", "password": "must-not-cross-this-interface" }
   ]
-}
+};

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { fixture } from "./notes-sync-conflicts.fixture";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { setLocale } from "@zicode/studio-sdk";
@@ -6,14 +6,18 @@ import { watchNotesSyncLocalChanges } from "@zicode/studio-sdk";
 import { createNotesStore, type NotesGatewayLike } from "./notesStore";
 import { NotesSyncConflictsReview } from "./NotesSyncConflictsReview";
 
-const fixture = JSON.parse(readFileSync("tests/fixtures/notes-sync-conflicts/contract.json", "utf8"));
+function responseFor(kind: unknown) {
+  if (kind === "list" || kind === "detail" || kind === "apply") return fixture.responses[kind];
+  throw Error("Unexpected conflict request");
+}
+
 const { workspaceId, sceneId, revision, runId } = fixture.requests.list;
 afterEach(cleanup);
 function setup(stale = false) {
   setLocale("en");
   const onApplied = vi.fn();
   const invoke = vi.fn(async (_: string, args: {request: Record<string, unknown>}) => {
-    const value = fixture.responses[String(args.request.kind)];
+    const value = responseFor(args.request.kind);
     return stale ? {...value, revision: "other"} : value;
   });
   const view = render(<NotesSyncConflictsReview scope={{workspaceId,sceneId,revision,runId}} enabled current={() => true}
@@ -29,7 +33,7 @@ it("compares both full versions and requires explicit local confirmation without
   expect(invoke.mock.calls).toHaveLength(2);
   fireEvent.click(view.getByRole("button", {name:"Confirm and save locally"}));
   await waitFor(() => expect(onApplied).toHaveBeenCalledWith(fixture.responses.apply));
-  expect(invoke.mock.calls).toEqual(["list","detail","apply"].map(kind => ["notes_sync_conflicts", {request:fixture.requests[kind]}]));
+  expect(invoke.mock.calls).toEqual((["list","detail","apply"] as const).map(kind => ["notes_sync_conflicts", {request:fixture.requests[kind]}]));
 });
 it("rejects a review captured for another configuration", async () => {
   const {view,invoke,onApplied} = setup(true);
@@ -45,7 +49,7 @@ it("keeps the review open until an explicitly confirmed local save reports its r
   const onApplied = vi.fn(), onClose = vi.fn();
   const invoke = vi.fn(async (_: string, args: {request: Record<string, unknown>}) => {
     if (args.request.kind === "apply") return new Promise(resolve => { finish = resolve; });
-    return fixture.responses[String(args.request.kind)];
+    return responseFor(args.request.kind);
   });
   const view = render(<NotesSyncConflictsReview scope={{workspaceId,sceneId,revision,runId}} enabled current={() => true}
     invoke={invoke} libraryId="synthetic-library" onApplied={onApplied} onClose={onClose} />);
@@ -83,7 +87,7 @@ it("allows close after an uncertain save failure without reporting success", asy
   const onApplied = vi.fn(), onClose = vi.fn();
   const invoke = vi.fn(async (_: string, args: {request: Record<string, unknown>}) => {
     if (args.request.kind === "apply") return new Promise((_resolve, reject) => { fail = reject; });
-    return fixture.responses[String(args.request.kind)];
+    return responseFor(args.request.kind);
   });
   const view = render(<NotesSyncConflictsReview scope={{workspaceId,sceneId,revision,runId}} enabled current={() => true}
     invoke={invoke} libraryId="synthetic-library" onApplied={onApplied} onClose={onClose} />);
@@ -116,7 +120,7 @@ it("refreshes only the original workspace after a committed local resolution los
   const onApplied = vi.fn();
   const invoke = vi.fn(async (_: string, args: {request: Record<string, unknown>}) => {
     if (args.request.kind === "apply") { saved = { ...saved, title: "Resolved on disk", version: 2 }; throw Error("response lost"); }
-    return fixture.responses[String(args.request.kind)];
+    return responseFor(args.request.kind);
   });
   try {
     const view = render(<NotesSyncConflictsReview scope={{workspaceId,sceneId,revision,runId}} enabled current={() => true}
@@ -145,7 +149,7 @@ it("refreshes the original workspace when an uncertain apply fails after leaving
   const stopOther = watchNotesSyncLocalChanges(() => "other", unrelated);
   const invoke = vi.fn(async (_: string, args: {request: Record<string, unknown>}) => {
     if (args.request.kind === "apply") return new Promise((_resolve, reject) => { fail = reject; });
-    return fixture.responses[String(args.request.kind)];
+    return responseFor(args.request.kind);
   });
   try {
     const view = render(<NotesSyncConflictsReview scope={{workspaceId,sceneId,revision,runId}} enabled current={() => true}
