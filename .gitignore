@@ -23,3 +23,6 @@ target/
 /sdk/ui/image-lightbox.js
 /sdk/ui/localized-copy-label.js
 /sdk/ui/markdown-literals.js
+
+/sdk/standalone-settings.ts
+/sdk/standalone-settings-server.js

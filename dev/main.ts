@@ -1,10 +1,16 @@
+import { loadStudioSettings, addStudioSettingsButton } from "../sdk/standalone-settings";
 import { setupNotesApp } from "../src/notes-view";
 import { createGateway } from "./gateway";
 import { setupShellLanguage } from "./shell-language";
 import { setupShellLayout } from "./shell-layout";
 
+const studio = await loadStudioSettings();
+if (studio.theme) {
+  document.documentElement.dataset.theme = studio.theme;
+  document.documentElement.style.colorScheme = ["night", "midnight", "dawn"].includes(studio.theme) ? "dark" : "light";
+}
 const native = import.meta.env.MODE === "native";
-const stopLanguage = setupShellLanguage(native);
+const stopLanguage = setupShellLanguage(native, studio.locale);
 const stopLayout = setupShellLayout();
 const previousPlugin = document.body.dataset.activePlugin;
 document.body.dataset.activePlugin = "com.zicode.notes";
@@ -42,3 +48,6 @@ export function dispose() {
   app.destroy();
 }
 import.meta.hot?.dispose(dispose);
+
+const removeSettings = addStudioSettingsButton(document.querySelector("#shell")!);
+import.meta.hot?.dispose(removeSettings);
