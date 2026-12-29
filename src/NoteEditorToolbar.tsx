@@ -90,7 +90,7 @@ export function NoteEditorToolbar({ store, note, editorId, writing, setWriting }
           <ToolbarButton label={t("Visual")} icon={ICONS.edit} className="notes-writing-tab"
             variant={writing && !preview ? "ui-button--secondary" : "ui-button--ghost"}
             ariaPressed={writing && !preview} onClick={() => setWriting(true)} />
-          <ToolbarButton label={t("Source")} title={t("Markdown source")} icon={'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4 1 8l4 4M11 4l4 4-4 4M9 2 7 14" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>'} className="notes-edit-tab"
+          <ToolbarButton label={t("Source code")} title={t("Markdown source")} icon={'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4 1 8l4 4M11 4l4 4-4 4M9 2 7 14" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>'} className="notes-edit-tab"
             variant={preview || writing ? "ui-button--ghost" : "ui-button--secondary"}
             ariaPressed={!preview && !writing} hint="Ctrl+E" onClick={() => setWriting(false)} />
           <ToolbarButton label={t("Preview")} icon={ICONS.preview} className="notes-preview-tab"
