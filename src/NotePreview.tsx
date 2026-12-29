@@ -2,10 +2,11 @@ import { type RefObject, useContext, useId, useLayoutEffect, useRef, useState } 
 import { NotesPane } from "./notes-pane";
 import { attachmentViewer } from "@zicode/studio-sdk";
 import { initImageLightbox } from "@zicode/studio-sdk";
-import { initCodeCopyDelegation, renderMarkdown } from "@zicode/studio-sdk";
+import { initCodeCopyDelegation } from "@zicode/studio-sdk";
 import { getLocale, t } from "@zicode/studio-sdk";
 import { markUnresolvedWikilinks, openNoteLink, wikilinkMarkdown } from "./note-links";
 import { NotePreviewOutline } from "./NotePreviewOutline";
+import { renderNoteMarkdown } from "./note-markdown";
 import { noteTextColors } from "./note-markdown-color";
 import { buildHeadingOutline, NOTE_PREVIEW_READING_LINE, type OutlineEntry } from "./note-outline";
 import type { NoteSummary } from "./notesLogic";
@@ -81,7 +82,7 @@ export function NotePreview({
     if (content !== renderedContent.current) {
       const source = wikilinkMarkdown(content);
       const colors = noteTextColors(source);
-      const html = renderMarkdown(source, colors.protect);
+      const html = renderNoteMarkdown(source, colors.protect);
       if (store.getState().isolated) renderIsolated(article, html);
       else article.innerHTML = html;
       colors.restore(article);

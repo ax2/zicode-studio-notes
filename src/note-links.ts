@@ -1,4 +1,5 @@
 import { getLocale, t } from "@zicode/studio-sdk";
+import { markdownProse } from "./markdown-prose";
 import type { NoteSummary } from "./notesLogic";
 import { wikiLabel, wikiTitleUrl } from "./wiki-markdown";
 
@@ -64,39 +65,36 @@ export function resolveNoteLink(
 
 export function wikilinkMarkdown(content: string): string {
   const lines = content.split("\n");
-  let inlineTicks = 0;
-  let fence: { character: string; length: number } | null = null;
-  return lines
-    .map((line) => {
-      if (!line.trim()) inlineTicks = 0;
-      const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-      if (delimiter) {
-        if (!fence) fence = { character: delimiter[1][0], length: delimiter[1].length };
-        else if (
-          delimiter[1][0] === fence.character &&
-          delimiter[1].length >= fence.length &&
-          !delimiter[2].trim()
-        )
-          fence = null;
-        return line;
+  const { kinds, codeEnd } = markdownProse(lines, true);
+  let skip: ReturnType<typeof codeEnd>;
+  return lines.map((line, row) => {
+    // The SDK renders blockquotes as inline Markdown. Protect literal
+    // punctuation there so a code sample can't become an active link.
+    if (kinds[row] === "quote") return line.replace(/[\\[\]*_&|~%:\x60]/g, "\\$&");
+    if (kinds[row] !== "prose" || (skip && row < skip.row)) return line;
+    // Keep a lone [ in a title, but never consume another link opener.
+    const tokens = /\\.|\x60+|\[\[((?:[^[\]\r\n]|\[(?!\[))+)\]\]/g;
+    if (skip?.row === row) tokens.lastIndex = skip.end;
+    let result = "", start = 0;
+    for (let token = tokens.exec(line); token; token = tokens.exec(line)) {
+      const [match, target] = token;
+      if (match[0] === "\x60") {
+        skip = codeEnd(row, tokens.lastIndex, match.length);
+        if (!skip) continue;
+        if (skip.row > row) break;
+        tokens.lastIndex = skip.end;
+        continue;
       }
-      if (fence || /^( {4}|\t| {0,3}>)/.test(line)) return line;
-      return line.replace(/\\.|`+|\[\[([^\]\n]+)\]\]/g, (match, target: string | undefined) => {
-        if (match.startsWith("\\")) return match;
-        if (match.startsWith("`")) {
-          if (!inlineTicks) inlineTicks = match.length;
-          else if (inlineTicks === match.length) inlineTicks = 0;
-          return match;
-        }
-        if (inlineTicks || target === undefined) return match;
-        const [name, ...alias] = target.split("|");
-        const title = name.trim();
-        if (!title) return match;
-        const label = wikiLabel(alias.length ? alias.join("|") : title);
-        return `[${label}](${wikiTitleUrl(title)})`;
-      });
-    })
-    .join("\n");
+      if (!target) continue;
+      const [name, ...alias] = target.split("|");
+      const title = name.trim();
+      if (!title) continue;
+      const label = wikiLabel(alias.length ? alias.join("|") : title);
+      result += line.slice(start, token.index) + "[" + label + "](" + wikiTitleUrl(title) + ")";
+      start = tokens.lastIndex;
+    }
+    return result + line.slice(start);
+  }).join("\n");
 }
 
 function unresolvedMessage(notes: NoteSummary[] | null, ambiguous?: boolean, locale = getLocale()) {

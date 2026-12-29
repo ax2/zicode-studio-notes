@@ -74,6 +74,36 @@ function paste(editor: HTMLTextAreaElement, html: string, files: File[] = []) {
   });
 }
 
+it("renders literal backticks and example links as one inline code span, including inside lists and quotes", async () => {
+  const { store, view } = await fixture().open();
+  const example = 'a\x60[label](https://example.invalid/demo) ![demo](image.png) [[ref]] \x60b';
+  const color = '<span style="color:#336699">Blue</span>';
+  const content = [
+    "Use \x60\x60echo \x60date\x60 now\x60\x60 then [real](https://example.invalid/real).",
+    "- Example \x60\x60" + example + "\x60\x60",
+    "> Field \x60\x60 \x60value\x60 \x60\x60",
+    "And \x60\x60\x60one\x60\x60two\x60\x60\x60 before **bold**.",
+    "Literal \x60\x60x\x60" + color + "\x60y\x60\x60 and " + color + ".",
+    "Normal \x60&lt; & x\x60, \uE022\uE023.",
+    "\x60\x60\x60text\n\x60\x60example \x60inside\x60\x60\x60\n\x60\x60\x60",
+  ].join("\n");
+  act(() => {
+    store.getState().setDraft({ content });
+    store.getState().setPreview(true);
+  });
+  const article = view.container.querySelector("article")!;
+  expect(Array.from(article.querySelectorAll("code"), node => node.textContent)).toEqual([
+    "echo \x60date\x60 now", example, "\x60value\x60", "one\x60\x60two",
+    "x\x60" + color + "\x60y", "&lt; & x", "\x60\x60example \x60inside\x60\x60\x60",
+  ]);
+  expect(Array.from(article.querySelectorAll("a"), link => link.textContent)).toEqual(["real"]);
+  expect(article.querySelector("img, code a, code span")).toBeNull();
+  expect(article.querySelectorAll("span[style]")).toHaveLength(1);
+  expect(article.querySelector("strong")?.textContent).toBe("bold");
+  expect(article.textContent).toContain("\uE022\uE023");
+  expect(store.getState().draftContent).toBe(content);
+});
+
 it("converts clipboard HTML safely, preserving text, formats, images and code on save and reopen", async () => {
   setLocale("en");
   const f = fixture();
