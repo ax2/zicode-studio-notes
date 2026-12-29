@@ -1,5 +1,14 @@
 export function hidden(element: Element) {
-  return element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true";
+  if (element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true") return true;
+  if (!element.hasAttribute("style")) return false;
+  // ENML is XML and has no HTMLElement.style. Parse only this declaration
+  // list on a detached element, without applying the source stylesheet.
+  let style = (element as HTMLElement).style;
+  if (!style) {
+    style = document.createElement("span").style;
+    style.cssText = element.getAttribute("style") ?? "";
+  }
+  return style.display.toLowerCase() === "none" || /^(hidden|collapse)$/i.test(style.visibility);
 }
 
 function integer(element: Element, attribute: string) {

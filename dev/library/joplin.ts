@@ -14,7 +14,7 @@ function htmlPreview(content: string) {
   // Keep readable link text, even when the label contains escaped brackets.
   const start = textPrefix(content, 1024, "…")
     .replace(/\[((?:\\.|[^\\[\]\r\n])*)\]\(:\/[\da-f]{32}\)/gi, "$1");
-  return textPrefix(stripMarkdown(start).replace(/\\([\\[\]*_\x60])/g, "$1"), 120, "…");
+  return textPrefix(stripMarkdown(start).replace(/\\([\\[\]*_\x60~&!>#.+|-])/g, "$1"), 120, "…");
 }
 
 function readItem(text: string, id: string) {

@@ -1,4 +1,5 @@
 import { t } from "@zicode/studio-sdk";
+import { normalizeEnmlCharacters } from "./enml-characters";
 import { importMessage } from "./messages";
 import { convertMarkup } from "./markup";
 import { tableWarning } from "./markup-table";
@@ -59,7 +60,7 @@ export async function readEvernote(file: File): Promise<Library> {
   for (const item of root.children) {
     if (item.nodeName !== "note") invalidExport();
     const { get, tags, resources } = fields(item);
-    const html = get("content").replaceAll("&nbsp;", "&#160;");
+    const html = normalizeEnmlCharacters(get("content"));
     if (!html) invalidExport();
     const body = convertMarkup(parse(html, "en-note"));
     media += Math.max(resources, body.media);
