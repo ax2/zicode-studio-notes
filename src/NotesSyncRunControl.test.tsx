@@ -336,3 +336,73 @@ it("emits the shared production Rust request contract and reads its exact respon
   await view.findByText(notesSyncMessages.cancelled);
   expect(invoke.mock.calls).toEqual((["status", "start", "cancel"] as const).map(kind => ["notes_sync_task", { request: requests[kind] }]));
 });
+
+const conflictRun = { ...idle, state: "conflicts", runId: fixture.requests.list.runId, conflictCount: 1, conflictsAvailable: true };
+
+async function openReview(read: () => Promise<unknown>) {
+  const { workspaceId, sceneId, revision } = fixture.requests.list;
+  const invoke = vi.fn(async (command: string, { request }: Args) => {
+    if (command === "notes_sync_task" && request.kind === "status") return read();
+    if (command === "notes_sync_conflicts" && request.kind === "list") return fixture.responses.list;
+    throw Error("unexpected request");
+  });
+  const panel = (version = revision) => <NotesSyncRunControl {...base} workspaceId={workspaceId} revision={version}
+    getWorkspaceId={() => workspaceId} getSceneId={() => sceneId} invoke={invoke} />;
+  const view = render(panel());
+  fireEvent.click(await view.findByRole("button", { name: "Resolve sync conflicts" }));
+  const picker = await view.findByRole("combobox") as HTMLSelectElement;
+  fireEvent.change(picker, { target: { value: "both" } });
+  return { view, invoke, picker, panel };
+}
+
+it("locks stale choices after status failure until the same run is verified and reviewed again", async () => {
+  const read = vi.fn().mockResolvedValueOnce(conflictRun).mockRejectedValueOnce(Error("private-error")).mockResolvedValue(conflictRun);
+  const { view, invoke, picker } = await openReview(read);
+  const refresh = view.getByText("Refresh sync status");
+  const review = view.getByText("Review choices") as HTMLButtonElement;
+  fireEvent.click(review);
+  expect(view.getByText("Confirm and save locally")).toBeTruthy();
+  fireEvent.click(refresh);
+  await view.findByText("Sync status is unavailable.");
+  expect(view.queryByText("Confirm and save locally")).toBeNull();
+  expect(review.disabled).toBe(true);
+  expect(picker.matches(":disabled")).toBe(true);
+  expect((view.getByRole("button", { name: "Resolve sync conflicts" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(view.queryByText(/Save or discard unsaved|private-error/)).toBeNull();
+  fireEvent.click(review);
+  expect(view.queryByText("Confirm and save locally")).toBeNull();
+  fireEvent.click(refresh);
+  await waitFor(() => expect(review.disabled).toBe(false));
+  expect(view.getByRole("combobox")).toBe(picker);
+  expect(picker.value).toBe("both");
+  expect(view.queryByText("Confirm and save locally")).toBeNull();
+  fireEvent.click(review);
+  expect(view.getByText("Confirm and save locally")).toBeTruthy();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "list", "status", "status"]);
+});
+
+it("keeps conflict choices when a host recreates scope getters for the same target", async () => {
+  const { view, panel, picker, invoke } = await openReview(async () => conflictRun);
+  await act(async () => view.rerender(panel()));
+  expect(view.queryByRole("combobox")).toBe(picker);
+  expect(picker.value).toBe("both");
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it("discards the review after a settings change even when the former revision returns", async () => {
+  const { view, panel, invoke } = await openReview(async () => conflictRun);
+  view.rerender(panel("new-revision"));
+  expect(view.queryByRole("combobox")).toBeNull();
+  view.rerender(panel());
+  expect(view.queryByRole("combobox")).toBeNull();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "list"]);
+});
+
+it("does not transfer the open review or load another run without an explicit request", async () => {
+  const read = vi.fn().mockResolvedValueOnce(conflictRun).mockResolvedValue({ ...conflictRun, runId: "other" });
+  const { view, invoke } = await openReview(read);
+  await act(async () => { fireEvent.click(view.getByText("Refresh sync status")); });
+  expect(view.queryByText("Review choices")).toBeNull();
+  expect(view.queryByRole("combobox")).toBeNull();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "list", "status"]);
+});
