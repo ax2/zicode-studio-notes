@@ -4,11 +4,11 @@ import type { ConflictApplied, ConflictChoice, ConflictInvoke, ConflictScope } f
 import { useNotesSyncConflicts } from "./useNotesSyncConflicts";
 
 export const conflictChoiceLabels: Record<ConflictChoice, string> = { local: "Keep local", remote: "Keep cloud", both: "Keep both" };
-export function NotesSyncConflictsReview({ scope, enabled, current, invoke, libraryId, onApplied, onClose }: {
-  scope: ConflictScope; enabled: boolean; current: () => boolean; invoke: ConflictInvoke; libraryId: string;
+export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = true, current, invoke, libraryId, onApplied, onClose }: {
+  scope: ConflictScope; enabled: boolean; statusAvailable?: boolean; current: () => boolean; invoke: ConflictInvoke; libraryId: string;
   onApplied: (result: ConflictApplied) => void; onClose: () => void;
 }) {
-  const review = useNotesSyncConflicts(scope, enabled, current, invoke, onApplied);
+  const review = useNotesSyncConflicts(scope, enabled && statusAvailable, current, invoke, onApplied);
   const selectedCounts = { local: 0, remote: 0, both: 0 };
   for (const choice of review.selected.values()) selectedCounts[choice]++;
   return <section className="settings-section notes-sync-conflicts" aria-label={t("Resolve sync conflicts")} aria-busy={review.busy}>
@@ -48,7 +48,7 @@ export function NotesSyncConflictsReview({ scope, enabled, current, invoke, libr
         {review.failure && !review.failure.blocked && <button type="button" className="ui-button ui-button--secondary" disabled={!review.canUse} onClick={() => void review.retry()}>{t("Retry loading conflicts")}</button>}
         <button type="button" className="ui-button ui-button--primary" disabled={!review.canUse || !review.complete} onClick={review.review}>{t("Review choices")}</button>
       </div>
-      {review.confirming && enabled && <section className="ui-panel" aria-label={t("Confirm local conflict choices")}>
+      {review.confirming && enabled && statusAvailable && <section className="ui-panel" aria-label={t("Confirm local conflict choices")}>
         <p>{t("Save these conflict choices on this device?")}</p>
         <p>{t("Sync library ID")}: <span translate="no">{libraryId}</span></p>
         <ul>{(["local", "remote", "both"] as const).map(choice => <li key={choice}>{t(conflictChoiceLabels[choice])}: {selectedCounts[choice]}</li>)}</ul>

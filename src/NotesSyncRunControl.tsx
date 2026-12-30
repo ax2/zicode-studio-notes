@@ -1,7 +1,7 @@
 import { notifyNotesSyncLocalChange, watchNotesSyncLocalChanges } from "@zicode/studio-sdk";
 import { NotesSyncConflictsReview } from "./NotesSyncConflictsReview";
 import type { ConflictApplied } from "./notes-sync-conflict-state";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { type NotesSyncRunStatus, notesSyncMessage, parseNotesSyncRunStatus } from "./notes-sync-task-state";
 
@@ -40,10 +40,24 @@ export function NotesSyncRunControl({ workspaceId, revision, connection, ready, 
   const [busy, setBusy] = useState<"status" | "start" | "cancel" | null>(null);
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState<NotesSyncRunStatus | null>(null);
-  const [reviewOpen, setReviewOpen] = useState(false), [localProof, setLocalProof] = useState<ConflictApplied | null>(null);
+  const [openReview, setOpenReview] = useState<string | null>(null);
+  const [localProof, setLocalProof] = useState<ConflictApplied | null>(null);
+  const reviewScope = status?.state === "conflicts" && status.conflictsAvailable && status.runId && revision && workspaceId
+    ? { workspaceId, sceneId, runId: status.runId, revision } : null;
+  const reviewKey = reviewScope && JSON.stringify(reviewScope);
+  useLayoutEffect(() => {
+    if (openReview && openReview !== reviewKey) setOpenReview(null);
+  }, [openReview, reviewKey]);
   const generation = useRef(0), requestVersion = useRef(0);
-  const current = useCallback(() => Boolean(workspaceId && (getWorkspaceId ? getWorkspaceId() : workspaceId) === workspaceId
-    && (getSceneId?.() || "programming") === sceneId), [getWorkspaceId, getSceneId, workspaceId, sceneId]);
+  // A host render can replace either getter without changing the review target.
+  // Pending actions must still check the latest getters before accepting a result.
+  const getters = useRef({ getWorkspaceId, getSceneId });
+  useLayoutEffect(() => { getters.current = { getWorkspaceId, getSceneId }; }, [getWorkspaceId, getSceneId]);
+  const current = useCallback(() => {
+    const { getWorkspaceId, getSceneId } = getters.current;
+    return Boolean(workspaceId && (getWorkspaceId ? getWorkspaceId() : workspaceId) === workspaceId
+      && (getSceneId?.() || "programming") === sceneId);
+  }, [workspaceId, sceneId]);
 
   const readStatus = useCallback(async () => {
     if (!native || !workspaceId || !current()) {
@@ -63,7 +77,7 @@ export function NotesSyncRunControl({ workspaceId, revision, connection, ready, 
 
   useEffect(() => {
     generation.current++; requestVersion.current++;
-    setStatus(null); setConfirmation(null); setError(""); setUnconfirmed(null); setBusy(null); setReviewOpen(false); setLocalProof(null);
+    setStatus(null); setConfirmation(null); setError(""); setUnconfirmed(null); setBusy(null); setOpenReview(null); setLocalProof(null);
     void readStatus();
     return () => { generation.current++; requestVersion.current++; };
   }, [readStatus]);
@@ -107,7 +121,7 @@ export function NotesSyncRunControl({ workspaceId, revision, connection, ready, 
     if (kind === "cancel" && !cancelAllowed) return;
     const epoch = generation.current, version = ++requestVersion.current;
     const isCurrent = () => generation.current === epoch && version === requestVersion.current && current();
-    setBusy(kind); setError(""); setUnconfirmed(null); setConfirmation(null); setReviewOpen(false); setLocalProof(null);
+    setBusy(kind); setError(""); setUnconfirmed(null); setConfirmation(null); setOpenReview(null); setLocalProof(null);
     try {
       const value = parseNotesSyncRunStatus(await native("notes_sync_task", { request: {
         kind, workspaceId, sceneId, ...(kind === "start" ? { revision, confirmed: true } : { runId: status?.runId }),
@@ -135,6 +149,7 @@ export function NotesSyncRunControl({ workspaceId, revision, connection, ready, 
     if (!current() && onRefreshSettings) { try { await onRefreshSettings(); } catch { setError(t("Could not read sync status. Refresh sync status to try again.")); } return; }
     await readStatus();
   }
+  const reviewAvailable = !busy && !error && current();
   const proofIsCurrent = Boolean(localProof && localProof.runId === status?.runId && localProof.revision === revision && current());
   return <section className="settings-section" aria-label={t("Manual notes sync")}>
     {status && !status.running && currentState !== "idle" && <h3 className="settings-section-title">{t("Last sync result")}</h3>}
@@ -159,11 +174,12 @@ export function NotesSyncRunControl({ workspaceId, revision, connection, ready, 
 
     </div>}
     {(proofIsCurrent || status?.state === "resolvedLocally") && <button type="button" className="ui-button ui-button--secondary" disabled={!current()} onClick={() => { if (workspaceId && current()) notifyNotesSyncLocalChange(workspaceId); }}>{t("Refresh notes list")}</button>}
-    {status?.state === "conflicts" && status.conflictsAvailable && status.runId && revision && workspaceId && native && !proofIsCurrent && <>
-      <button type="button" className="ui-button ui-button--secondary" disabled={!ready || Boolean(busy) || !current()} onClick={() => setReviewOpen(true)}>{t("Resolve sync conflicts")}</button>
-      {reviewOpen && <NotesSyncConflictsReview key={JSON.stringify([workspaceId, sceneId, status.runId, revision])}
-        scope={{ workspaceId, sceneId, runId: status.runId, revision }} enabled={ready && !busy} current={current} invoke={native} libraryId={connection.vaultId}
-        onClose={() => setReviewOpen(false)} onApplied={setLocalProof} />}
+    {reviewScope && native && !proofIsCurrent && <>
+      <button type="button" className="ui-button ui-button--secondary" disabled={!ready || !reviewAvailable} onClick={() => setOpenReview(reviewKey)}>{t("Resolve sync conflicts")}</button>
+      {openReview === reviewKey && <NotesSyncConflictsReview key={reviewKey}
+        scope={reviewScope} enabled={ready} statusAvailable={reviewAvailable}
+        current={current} invoke={native} libraryId={connection.vaultId}
+        onClose={() => setOpenReview(null)} onApplied={setLocalProof} />}
     </>}
     {confirmation && ready && matchesConfirmation() && !status?.running && !retryBlocked && <div className="ui-panel">
       <p>{t("Sync saved notes with this WebDAV destination?")}</p>
