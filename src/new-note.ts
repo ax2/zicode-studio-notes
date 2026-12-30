@@ -3,6 +3,7 @@ import type { EditorTransitionGuard } from "./editor-transition";
 import { DEFAULT_NOTE_ICON, type Note } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
+import { matchesWrittenNote } from "./note-reference";
 import { revealNotebook } from "./notebook-tree";
 
 export type NewNoteCaret = { field: "title" | "content"; start: number; end: number };
@@ -12,9 +13,10 @@ export type PendingNote = Input & {
   id: symbol;
   canRetain: boolean;
   failure?: string;
+  retaining?: boolean;
   edit(patch: Partial<Input>): void;
   requestSave(): void;
-  goBack(): void;
+  goBack(): Promise<void>;
 };
 
 export function restoreNewNoteFocus(
@@ -37,7 +39,7 @@ export function createNewNoteAction({ get, set, capture, guard, gateway, localiz
   guard: EditorTransitionGuard;
   gateway: NotesGatewayLike;
   localize(error: unknown): Error;
-  retain(): void;
+  retain(): Promise<boolean>;
 }) {
   let untouched: Note | undefined;
   return async function newNote(destination?: string) {
@@ -66,15 +68,24 @@ export function createNewNoteAction({ get, set, capture, guard, gateway, localiz
     set({ pendingNote: {
       id, canRetain: !!scope.workspaceId, title: "", content: "", composing: false,
       edit(patch) {
-        if (!active()) return;
+        if (!active() || get().pendingNote?.retaining) return;
         set({ pendingNote: { ...get().pendingNote!, ...patch } });
         if (patch.composing === false) void ready?.();
       },
       requestSave() { saveRequested = true; },
-      goBack() {
+      async goBack() {
         const current = get().pendingNote;
-        if (!active() || !current?.failure || (!current.canRetain && (current.title || current.content))) return;
-        retain();
+        if (!active() || !current?.failure || current.retaining || current.composing) return;
+        if (current.title || current.content) {
+          if (!current.canRetain) return;
+          set({ pendingNote: { ...current, retaining: true } });
+          const stored = await retain().catch(() => false);
+          if (!active()) return;
+          if (!stored) {
+            set({ pendingNote: { ...current, failure: t("Could not keep this draft locally. Your text is still here. Retry or copy it before leaving.") } });
+            return;
+          }
+        }
         set({ pendingNote: null });
       },
     } });
@@ -92,11 +103,22 @@ export function createNewNoteAction({ get, set, capture, guard, gateway, localiz
 
     const ticket = await guard.prepare(id);
     if (!ticket?.unchanged()) return failed();
+    // Use the snapshot from before dispatch. A refresh may include the newly
+    // created note before its own response arrives.
+    const { selectedNote, snapshot } = ticket.state;
     let note: Note;
     try {
-      ({ note } = await gateway.create(scope.sceneId, scope.workspaceId, notebookId, {
+      const result = await gateway.create(scope.sceneId, scope.workspaceId, notebookId, {
         title: t("Untitled note"), content: "", tags: [], icon: DEFAULT_NOTE_ICON,
-      }));
+      });
+      if (!active()) return;
+      const known = (item: Pick<Note, "notebookId" | "id">) =>
+        item.notebookId === notebookId && item.id === result.note.id;
+      if (!matchesWrittenNote(result?.note, notebookId, "") || (selectedNote && known(selectedNote)) ||
+          snapshot.notes.some(known) || snapshot.linkTargets?.some(known) || snapshot.taggedNotes?.some(known)) {
+        return failed(new Error(t("Could not verify the new note. Check the destination notebook before trying again.")));
+      }
+      note = result.note;
     } catch (error) {
       return failed(localize(error));
     }

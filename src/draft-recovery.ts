@@ -154,15 +154,24 @@ export function createNoteDraftRecovery({
     }, 250);
   }
   // Before a workspace switch the owner still points at the originating workspace.
-  function retainNewNote() {
+  let newNoteWrite: { inputId: symbol; draftId: string } | undefined;
+  async function retainNewNote() {
     const input = get().pendingNote;
-    if (!input || !(input.title || input.content) || !owner.workspaceId) return;
-    const draft = incoming(draftScope(owner), input);
+    if (!input || !(input.title || input.content) || !owner.workspaceId) return false;
+    const prior = newNoteWrite?.inputId === input.id ? memory.get(newNoteWrite.draftId) : undefined;
+    // Retrying a failed write reuses its identity, even if the user corrected the text.
+    const draft = prior
+      ? { ...prior, title: input.title, content: input.content, revision: randomId(), updatedAt: new Date().toISOString() }
+      : incoming(draftScope(owner), input);
+    const write = { inputId: input.id, draftId: draft.id };
+    newNoteWrite = write;
+    if (!incomingEdits.has(draft.id)) incomingEdits.set(draft.id, { base: prior?.revision ?? null });
     memory.set(draft.id, draft);
     pending.set(draft.id, draft);
     set({ recoveryPending: true });
+    await flush();
     show();
-    void flush();
+    return !pending.has(write.draftId) && !incomingEdits.has(write.draftId);
   }
   async function persistPending(draft: NoteDraft) {
     const edit = incomingEdits.get(draft.id);
@@ -194,7 +203,7 @@ export function createNoteDraftRecovery({
     const live = memory.get(draft.id);
     if (live?.revision === draft.revision) incomingEdits.delete(draft.id);
     else edit.base = draft.revision;
-    if (separate && live && !disposed && draft.scope === draftScope(owner)) {
+    if (separate && rowKeys.has(draft.id) && live && !disposed && draft.scope === draftScope(owner)) {
       notify(t("Another window changed or removed the draft. Your edits were saved as a separate local draft."));
     }
     return true;
@@ -203,6 +212,7 @@ export function createNoteDraftRecovery({
     const id = JSON.stringify([draft.scope, writer, "incoming", randomId()]);
     const copy = { ...draft, id, note: { ...draft.note, id }, revision: randomId() };
     // Keep the focused textarea mounted when its storage id changes.
+    if (newNoteWrite?.draftId === draft.id) newNoteWrite.draftId = id;
     rowKeys.set(id, draftRowKey(draft.id));
     rowKeys.set(draft.id, randomId());
     incomingEdits.delete(draft.id);
@@ -566,7 +576,7 @@ export function createNoteDraftRecovery({
     },
     retainNewNote,
     switchTarget() {
-      retainNewNote();
+      if (!get().pendingNote?.retaining) void retainNewNote();
       remember(get());
       void flush();
       owner = capture();
@@ -644,7 +654,7 @@ export function createNoteDraftRecovery({
       };
     },
     destroy() {
-      retainNewNote();
+      if (!get().pendingNote?.retaining) void retainNewNote();
       remember(get());
       void flush();
       disposed = true;
