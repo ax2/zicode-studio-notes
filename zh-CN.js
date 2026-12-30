@@ -1,4 +1,5 @@
 export default {
+  "Could not verify the saved sync destination. Refresh settings before continuing.": "无法核实保存后的同步目标。请刷新设置后再继续。",
   "Deleted or missing versions selected: {count}": "所选版本中有 {count} 项已删除或不存在",
   "Local version is deleted.": "本机版本已删除。",
   "Local version is missing.": "本机没有此版本。",

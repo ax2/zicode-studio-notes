@@ -92,3 +92,23 @@ it("passes only editable connection fields back to the adapter", async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
   expect(invoke.mock.calls[1][1].request.settings.connection).toEqual(current);
 });
+
+it.each(["endpoint", "username", "vaultId"] as const)("rejects a restore receipt with a different %s and only rereads settings on refresh", async key => {
+  setLocale("en");
+  const unexpected = { ...target, [key]: key === "endpoint" ? "https://other.invalid/" : "other-library" };
+  const invoke = vi.fn().mockResolvedValueOnce(status).mockResolvedValueOnce([archived])
+    .mockResolvedValueOnce({ ...status, revision: "restored", connection: unexpected, syncAvailable: true })
+    .mockResolvedValueOnce(status);
+  const view = render(<NotesSyncTab getWorkspaceId={() => "one"} invoke={invoke} />);
+  fireEvent.click(await view.findByText("Sync settings history"));
+  fireEvent.change(await view.findByRole("combobox"), { target: { value: "old" } });
+  fireEvent.click(view.getByText("Confirm local restore"));
+  await view.findByText("Could not verify the saved sync destination. Refresh settings before continuing.");
+  expect(view.getByDisplayValue(current.endpoint)).toBeTruthy();
+  expect(view.queryByDisplayValue(unexpected[key])).toBeNull();
+  expect(view.queryByText("Sync now")).toBeNull();
+  expect(view.queryByText(/credentials are saved/)).toBeNull();
+  fireEvent.click(view.getByText("Refresh"));
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "history", "restore", "status"]);
+});

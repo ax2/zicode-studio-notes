@@ -1,5 +1,11 @@
 export type Connection = { endpoint: string; username: string; vaultId: string };
 
+export function matchesDestination(actual: Connection, expected: Connection): boolean {
+  // URL serialization accounts for host case, default ports and the root slash.
+  return actual.username === expected.username && actual.vaultId === expected.vaultId &&
+    validEndpoint(expected.endpoint) && new URL(actual.endpoint).href === new URL(expected.endpoint).href;
+}
+
 function validEndpoint(value: string) {
   if (!/^https:\/\//i.test(value) || /[?#\\\r\n\t]/.test(value)) return false;
   const url = new URL(value);
