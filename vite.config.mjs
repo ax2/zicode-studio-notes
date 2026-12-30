@@ -17,7 +17,7 @@ const checkStandaloneEntry = {
     const entry = entries[0];
     if (Buffer.byteLength(entry.code) >= 500_000) this.error("Notes startup script must stay below 500 kB");
     const unexpected = entry.moduleIds.filter(id =>
-      /\/(CaptureForm|ModelToolPicker|desktop-draft-repository|desktop-shortcut-repository|tray-pinned-notes|notes-sync-refresh|NotesSyncTab|NotesImportPreview|TrashView|import-tools|visualEngine)\.tsx?$/.test(id));
+      /\/(CaptureForm|ModelToolPicker|chat-note-capture|desktop-draft-repository|desktop-shortcut-repository|tray-pinned-notes|notes-sync-refresh|NotesSyncTab|NotesImportPreview|TrashView|import-tools|visualEngine)\.tsx?$/.test(id));
     if (unexpected.length) this.error("Unexpected Notes startup modules: " + unexpected.join(", "));
   },
 };

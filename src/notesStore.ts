@@ -3,6 +3,7 @@ import { friendlyPluginError, localizeHostError } from "@zicode/studio-sdk";
 import { t } from "@zicode/studio-sdk";
 import type { ModelToolChoice, ModelToolSelection } from "@zicode/studio-sdk";
 import { createAttachmentUpload } from "./attachment-uploads";
+import { standaloneBuild } from "./standalone-build";
 import { createChatNoteCapture } from "./chat-note-capture";
 import { createNoteDraftRecovery, type NoteRecoveryState } from "./draft-recovery";
 import { createNoteDraftRepository, type NoteDraftRepository } from "./draft-repository";
@@ -683,7 +684,9 @@ export function createNotesStore(options: NotesStoreOptions) {
       return gateway.attachmentUrl(sceneId(), workspaceId(), note, attachmentId);
     },
 
-    captureChatExchange: createChatNoteCapture({ get, set, gateway, capture: operationScope.capture, notify }),
+    captureChatExchange: standaloneBuild
+      ? async () => { throw new Error(t("Requires Studio Desktop")); }
+      : createChatNoteCapture({ get, set, gateway, capture: operationScope.capture, notify }),
 
     async updateNotebook(notebookId, title, icon, parentId = null, isDraftCurrent) {
       const normalizedTitle = String(title).trim();
