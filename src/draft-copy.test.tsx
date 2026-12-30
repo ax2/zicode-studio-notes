@@ -45,7 +45,7 @@ async function fixture() {
     await store.getState().refreshDrafts();
     return store;
   }
-  return { store: await open(), open, draft, records, repository, create, save, notes, allowSuccess: () => { loseResponse = false; } };
+  return { store: await open(), open, draft, records, repository, create, save, notes, gateway, allowSuccess: () => { loseResponse = false; } };
 }
 
 it("never autosaves a failed save-as-new attempt back over the original", async () => {
@@ -492,4 +492,82 @@ it("keeps a recovery draft available when deleting it fails and allows retry", a
   await store.getState().discardDraft(draft.id);
   expect(records.has(draft.id)).toBe(false);
   expect(store.getState().recoveryDrafts).toEqual([]);
+});
+
+it.each([
+  { id: "another-note" },
+  { notebookId: "another-book", previousNotebookIds: ["copy-book"] },
+  { content: "truncated" },
+])("keeps the editor and recovered draft on a mismatched save %j", async mismatch => {
+  const { store, draft, save, records, open } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  save.mockImplementationOnce(async (_, __, note) => ({ note: { ...note, version: 2, ...mismatch } }));
+  await store.getState().saveEditor();
+  expect(store.getState()).toMatchObject({
+    dirty: true, saveState: "failed", selectedNote: draft.note, draftContent: draft.content,
+  });
+  expect(store.getState().editorConflict).toBeTruthy();
+  await store.getState().saveIfDirty();
+  expect(save).toHaveBeenCalledOnce();
+  await store.getState().reloadConflictedNote();
+  expect(store.getState().draftContent).toBe("Original");
+  expect(records.get(draft.id)?.content).toBe(draft.content);
+  const reopened = await open();
+  expect(reopened.getState().recoveryDrafts).toContainEqual(draft);
+});
+
+it.each([
+  { id: "original-note" },
+  { id: " " },
+  { notebookId: "another-book" },
+  { content: "truncated" },
+])("retains the attempt and blocks duplicate recovery copies after a mismatched create %j", async mismatch => {
+  const { store, draft, records, create, open } = await fixture();
+  create.mockResolvedValueOnce({ note: {
+    id: "new-note", notebookId: draft.note.notebookId, title: draft.title, content: draft.content, tags: draft.tags,
+    ...mismatch,
+  } });
+  await store.getState().recoverDraft(draft.id, true);
+  expect(records.get(draft.id)).toMatchObject({ content: draft.content, saveAttemptNotebookId: draft.note.notebookId });
+  expect(store.getState().selectedNote).toBeNull();
+  expect(store.getState().error?.message).toBe(t("The save result is uncertain. Check the destination notebook before retrying."));
+  const reopened = await open();
+  await reopened.getState().recoverDraft(draft.id, true);
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("keeps newer typing after a delayed wrong reply and a failed reload until explicit save", async () => {
+  const { store, draft, records, save, gateway } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  let release!: () => void;
+  save.mockImplementationOnce(async (_, __, note) => {
+    await new Promise<void>(resolve => { release = resolve; });
+    return { note: { ...note, id: "wrong", version: 2 } };
+  });
+  const first = store.getState().saveEditor();
+  const queued = store.getState().saveEditor(true);
+  store.getState().setDraft({ content: "New typing while saving" });
+  release();
+  await Promise.all([first, queued]);
+  expect(save).toHaveBeenCalledOnce();
+  expect(store.getState().selectedNote).toEqual(draft.note);
+  vi.spyOn(gateway, "get").mockRejectedValueOnce(new Error("Offline"));
+  await store.getState().reloadConflictedNote();
+  await store.getState().saveIfDirty();
+  expect(save).toHaveBeenCalledOnce();
+  await store.getState().refreshDrafts();
+  expect([...records.values()].some(item => item.content === "New typing while saving")).toBe(true);
+  await store.getState().saveEditor();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[1][2]).toMatchObject({ id: draft.note.id, content: "New typing while saving" });
+  expect(store.getState()).toMatchObject({ dirty: false, editorConflict: null });
+});
+
+it("accepts host newline normalization without dropping Markdown whitespace", async () => {
+  const { store, draft, save } = await fixture();
+  await store.getState().recoverDraft(draft.id);
+  store.getState().setDraft({ content: "line  \r\nnext\r\n" });
+  save.mockImplementationOnce(async (_, __, note) => ({ note: { ...note, content: "line  \nnext\n", version: 2 } }));
+  await store.getState().saveEditor();
+  expect(store.getState()).toMatchObject({ dirty: false, saveState: "saved", editorConflict: null });
 });

@@ -229,7 +229,7 @@ it.each([
   expect(uploadAttachment).toHaveBeenCalledTimes(1);
 });
 
-it.each(["retry", "reopen and retry", "rewrite and reopen"])(
+it.each(["retry", "reopen and retry", "rewrite and reopen", "incomplete receipt"])(
   "keeps an uploaded link when saving the open note fails offline: %s",
   async (action) => {
     let saved = firstNote;
@@ -239,7 +239,9 @@ it.each(["retry", "reopen and retry", "rewrite and reopen"])(
     const save = vi.fn<NotesGatewayLike["save"]>(async (_scene, _workspace, note) => {
       saved = { ...saved, content: note.content, version: saved.version + 1 };
       return { note: saved };
-    }).mockRejectedValueOnce(new Error("Offline"));
+    });
+    if (action === "incomplete receipt") save.mockResolvedValueOnce({ note: saved });
+    else save.mockRejectedValueOnce(new Error("Offline"));
     const gateway = {
       get: async () => ({ note: saved }), save, uploadAttachment,
       list: async () => ({ snapshot: { notebooks: [], notes: [saved], tags: [] } }),
@@ -264,6 +266,11 @@ it.each(["retry", "reopen and retry", "rewrite and reopen"])(
     await store.getState().attachFile(new File(["synthetic"], "receipt.txt"));
     expect(store.getState()).toMatchObject({ dirty: true, saveState: "failed" });
     expect(saved.content).toBe(firstNote.content);
+    if (action === "incomplete receipt") {
+      expect(store.getState().recoveryDrafts.some(item => item.attachmentMarkdown === markdown)).toBe(true);
+      await store.getState().saveIfDirty();
+      expect(save).toHaveBeenCalledOnce();
+    }
     if (action === "reopen and retry") {
       store.getState().destroy();
       store = await open();

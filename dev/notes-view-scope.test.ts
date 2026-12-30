@@ -35,7 +35,7 @@ async function mount(isolated: boolean) {
   await act(() => app.newNote());
   const editor = content.querySelector<HTMLTextAreaElement>(".notes-content-input")!;
   fireEvent.change(editor, { target: { value: "Draft in " + workspaceId } });
-  return { nav, content, editor, app, onUseInChat, unlisten };
+  return { nav, content, editor, app, onUseInChat, unlisten, gateway };
 }
 
 function press(target: EventTarget, key: string, init: KeyboardEventInit = {}) {
@@ -272,4 +272,21 @@ it.each([true, false])("isolates sync settings across container changes and remo
   expect(within(next).queryByText("No earlier sync settings.")).toBeNull();
   expect((within(next).getByLabelText("Cloud password") as HTMLInputElement).value).toBe("");
   expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(isolated ? [] : ["status", "history", "status"]);
+});
+
+it.each([true, false])("keeps the same editor on an unrelated save response (isolated=%s)", async isolated => {
+  setLocale("en");
+  const { editor, content, gateway } = await mount(isolated);
+  const save = vi.spyOn(gateway, "save").mockImplementationOnce(async (_, __, note) => ({
+    note: { ...note, id: "unrelated-note" },
+  }));
+  expect(press(editor, "s")).toBe(true);
+  await within(content).findByRole("button", { name: "Reload saved version" });
+  expect(within(content).getByText(/Autosave is paused/)).toBeTruthy();
+  expect(content.querySelector(".notes-content-input")).toBe(editor);
+  expect(editor.value).toBe("Draft in view-0");
+  fireEvent.change(editor, { target: { value: "Continued offline" } });
+  await act(async () => { fireEvent.blur(editor); });
+  expect(save).toHaveBeenCalledOnce();
+  expect(editor.value).toBe("Continued offline");
 });

@@ -89,7 +89,7 @@ function gatewayStub(overrides: Partial<NotesGatewayLike> = {}): NotesGatewayLik
     updateNotebook: vi.fn(async () => ({})),
     deleteNotebook: vi.fn(async () => ({})),
     create: vi.fn(async () => ({ note: { ...NOTE, id: "note-9", title: "Untitled note" } })),
-    save: vi.fn(async () => ({ note: { ...NOTE, title: "Updated" } })),
+    save: vi.fn(async (_scene: string, _workspace: string, input: Note) => ({ note: { ...input, title: "Updated" } })),
     delete: vi.fn(async () => ({})),
     moveNote: vi.fn(async () => ({})),
     capture: vi.fn(async () => ({ note: NOTE })),
@@ -2360,9 +2360,9 @@ describe("notes store", () => {
   it("saves pending edits before exporting a backup", async () => {
     const order: string[] = [];
     const gateway = gatewayStub({
-      save: vi.fn(async () => {
+      save: vi.fn(async (_scene: string, _workspace: string, input: Note) => {
         order.push("save");
-        return { note: { ...NOTE, title: "Saved" } };
+        return { note: { ...input, title: "Saved" } };
       }),
       exportAllBackup: vi.fn(async () => {
         order.push("export");

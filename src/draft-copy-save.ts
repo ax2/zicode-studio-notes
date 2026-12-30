@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import type { NoteDraft } from "./draft-repository";
+import { matchesWrittenNote } from "./note-reference";
 import { editorFingerprint } from "./editor-save";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
@@ -51,9 +52,11 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
         title: draft.title || t("Untitled note"),
         icon: draft.icon,
         content: draft.content,
-        tags: draft.tags,
+        tags: [...draft.tags],
       });
       if (!scope.isCurrent()) return;
+      if (!matchesWrittenNote(response?.note, notebookId, draft.content) || response.note.id === draft.note.id)
+        throw new Error("Unverified recovery copy");
       if ((!before.dirty || matches) && fingerprint === editorFingerprint(get())) {
         if (matches) {
           await retireEditor(before);
