@@ -1,4 +1,12 @@
 export default {
+  "Deleted or missing versions selected: {count}": "所选版本中有 {count} 项已删除或不存在",
+  "Local version is deleted.": "本机版本已删除。",
+  "Local version is missing.": "本机没有此版本。",
+  "Cloud version is deleted.": "云端版本已删除。",
+  "Cloud version is missing.": "云端没有此版本。",
+  "Change choice": "重新选择",
+  "Previous warnings": "上一组提示",
+  "Next warnings": "下一组提示",
   "Periodic sync status is unavailable.": "无法确认定期同步状态，请重试读取。",
   "Could not load the trash view.": "无法加载回收站，请返回后重试。",
   "Import mode": "导入方式",

@@ -55,8 +55,8 @@ export function useNotesSyncConflicts(identity: ConflictScope, enabled: boolean,
   }
   async function next() {
     if (!canUse || !page) return;
+    if (pageIndex < pages.length - 1) return goToPage(pageIndex + 1);
     setConfirming(false); setDetail(null); setDetailId(null);
-    if (pageIndex < pages.length - 1) { setPageIndex(pageIndex + 1); return; }
     const cursor = page.nextCursor;
     if (cursor === null) return;
     await request({ kind: "list", cursor }, value => {
@@ -65,16 +65,18 @@ export function useNotesSyncConflicts(identity: ConflictScope, enabled: boolean,
       return nextPage;
     }, value => { setPages(previous => [...previous, value as ConflictPage]); setPageIndex(pageIndex + 1); });
   }
-  function previous() {
-    if (!canUse || pageIndex === 0) return;
-    setPageIndex(pageIndex - 1); setDetail(null); setDetailId(null); setConfirming(false);
+  function goToPage(index: number) {
+    if (!canUse || !pages[index]) return;
+    setPageIndex(index); setDetail(null); setDetailId(null); setConfirming(false);
   }
   async function compare(row: ConflictRow) {
     if (!canUse) return;
     setDetail(null); setDetailId(row.id);
     await request({ kind: "detail", id: row.id }, value => {
       const item = parseConflictDetail(value, scope, row.id);
-      if (item.kind !== row.kind || JSON.stringify(item.allowedChoices) !== JSON.stringify(row.allowedChoices)) throw Error("notes_sync_review_changed");
+      if (item.local.exists !== row.local.exists || item.local.deleted !== row.local.deleted ||
+        item.remote.exists !== row.remote.exists || item.remote.deleted !== row.remote.deleted ||
+        item.kind !== row.kind || JSON.stringify(item.allowedChoices) !== JSON.stringify(row.allowedChoices)) throw Error("notes_sync_review_changed");
       return item;
     }, value => setDetail(value as ConflictRow));
   }
@@ -95,6 +97,6 @@ export function useNotesSyncConflicts(identity: ConflictScope, enabled: boolean,
     });
   }
   return { pages, page, pageIndex, total, rows, selected, detail, detailId, busy, failure, confirming, applied,
-    complete, canUse, applying, choose, next, previous, compare, retry, apply,
+    complete, canUse, applying, choose, next, goToPage, previous: () => goToPage(pageIndex - 1), compare, retry, apply,
     review: () => { if (canUse && complete) setConfirming(true); }, cancelConfirmation: () => setConfirming(false) };
 }

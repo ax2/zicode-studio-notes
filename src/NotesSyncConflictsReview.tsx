@@ -1,7 +1,53 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { ConflictVersion, conflictTitle, NotesSyncConflictVersions } from "./NotesSyncConflictVersions";
-import type { ConflictApplied, ConflictChoice, ConflictInvoke, ConflictScope } from "./notes-sync-conflict-state";
+import type { ConflictApplied, ConflictChoice, ConflictPage, ConflictInvoke, ConflictScope } from "./notes-sync-conflict-state";
 import { useNotesSyncConflicts } from "./useNotesSyncConflicts";
+
+function ConflictWarnings({ pages, selected, change }: {
+  pages: ConflictPage[];
+  selected: ReadonlyMap<string, ConflictChoice>;
+  change: (pageIndex: number, rowIndex: number) => void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { headingRef.current?.focus(); }, [offset]);
+  const limit = 8;
+  const warnings = pages.flatMap((page, pageIndex) => page.rows.flatMap((row, rowIndex) => {
+    const choice = selected.get(row.id);
+    if (!choice || choice === "both") return [];
+    const side = row[choice];
+    if (side.exists && !side.deleted) return [];
+    const other = choice === "local" ? row.remote : row.local;
+    const message = choice === "local"
+      ? (side.deleted ? "Local version is deleted." : "Local version is missing.")
+      : (side.deleted ? "Cloud version is deleted." : "Cloud version is missing.");
+    return [{ id: row.id, title: other.title || conflictTitle(row), notebook: row.notebookTitle, message, pageIndex, rowIndex }];
+  }));
+  if (!warnings.length) return null;
+
+  const heading = t("Deleted or missing versions selected: {count}").replace("{count}", String(warnings.length));
+  return <section className="notes-sync-warnings" aria-label={heading}>
+    <h4 tabIndex={-1} ref={headingRef}>{heading}</h4>
+    <ol start={offset + 1}>
+      {warnings.slice(offset, offset + limit).map(item => <li key={item.id}>
+        <strong translate="no">{item.title}</strong>
+        {item.notebook && <span className="ui-muted" translate="no">{item.notebook}</span>}
+        <span>{t(item.message)}</span>
+        <button type="button" className="ui-button ui-button--secondary"
+          aria-label={[t("Change choice"), item.notebook, item.title].filter(Boolean).join(" · ")}
+          onClick={() => change(item.pageIndex, item.rowIndex)}>{t("Change choice")}</button>
+      </li>)}
+    </ol>
+    {warnings.length > limit && <div className="ui-toolbar notes-sync-conflict-actions">
+      <button type="button" className="ui-button ui-button--secondary" disabled={!offset}
+        onClick={() => setOffset(offset - limit)}>{t("Previous warnings")}</button>
+      <span role="status">{offset + 1}–{Math.min(offset + limit, warnings.length)} / {warnings.length}</span>
+      <button type="button" className="ui-button ui-button--secondary" disabled={offset + limit >= warnings.length}
+        onClick={() => setOffset(offset + limit)}>{t("Next warnings")}</button>
+    </div>}
+  </section>;
+}
 
 export const conflictChoiceLabels: Record<ConflictChoice, string> = { local: "Keep local", remote: "Keep cloud", both: "Keep both" };
 export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = true, current, invoke, libraryId, onApplied, onClose }: {
@@ -9,6 +55,14 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
   onApplied: (result: ConflictApplied) => void; onClose: () => void;
 }) {
   const review = useNotesSyncConflicts(scope, enabled && statusAvailable, current, invoke, onApplied);
+  const pickers = useRef<(HTMLSelectElement | null)[]>([]);
+  const focusRow = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (focusRow.current !== null && !review.confirming) {
+      pickers.current[focusRow.current]?.focus();
+      focusRow.current = null;
+    }
+  }, [review.confirming, review.pageIndex]);
   const selectedCounts = { local: 0, remote: 0, both: 0 };
   for (const choice of review.selected.values()) selectedCounts[choice]++;
   return <section className="settings-section notes-sync-conflicts" aria-label={t("Resolve sync conflicts")} aria-busy={review.busy}>
@@ -25,7 +79,7 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
       {review.pages.length > 0 && <p role="status">{t("Choices: {selected} / {total}").replace("{selected}", String(review.selected.size)).replace("{total}", String(review.total))}</p>}
       {review.page?.total === 0 && <p>{t("There are no conflicts to resolve in this review.")}</p>}
       <div className="notes-sync-conflict-list">
-        {review.page?.rows.map(row => <fieldset key={row.id} className="ui-panel" disabled={!review.canUse}>
+        {review.page?.rows.map((row, index) => <fieldset key={row.id} className="ui-panel" disabled={!review.canUse}>
           <legend translate="no">{conflictTitle(row)}</legend>
           {row.notebookTitle && <p><span>{t("Notebook")}: </span><span translate="no">{row.notebookTitle}</span></p>}
           <div className="notes-sync-conflict-versions">
@@ -34,7 +88,7 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
           </div>
           <div className="ui-toolbar notes-sync-conflict-actions">
             <button type="button" className="ui-button ui-button--secondary" aria-expanded={review.detailId === row.id && Boolean(review.detail)} onClick={() => void review.compare(row)}>{t("Compare versions")}</button>
-            <label>{t("Choose version")} <select className="ui-select" value={review.selected.get(row.id) ?? ""} onChange={event => review.choose(row, event.target.value)}>
+            <label>{t("Choose version")} <select className="ui-select" ref={node => { pickers.current[index] = node; }} value={review.selected.get(row.id) ?? ""} onChange={event => review.choose(row, event.target.value)}>
               <option value="" disabled>{t("Choose an option")}</option>
               {row.allowedChoices.map(choice => <option key={choice} value={choice}>{t(conflictChoiceLabels[choice])}</option>)}
             </select></label>
@@ -52,6 +106,10 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
         <p>{t("Save these conflict choices on this device?")}</p>
         <p>{t("Sync library ID")}: <span translate="no">{libraryId}</span></p>
         <ul>{(["local", "remote", "both"] as const).map(choice => <li key={choice}>{t(conflictChoiceLabels[choice])}: {selectedCounts[choice]}</li>)}</ul>
+        <ConflictWarnings pages={review.pages} selected={review.selected} change={(pageIndex, rowIndex) => {
+          focusRow.current = rowIndex;
+          review.goToPage(pageIndex);
+        }} />
         <p>{t("All choices will be saved together locally. Nothing is uploaded until you start another manual sync.")}</p>
         <div className="ui-toolbar notes-sync-conflict-actions">
           <button type="button" className="ui-button ui-button--primary" disabled={!review.canUse || !review.complete} onClick={() => void review.apply()}>{t("Confirm and save locally")}</button>
