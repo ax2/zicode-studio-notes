@@ -40,6 +40,109 @@ it("cancels the restored run by exact identity and does not cancel on settings u
   view.unmount(); expect(invoke).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  { ...running, state: "synced" },
+  { ...running, running: false },
+  { ...running, runId: "  " },
+  { ...idle, state: "synced" },
+  { ...idle, state: "cancelled" },
+])("rejects an inconsistent task status %j", value => {
+  expect(() => parseNotesSyncRunStatus(value)).toThrow();
+});
+
+it.each(["previous run", "missing run", "contradictory state"] as const)(
+  "checks status once instead of accepting a start receipt with a %s", async reason => {
+    const previous = { ...idle, runId: "previous", state: "synced" };
+    const receipt = reason === "previous run" ? previous : reason === "missing run"
+      ? { ...previous, runId: null } : { ...running, state: "synced" };
+    const invoke = vi.fn().mockResolvedValueOnce(previous).mockResolvedValueOnce(receipt).mockResolvedValueOnce(running);
+    const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);
+    await view.findByText(notesSyncMessages.synced);
+    fireEvent.click(view.getByText("Sync now"));
+    await act(async () => { fireEvent.click(view.getByText("Confirm and sync")); });
+    expect(invoke.mock.calls.map(([, { request }]) => request.kind)).toEqual(["status", "start", "status"]);
+    expect(view.getByText(notesSyncMessages.running)).toBeTruthy();
+    expect(view.queryByText(notesSyncMessages.synced)).toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+  },
+);
+
+it("does not report the previous success again when a lost start receipt cannot be reconciled", async () => {
+  const previous = { ...idle, runId: "previous", state: "synced" };
+  const invoke = vi.fn().mockResolvedValueOnce(previous).mockRejectedValueOnce(Error("lost"))
+    .mockResolvedValueOnce(previous).mockResolvedValueOnce(running);
+  const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);
+  await view.findByText(notesSyncMessages.synced);
+  fireEvent.click(view.getByText("Sync now"));
+  await act(async () => { fireEvent.click(view.getByText("Confirm and sync")); });
+  expect(view.getByRole("alert")).toBeTruthy();
+  expect(view.queryByText(notesSyncMessages.synced)).toBeNull();
+  expect(view.getByText("Sync now").matches(":disabled")).toBe(true);
+  fireEvent.click(view.getByText("Refresh sync status"));
+  await view.findByText(notesSyncMessages.running);
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(invoke.mock.calls.map(([, { request }]) => request.kind)).toEqual(["status", "start", "status", "status"]);
+});
+
+it("does not treat another task's cancellation as a receipt for this task", async () => {
+  const other = { ...idle, runId: "other", state: "cancelled" };
+  const invoke = vi.fn().mockResolvedValueOnce(running).mockResolvedValueOnce(other).mockResolvedValueOnce(running);
+  const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);
+  fireEvent.click(await view.findByText("Cancel sync"));
+  await view.findByRole("alert");
+  expect(invoke.mock.calls.map(([, { request }]) => request.kind)).toEqual(["status", "cancel", "status"]);
+  expect(view.getByText(notesSyncMessages.running)).toBeTruthy();
+  expect(view.queryByText(notesSyncMessages.cancelled)).toBeNull();
+  expect(view.getByRole("alert")).toBeTruthy();
+});
+
+it("requires a fresh status check if even the cancellation readback belongs to another task", async () => {
+  const other = { ...idle, runId: "other", state: "cancelled" };
+  const invoke = vi.fn().mockResolvedValueOnce(running).mockResolvedValueOnce(other)
+    .mockResolvedValueOnce(other).mockResolvedValueOnce(idle);
+  const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);
+  fireEvent.click(await view.findByText("Cancel sync"));
+  await view.findByRole("alert");
+  expect(view.queryByText(notesSyncMessages.cancelled)).toBeNull();
+  expect(view.queryByText("Cancel sync")).toBeNull();
+  expect(view.getByText("Sync now").matches(":disabled")).toBe(true);
+  fireEvent.click(view.getByText("Refresh sync status"));
+  await view.findByText(notesSyncMessages.idle);
+  expect(view.getByText("Sync now").matches(":disabled")).toBe(false);
+  expect(invoke.mock.calls.map(([, { request }]) => request.kind)).toEqual(["status", "cancel", "status", "status"]);
+});
+
+it("shows a run that completed before cancellation instead of claiming it was cancelled", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(running)
+    .mockResolvedValueOnce({ ...idle, runId: running.runId, state: "synced" });
+  const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);
+  fireEvent.click(await view.findByText("Cancel sync"));
+  await view.findByText(notesSyncMessages.synced);
+  expect(view.queryByText(notesSyncMessages.cancelled)).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it("ignores late reconciliation after switching workspaces and hides the previous result while checking", async () => {
+  const pending = deferred();
+  const previous = { ...idle, runId: "previous", state: "synced" };
+  const invoke = vi.fn().mockResolvedValueOnce(previous).mockResolvedValueOnce(previous)
+    .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(idle);
+  const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);
+  await view.findByText(notesSyncMessages.synced);
+  fireEvent.click(view.getByText("Sync now"));
+  await act(async () => { fireEvent.click(view.getByText("Confirm and sync")); });
+  expect(view.queryByText(notesSyncMessages.synced)).toBeNull();
+  expect(view.getByText("Sync now").matches(":disabled")).toBe(true);
+  view.rerender(<NotesSyncRunControl {...base} workspaceId="workspace-two" invoke={invoke} />);
+  await view.findByText(notesSyncMessages.idle);
+  await act(async () => { pending.resolve(running); });
+  expect(view.getByText(notesSyncMessages.idle)).toBeTruthy();
+  expect(view.queryByText("Cancel sync")).toBeNull();
+  expect(invoke.mock.calls.map(([, { request }]) => [request.workspaceId, request.kind])).toEqual([
+    [base.workspaceId, "status"], [base.workspaceId, "start"], [base.workspaceId, "status"], ["workspace-two", "status"],
+  ]);
+});
+
 it("reads the host after a lost start receipt without starting sync again", async () => {
   const invoke = vi.fn().mockResolvedValueOnce(idle).mockRejectedValueOnce(Error("lost receipt")).mockResolvedValueOnce(running);
   const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);

@@ -34,8 +34,9 @@ export const notesSyncMessages: Record<string, string> = {
 export function parseNotesSyncRunStatus(value: unknown): NotesSyncRunStatus {
   if (!value || typeof value !== "object") throw new Error("Invalid sync status");
   const row = value as Partial<NotesSyncRunStatus>;
-  if ((row.runId !== null && (typeof row.runId !== "string" || !row.runId || row.runId.length > 256))
-    || typeof row.running !== "boolean" || (row.running && !row.runId)
+  if ((row.runId !== null && (typeof row.runId !== "string" || !row.runId.trim() || row.runId.length > 256))
+    || row.running !== (row.state === "running")
+    || (!row.runId && (row.running || row.state === "synced" || row.state === "cancelled"))
     || (row.conflictsAvailable !== undefined && typeof row.conflictsAvailable !== "boolean")
     || typeof row.state !== "string" || !row.state || row.state.length > 64
     || (row.retryAtUnixSeconds !== undefined && (!Number.isSafeInteger(row.retryAtUnixSeconds) || row.retryAtUnixSeconds < 0))

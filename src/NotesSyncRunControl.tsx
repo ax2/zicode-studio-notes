@@ -121,20 +121,31 @@ export function NotesSyncRunControl({ workspaceId, revision, connection, ready, 
     if (kind === "cancel" && !cancelAllowed) return;
     const epoch = generation.current, version = ++requestVersion.current;
     const isCurrent = () => generation.current === epoch && version === requestVersion.current && current();
+    // Starting must identify a new run. Cancellation belongs only to the run
+    // that was displayed when the user clicked, even if another run takes over.
+    const matchesRun = ({ runId }: NotesSyncRunStatus) =>
+      runId !== null && (kind === "start" ? runId !== status?.runId : runId === status?.runId);
+    if (kind === "start") setStatus(null);
     setBusy(kind); setError(""); setUnconfirmed(null); setConfirmation(null); setOpenReview(null); setLocalProof(null);
     try {
       const value = parseNotesSyncRunStatus(await native("notes_sync_task", { request: {
         kind, workspaceId, sceneId, ...(kind === "start" ? { revision, confirmed: true } : { runId: status?.runId }),
       } }));
+      if (!matchesRun(value)) throw Error("Unexpected sync run");
       if (isCurrent()) setStatus(value);
     } catch {
       if (!isCurrent()) return;
-      // The Host may have accepted the action before the receipt was lost.
+      // A lost or unrelated receipt does not mean the action failed. Only read back.
       try {
         const value = parseNotesSyncRunStatus(await native("notes_sync_task", { request: { kind: "status", workspaceId, sceneId } }));
         if (!isCurrent()) return;
+        if (!matchesRun(value)) {
+          setStatus(null);
+          setError(t("Could not confirm the sync action. Check the current status before trying again."));
+          return;
+        }
         setStatus(value);
-        if (value.runId === status?.runId && value.running === status?.running) setUnconfirmed(value);
+        if (kind === "cancel" && value.running) setUnconfirmed(value);
       } catch {
         if (isCurrent()) setError(t("Could not start or cancel sync. Refresh settings and check Notes permissions."));
       }
