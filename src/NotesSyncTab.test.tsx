@@ -326,7 +326,65 @@ it.each(["Save cloud sync settings", "Create recovery code"])("keeps input when 
   await view.findByText("Cloud sync is not configured.");
   fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
   fireEvent.click(view.getByText(button));
-  await view.findByText("Could not read or save cloud sync settings.");
+  await view.findByText(button === "Save cloud sync settings"
+    ? "Could not verify the saved sync destination. Refresh settings before continuing."
+    : "Could not read or save cloud sync settings.");
   expect(view.getByDisplayValue(recoveryCode)).toBeTruthy();
   expect(view.queryByText(/credentials are saved/)).toBeNull();
+});
+
+it("keeps the entered recovery code and blocks repeat writes when save returns a different library", async () => {
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  const invoke = vi.fn().mockResolvedValueOnce(configured)
+    .mockResolvedValueOnce({ ...configured, connection: { ...connection, vaultId: "unexpected" } })
+    .mockResolvedValueOnce(configured);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByDisplayValue(connection.endpoint);
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "draft" } });
+  fireEvent.click(view.getByText("Save cloud sync settings"));
+  await view.findByText("Could not verify the saved sync destination. Refresh settings before continuing.");
+  expect(document.activeElement).toBe(view.getByRole("alert"));
+  expect(view.queryByDisplayValue("unexpected")).toBeNull();
+  expect(view.getByDisplayValue(connection.vaultId)).toBeTruthy();
+  expect(view.getByDisplayValue("draft")).toBeTruthy();
+  fireEvent.click(view.getByLabelText("Show recovery code"));
+  expect((view.getByDisplayValue(recoveryCode) as HTMLInputElement).type).toBe("text");
+  fireEvent.submit(view.container.querySelector("form")!);
+  await act(async () => { fireEvent.click(view.getByText("Refresh")); });
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(view.getByDisplayValue(recoveryCode)).toBeTruthy();
+  expect(invoke).toHaveBeenCalledTimes(2);
+  fireEvent.click(view.getByText("Refresh"));
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  expect(view.queryByDisplayValue(recoveryCode)).toBeNull();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "save", "status"]);
+});
+
+it.each([
+  { revision: "   " }, { revision: null, state: "credentialsMissing" }, { state: "unconfigured" },
+  { passwordConfigured: false }, { keyConfigured: false }, { credentialStorage: "disabled" },
+])("does not accept an inconsistent save result %j", async overrides => {
+  const invoke = vi.fn().mockResolvedValueOnce(configured).mockResolvedValueOnce({ ...configured, ...overrides });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByDisplayValue(connection.endpoint);
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "draft" } });
+  fireEvent.click(view.getByText("Save cloud sync settings"));
+  await view.findByRole("alert");
+  expect(view.queryByText(/credentials are saved/)).toBeNull();
+  expect((view.getByDisplayValue("draft") as HTMLInputElement).readOnly).toBe(true);
+  expect((view.getByText("Save cloud sync settings") as HTMLButtonElement).disabled).toBe(true);
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it("accepts an equivalent HTTPS origin but keeps the saved WebDAV path", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(configured).mockResolvedValueOnce(configured);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  const input = await view.findByDisplayValue(connection.endpoint);
+  fireEvent.change(input, { target: { value: "https://FIXTURE.invalid:443/dav/" } });
+  fireEvent.click(view.getByText("Save cloud sync settings"));
+  await view.findByDisplayValue(connection.endpoint);
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(2);
 });

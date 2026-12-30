@@ -1,14 +1,14 @@
 import { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
-import { readConnection, type Connection } from "./notes-sync-connection";
+import { matchesDestination, readConnection, type Connection } from "./notes-sync-connection";
 import { NotesSyncRunControl } from "./NotesSyncRunControl";
 import { NotesSyncSchedule } from "./NotesSyncSchedule";
-import { NotesSyncHistory } from "./NotesSyncHistory";
+import { NotesSyncHistory, type RestoreTarget } from "./NotesSyncHistory";
 
 type Status = {
   revision: string | null; connection: Connection;
   credentialStorage: "system" | "disabled";
-  passwordConfigured: boolean; keyConfigured: boolean;
+  passwordConfigured?: boolean; keyConfigured?: boolean;
   state: string; syncAvailable: boolean;
 };
 type Invoke = (command: string, args: { request: Record<string, unknown> }) => Promise<unknown>;
@@ -26,10 +26,23 @@ function readStatus(value: unknown): Status {
   if (!status || typeof status.state !== "string" || !Object.hasOwn(statusLabels, status.state) ||
     (status.credentialStorage !== "system" && status.credentialStorage !== "disabled") ||
     typeof status.syncAvailable !== "boolean" ||
-    (status.revision !== null && (typeof status.revision !== "string" || !status.revision)) ||
-    (status.state === "configured" && !status.revision)) throw Error("Invalid sync settings");
+    (status.revision !== null && (typeof status.revision !== "string" || !status.revision.trim())) ||
+    (status.state === "configured" && (!status.revision || status.credentialStorage !== "system" ||
+      (status.passwordConfigured !== undefined && status.passwordConfigured !== true) ||
+      (status.keyConfigured !== undefined && status.keyConfigured !== true)))) throw Error("Invalid sync settings");
   const connection = readConnection(status.connection, status.state !== "configured");
   return { ...status, connection } as Status;
+}
+
+function readSavedStatus(value: unknown, expected: Connection): Status | null {
+  try {
+    const saved = readStatus(value);
+    if (!saved.revision || saved.state === "unconfigured" || saved.state === "credentialStorageDisabled" ||
+      saved.credentialStorage !== "system" || !matchesDestination(saved.connection, expected)) return null;
+    return saved;
+  } catch {
+    return null;
+  }
 }
 
 const errors: Record<string, string> = {
@@ -58,11 +71,15 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   const currentWorkspace = useCallback(() => getter.current?.(), []);
   const [refresh, reload] = useReducer((count: number) => count + 1, 0);
   const [loaded, setStatus] = useState<{ workspaceId?: string; status: Status } | null>(null);
-  const status = loaded && loaded.workspaceId === workspaceId ? loaded.status : null;
+  const [unverified, setUnverified] = useState(false);
+  const baseline = loaded && loaded.workspaceId === workspaceId ? loaded.status : null;
+  const status = unverified ? null : baseline;
   const [connection, setConnection] = useState<Connection>({ endpoint: "", username: "", vaultId: "" });
   const [password, setPassword] = useState(""), [recovery, setRecovery] = useState("");
   const [showRecovery, setShowRecovery] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const receiptAlert = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => { if (unverified) receiptAlert.current?.focus(); }, [unverified]);
   const generation = useRef(0);
   const confirmingRefresh = useRef<number | null>(null);
   const resetSecrets = useCallback(() => { setPassword(""); setRecovery(""); setShowRecovery(false); }, []);
@@ -70,8 +87,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     const code = String(value).replace(/^Error: /, "");
     setError(t(Object.hasOwn(errors, code) ? errors[code] : "Could not read or save cloud sync settings."));
   }, []);
-  const accept = useCallback((value: unknown) => {
-    const status = readStatus(value);
+  const accept = useCallback((status: Status) => {
     setStatus({ workspaceId, status });
     setConnection(status.connection);
     resetSecrets();
@@ -81,6 +97,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     const request = ++generation.current;
     resetSecrets();
     setStatus(null);
+    setUnverified(false);
     setConnection({ endpoint: "", username: "", vaultId: "" });
     setError("");
     if (!native || !workspaceId) {
@@ -92,7 +109,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     void (async () => {
       try {
         const value = await native("notes_sync_settings", { request: { kind: "status", workspaceId } });
-        if (generation.current === request && workspaceId === currentWorkspace()) accept(value);
+        if (generation.current === request && workspaceId === currentWorkspace()) accept(readStatus(value));
       } catch (error) {
         if (generation.current === request && workspaceId === currentWorkspace()) fail(error);
       } finally {
@@ -105,19 +122,27 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     return () => { generation.current++; confirmingRefresh.current = null; };
   }, [workspaceId, native, refresh, currentWorkspace, resetSecrets, fail, accept]);
 
-  async function action(kind: "save" | "newRecoveryCode" | "restore", revision?: string) {
+  async function action(kind: "save" | "newRecoveryCode" | "restore", target?: RestoreTarget) {
     if (busy || !native || !status || status.credentialStorage === "disabled") return;
-    if (kind === "restore" && (dirty || !revision || !status.revision)) return;
+    if (kind === "restore" && (dirty || !target || !status.revision)) return;
     if (!workspaceId || workspaceId !== currentWorkspace()) { reload(); return; }
     const request = ++generation.current;
     setBusy(true); setError("");
     try {
-      const settings = { expectedRevision: status.revision, connection, password: password || null, recoveryCode: recovery || null };
-      const value = await native("notes_sync_settings", { request: { kind, workspaceId, ...(kind === "save" ? { settings } : {}), ...(kind === "restore" ? { revision, expectedRevision: status.revision } : {}) } });
+      const settings = { expectedRevision: status.revision, connection: { ...connection }, password: password || null, recoveryCode: recovery || null };
+      const value = await native("notes_sync_settings", { request: { kind, workspaceId, ...(kind === "save" ? { settings } : {}), ...(target ? { revision: target.revision, expectedRevision: status.revision } : {}) } });
       if (generation.current !== request) return;
       if (workspaceId !== currentWorkspace()) return;
-      if (kind !== "newRecoveryCode") accept(value);
-      else {
+      if (kind !== "newRecoveryCode") {
+        // A completed write may already have changed the host. Do not reuse the
+        // previous revision or clear the draft until the destination is verified.
+        const saved = readSavedStatus(value, target?.connection ?? connection);
+        if (saved) accept(saved);
+        else {
+          setUnverified(true);
+          setError(t("Could not verify the saved sync destination. Refresh settings before continuing."));
+        }
+      } else {
         const code = (value as { recoveryCode?: unknown } | null)?.recoveryCode;
         if (typeof code !== "string" || !code.trim()) throw Error("Missing recovery code");
         setRecovery(code);
@@ -132,8 +157,8 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     }
   }
 
-  const disabled = busy || !status || status.credentialStorage === "disabled";
-  const dirty = status && (password || recovery || (["endpoint", "username", "vaultId"] as const).some(key => connection[key] !== status.connection[key]));
+  const disabled = busy || !baseline || baseline.credentialStorage === "disabled";
+  const dirty = baseline && (password || recovery || (["endpoint", "username", "vaultId"] as const).some(key => connection[key] !== baseline.connection[key]));
   async function refreshSettings() {
     if (busy || confirmingRefresh.current !== null) return;
     if (!dirty || workspaceId !== currentWorkspace()) {
@@ -163,33 +188,34 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   const scene = getSceneId?.() || "programming";
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
     <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>
-    <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>
+    {!unverified && <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
     <p role="status">{busy ? t("Loading...") : status ? t(status.syncAvailable && status.state === "configured" ? "Configuration and credentials are saved." : statusLabels[status.state] ?? "Could not read or save cloud sync settings.") : t(error ? "Cloud sync status is unavailable." : "Loading...")}</p>
-    {dirty && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
-    {error && <p role="alert">{error}</p>}
+    {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
+    {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>
       <fieldset disabled={disabled}>
         {([ ["endpoint", "WebDAV address"], ["username", "WebDAV username"], ["vaultId", "Sync library ID"] ] as const).map(([key, label]) =>
           <label className="settings-row" key={key}>
             <span className="settings-label">{t(label)}</span>
-            <input className="ui-input" value={connection[key]} autoComplete="off" translate="no" onChange={event => setConnection(current => ({ ...current, [key]: event.target.value }))} />
+            <input className="ui-input" value={connection[key]} readOnly={unverified} autoComplete="off" translate="no" onChange={event => setConnection(current => ({ ...current, [key]: event.target.value }))} />
           </label>)}
         <p className="ui-muted">{t("Use the same library ID and recovery code on another device. Create a recovery code only for a new cloud library.")}</p>
         <label className="settings-row"><span className="settings-label">{t("Cloud password")}</span>
-          <input className="ui-input" type="password" value={password} autoComplete="new-password" onChange={event => setPassword(event.target.value)} /></label>
+          <input className="ui-input" type="password" value={password} readOnly={unverified} autoComplete="new-password" onChange={event => setPassword(event.target.value)} /></label>
         <label className="settings-row"><span className="settings-label">{t("Recovery code")}</span>
-          <input className="ui-input" type={showRecovery ? "text" : "password"} value={recovery} autoComplete="off" translate="no" onChange={event => setRecovery(event.target.value)} /></label>
+          <input className="ui-input" type={showRecovery ? "text" : "password"} value={recovery} readOnly={unverified} autoComplete="off" translate="no" onChange={event => setRecovery(event.target.value)} /></label>
         <label><input type="checkbox" checked={showRecovery} onChange={event => setShowRecovery(event.target.checked)} /> {t("Show recovery code")}</label>
-        <button type="button" className="ui-button ui-button--secondary" disabled={status?.keyConfigured} onClick={() => void action("newRecoveryCode")}>{t("Create recovery code")}</button>
+        <button type="button" className="ui-button ui-button--secondary" disabled={unverified || status?.state === "configured" || status?.keyConfigured} onClick={() => void action("newRecoveryCode")}>{t("Create recovery code")}</button>
         <p className="ui-muted">{t("Keep your recovery code safely. Stored passwords and recovery codes are never shown again. Blank fields keep stored credentials only when the connection details are unchanged.")}</p>
-        {status?.credentialStorage === "system" && status.state !== "credentialsUnavailable" && <p>{t(status.passwordConfigured ? "Cloud password is stored." : "Cloud password is missing.")} {t(status.keyConfigured ? "Recovery key is stored." : "Recovery key is missing.")}</p>}
-        <button type="submit" className="ui-button ui-button--primary">{t("Save cloud sync settings")}</button>
+        {status?.credentialStorage === "system" && status.state !== "credentialsUnavailable" &&
+          typeof status.passwordConfigured === "boolean" && typeof status.keyConfigured === "boolean" && <p>{t(status.passwordConfigured ? "Cloud password is stored." : "Cloud password is missing.")} {t(status.keyConfigured ? "Recovery key is stored." : "Recovery key is missing.")}</p>}
+        <button type="submit" className="ui-button ui-button--primary" disabled={unverified}>{t("Save cloud sync settings")}</button>
       </fieldset>
     </form>
     <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => void refreshSettings()}>{t("Refresh")}</button>
     {status?.revision && workspaceId && native && <NotesSyncHistory key={status.revision} workspace={workspaceId}
       current={status.connection} invoke={native} disabled={disabled || Boolean(dirty)}
-      restore={revision => void action("restore", revision)} />}
+      restore={target => void action("restore", target)} />}
     {status?.syncAvailable && <NotesSyncRunControl workspaceId={workspaceId} revision={status.revision} connection={status.connection}
       ready={status.state === "configured" && !disabled && !dirty} getWorkspaceId={currentWorkspace} getSceneId={getSceneId} onRefreshSettings={reload} invoke={native} />}
     {status?.syncAvailable && status.revision && workspaceId && native && <NotesSyncSchedule

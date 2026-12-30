@@ -2,7 +2,8 @@ import { useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { readConnection, type Connection } from "./notes-sync-connection";
 
-type Entry = { revision: string; archivedAt: number; connection: Connection };
+export type RestoreTarget = { revision: string; connection: Connection };
+type Entry = RestoreTarget & { archivedAt: number };
 
 function readHistory(value: unknown): Entry[] {
   if (!Array.isArray(value)) throw Error("Invalid history");
@@ -22,7 +23,7 @@ type Props = {
   current: Connection;
   invoke: (command: string, args: { request: Record<string, unknown> }) => Promise<unknown>;
   disabled: boolean;
-  restore: (revision: string) => void;
+  restore: (target: RestoreTarget) => void;
 };
 
 export function NotesSyncHistory({ workspace, current, invoke, disabled, restore }: Props) {
@@ -56,7 +57,7 @@ export function NotesSyncHistory({ workspace, current, invoke, disabled, restore
           <tr key={key}><th scope="row">{t(label)}</th><td>{current[key]}</td><td>{selected.connection[key]}</td></tr>)}</tbody></table>
       <p>{t("Restore this connection and its stored credential references on this device? Sync will start only when you request it.")}</p>
       <button type="button" className="ui-button ui-button--secondary" onClick={() => setSelected(null)}>{t("Cancel")}</button>
-      <button type="button" className="ui-button ui-button--primary" disabled={disabled} onClick={() => restore(selected.revision)}>{t("Confirm local restore")}</button>
+      <button type="button" className="ui-button ui-button--primary" disabled={disabled} onClick={() => restore(selected)}>{t("Confirm local restore")}</button>
     </section>}
   </section>;
 }
