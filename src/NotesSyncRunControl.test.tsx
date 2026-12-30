@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { fixture } from "./notes-sync-conflicts.fixture";
+import { contract } from "./notes-sync-task.fixture";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "@zicode/studio-sdk";
@@ -88,7 +88,6 @@ it("blocks mutation after both the action receipt and its status read fail", asy
 it.each(["same workspace", "another workspace"] as const)(
   "reconciles a local conflict save after settings remount (%s)",
   async (destination) => {
-    const fixture = JSON.parse(readFileSync(resolve("tests/fixtures/notes-sync-conflicts/contract.json"), "utf8"));
     const { workspaceId, revision, runId } = fixture.requests.apply;
     const scope = { ...base, workspaceId, revision };
     const conflicted = { ...idle, runId, state: "conflicts", conflictCount: 1, conflictsAvailable: true };
@@ -325,17 +324,15 @@ it("does not fall back to a stale workspace when the current workspace disappear
 });
 
 it("emits the shared production Rust request contract and reads its exact response shapes", async () => {
-  const contract = JSON.parse(readFileSync(resolve("tests/fixtures/notes-sync-task/contract.json"), "utf8"));
-  const requests = contract.requests as Record<string, Record<string, unknown>>;
-  const responses = contract.responses as Record<string, unknown>;
+  const { requests, responses } = contract;
   expect(contract.schemaVersion).toBe(1);
   for (const response of Object.values(responses)) expect(parseNotesSyncRunStatus(response)).toEqual(response);
   const invoke = vi.fn(async (_command: string, args: Args) => responses[args.request.kind === "status" ? "idle" : args.request.kind === "start" ? "running" : "cancelled"]);
-  const view = render(<NotesSyncRunControl {...base} workspaceId={requests.status.workspaceId as string} revision={requests.start.revision as string} invoke={invoke} />);
+  const view = render(<NotesSyncRunControl {...base} workspaceId={requests.status.workspaceId} revision={requests.start.revision} invoke={invoke} />);
   await view.findByText(notesSyncMessages.idle);
   fireEvent.click(view.getByRole("button", { name: "Sync now" }));
   fireEvent.click(view.getByRole("button", { name: "Confirm and sync" }));
   fireEvent.click(await view.findByRole("button", { name: "Cancel sync" }));
   await view.findByText(notesSyncMessages.cancelled);
-  expect(invoke.mock.calls).toEqual(["status", "start", "cancel"].map(kind => ["notes_sync_task", { request: requests[kind] }]));
+  expect(invoke.mock.calls).toEqual((["status", "start", "cancel"] as const).map(kind => ["notes_sync_task", { request: requests[kind] }]));
 });

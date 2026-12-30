@@ -1,4 +1,4 @@
-{
+export const fixture = {
   "schemaVersion": 1,
   "requests": {
     "list": {"kind":"list","workspaceId":"workspace-a","sceneId":"programming","runId":"run-owned","revision":"revision-a","cursor":0},
@@ -15,4 +15,4 @@
     {"kind":"list","workspaceId":"workspace-a","sceneId":"programming","runId":"run-owned","revision":"revision-a","endpoint":"https://untrusted.invalid/"},
     {"kind":"apply","workspaceId":"workspace-a","sceneId":"programming","runId":"run-owned","revision":"revision-a","confirmed":true,"locale":"en","choices":[],"password":"must-not-cross-this-interface"}
   ]
-}
+};

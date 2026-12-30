@@ -1,10 +1,10 @@
 import { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
+import { readConnection, type Connection } from "./notes-sync-connection";
 import { NotesSyncRunControl } from "./NotesSyncRunControl";
 import { NotesSyncSchedule } from "./NotesSyncSchedule";
 import { NotesSyncHistory } from "./NotesSyncHistory";
 
-type Connection = { endpoint: string; username: string; vaultId: string };
 type Status = {
   revision: string | null; connection: Connection;
   credentialStorage: "system" | "disabled";
@@ -27,10 +27,9 @@ function readStatus(value: unknown): Status {
     (status.credentialStorage !== "system" && status.credentialStorage !== "disabled") ||
     typeof status.syncAvailable !== "boolean" ||
     (status.revision !== null && (typeof status.revision !== "string" || !status.revision)) ||
-    (status.state === "configured" && !status.revision) ||
-    typeof status.connection?.endpoint !== "string" || typeof status.connection.username !== "string" ||
-    typeof status.connection.vaultId !== "string") throw Error("Invalid sync settings");
-  return status as Status;
+    (status.state === "configured" && !status.revision)) throw Error("Invalid sync settings");
+  const connection = readConnection(status.connection, status.state !== "configured");
+  return { ...status, connection } as Status;
 }
 
 const errors: Record<string, string> = {
