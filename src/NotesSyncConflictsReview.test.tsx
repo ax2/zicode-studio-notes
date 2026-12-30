@@ -1,5 +1,5 @@
 import { fixture } from "./notes-sync-conflicts.fixture";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { setLocale } from "@zicode/studio-sdk";
 import { watchNotesSyncLocalChanges } from "@zicode/studio-sdk";
@@ -165,4 +165,100 @@ it("refreshes the original workspace when an uncertain apply fails after leaving
     expect(onApplied).not.toHaveBeenCalled();
     expect(invoke.mock.calls.filter(([, args]) => args.request.kind === "apply")).toHaveLength(1);
   } finally { stop(); stopOther(); }
+});
+
+const sample = fixture.responses.list.rows[0];
+
+function pagedReview(pages: (typeof sample)[][]) {
+  setLocale("en");
+  const onApplied = vi.fn();
+  const invoke = vi.fn(async (_: string, { request }: { request: Record<string, unknown> }) => {
+    if (request.kind === "apply") return fixture.responses.apply;
+    if (request.kind === "detail") return fixture.responses.detail;
+    let cursor = 0;
+    for (const rows of pages) {
+      if (cursor === request.cursor) {
+        const total = pages.flat().length;
+        return { runId, revision, total, rows, nextCursor: cursor + rows.length === total ? null : cursor + rows.length };
+      }
+      cursor += rows.length;
+    }
+    throw Error("Unexpected cursor");
+  });
+  const view = render(<NotesSyncConflictsReview scope={{ workspaceId, sceneId, revision, runId }} enabled
+    current={() => true} invoke={invoke} libraryId="synthetic-library" onApplied={onApplied} onClose={() => {}} />);
+  return { view, invoke, onApplied };
+}
+
+it("reviews deleted and missing choices across pages, focuses the exact row and submits only corrected choices", async () => {
+  const deleted = { ...sample, id: "deleted", notebookTitle: "Projects", remote: { ...sample.remote, deleted: true } };
+  const missing = { ...sample, id: "missing", notebookTitle: "Archive", local: { ...sample.local, exists: false } };
+  const { view, invoke, onApplied } = pagedReview([[sample, deleted], [missing]]);
+  const first = await view.findAllByRole("combobox");
+  fireEvent.change(first[0], { target: { value: "local" } });
+  fireEvent.change(first[1], { target: { value: "remote" } });
+  fireEvent.click(view.getByText("Next page"));
+  await view.findByText("Archive");
+  fireEvent.change(view.getByRole("combobox"), { target: { value: "local" } });
+  fireEvent.click(view.getByText("Review choices"));
+  const warnings = within(view.getByRole("region", { name: "Deleted or missing versions selected: 2" }));
+  expect(warnings.getByText("Projects")).toBeTruthy();
+  expect(warnings.getByText("Local title")).toBeTruthy();
+  expect(warnings.getByText("Cloud version is deleted.")).toBeTruthy();
+  expect(warnings.getByText("Local version is missing.")).toBeTruthy();
+  fireEvent.click(warnings.getAllByRole("button", { name: /Change choice/ })[0]);
+  const choices = view.getAllByRole("combobox") as HTMLSelectElement[];
+  expect(document.activeElement).toBe(choices[1]);
+  expect(choices.map(c => c.value)).toEqual(["local", "remote"]);
+  expect(view.queryByText("Confirm and save locally")).toBeNull();
+  fireEvent.change(choices[1], { target: { value: "both" } });
+  fireEvent.click(view.getByText("Review choices"));
+  const remaining = within(view.getByRole("region", { name: "Deleted or missing versions selected: 1" }));
+  fireEvent.click(remaining.getByRole("button", { name: /Change choice/ }));
+  const last = view.getByRole("combobox") as HTMLSelectElement;
+  expect(document.activeElement).toBe(last);
+  expect(last.value).toBe("local");
+  fireEvent.change(last, { target: { value: "remote" } });
+  fireEvent.click(view.getByText("Review choices"));
+  expect(view.queryByText(/Deleted or missing versions selected/)).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(2);
+  fireEvent.click(view.getByText("Confirm and save locally"));
+  await waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+  expect(invoke.mock.calls.map(([, a]) => a.request.kind)).toEqual(["list", "list", "apply"]);
+  expect(invoke.mock.calls[2][1].request.choices).toEqual([
+    { id: sample.id, choice: "local" }, { id: "deleted", choice: "both" }, { id: "missing", choice: "remote" },
+  ]);
+});
+
+it.each([["local", "deleted"], ["remote", "deleted"], ["local", "exists"], ["remote", "exists"]] as const)(
+  "blocks confirmation when %s %s differs in the comparison", async (side, flag) => {
+    const { view, invoke } = pagedReview([[{ ...sample, [side]: { ...sample[side], [flag]: !sample[side][flag] } }]]);
+    fireEvent.change(await view.findByRole("combobox"), { target: { value: side } });
+    await act(async () => { fireEvent.click(view.getByText("Compare versions")); });
+    expect(view.queryByText("Cloud synthetic body")).toBeNull();
+    expect(view.getByRole("alert")).toBeTruthy();
+    expect((view.getByText("Review choices") as HTMLButtonElement).disabled).toBe(true);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+it("groups long warning lists and returns to a same-page choice without rereading", async () => {
+  const rows = Array.from({ length: 9 }, (_, index) => ({
+    ...sample, id: String(index), notebookTitle: "Book " + index,
+    local: { ...sample.local, deleted: true }, remote: { ...sample.remote, exists: index !== 8 },
+  }));
+  const { view, invoke } = pagedReview([rows]);
+  const pickers = await view.findAllByRole("combobox");
+  pickers.forEach((picker, index) => fireEvent.change(picker, { target: { value: index === 8 ? "remote" : "local" } }));
+  fireEvent.click(view.getByText("Review choices"));
+  const warnings = within(view.getByRole("region", { name: "Deleted or missing versions selected: 9" }));
+  expect(warnings.getAllByText("Local version is deleted.")).toHaveLength(8);
+  expect(warnings.queryByText("Book 8")).toBeNull();
+  fireEvent.click(warnings.getByText("Next warnings"));
+  expect(warnings.getByText("Cloud version is missing.")).toBeTruthy();
+  expect(warnings.getByText("Book 8")).toBeTruthy();
+  fireEvent.click(warnings.getByText("Previous warnings"));
+  expect(warnings.getByText("Book 0")).toBeTruthy();
+  fireEvent.click(warnings.getByRole("button", { name: /Change choice.*Book 5/ }));
+  expect(document.activeElement).toBe(pickers[5]);
+  expect(invoke).toHaveBeenCalledOnce();
 });
