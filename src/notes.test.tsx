@@ -2669,7 +2669,7 @@ describe("notes store", () => {
   });
 
   it("creates a new note and marks it for editing", async () => {
-    const create = vi.fn(async () => ({ note: { ...NOTE, id: "note-1", title: "Untitled note" } }));
+    const create = vi.fn(async () => ({ note: { ...NOTE, id: "new-note", title: "Untitled note", content: "", tags: [] } }));
     const store = storeWithGateway({ create });
     await store.getState().load();
     await store.getState().newNote();
@@ -2678,7 +2678,7 @@ describe("notes store", () => {
   });
 
   it("clears tag/web-clip/search filters when creating a note so the editor stays open", async () => {
-    const create = vi.fn(async () => ({ note: { ...NOTE, id: "note-1", title: "Untitled note" } }));
+    const create = vi.fn(async () => ({ note: { ...NOTE, id: "new-note", title: "Untitled note", content: "", tags: [] } }));
     const store = storeWithGateway({ create });
     await store.getState().load();
     await store.getState().applyFilter({ tag: "idea" });

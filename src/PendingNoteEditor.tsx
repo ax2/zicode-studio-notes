@@ -38,8 +38,8 @@ export function PendingNoteEditor({ draft }: { draft: PendingNote }) {
             <p>{t("No workspace for local drafts. Copy your text before clearing both fields to go back.")}</p>
           ) : (
             <button className="ui-button ui-button--secondary" type="button"
-              disabled={draft.composing} onClick={draft.goBack}>
-              {hasInput ? t("Keep draft and go back") : t("Back")}
+              disabled={draft.composing || draft.retaining} onClick={() => void draft.goBack()}>
+              {draft.retaining ? t("Saving draft…") : hasInput ? t("Keep draft and go back") : t("Back")}
             </button>
           )}
         </div>
@@ -47,7 +47,7 @@ export function PendingNoteEditor({ draft }: { draft: PendingNote }) {
       <div className="notes-title-row">
         <input ref={title} className="notes-title-input" aria-label={t("Note title")}
           placeholder={t("Untitled note")} autoComplete="off" enterKeyHint="next"
-          value={draft.title} {...input("title")}
+          value={draft.title} readOnly={draft.retaining} {...input("title")}
           onKeyDown={event => {
             if (event.key === "Enter" && !isImeComposing(event.nativeEvent, draft.composing)) {
               event.preventDefault();
@@ -55,7 +55,7 @@ export function PendingNoteEditor({ draft }: { draft: PendingNote }) {
             }
           }} />
       </div>
-      <textarea ref={body} className="notes-content-input" value={draft.content}
+      <textarea ref={body} className="notes-content-input" value={draft.content} readOnly={draft.retaining}
         aria-label={t("Note content")} placeholder={t("Write Markdown…")} autoComplete="off"
         {...input("content")} />
     </section>

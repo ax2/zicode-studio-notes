@@ -148,7 +148,7 @@ it("keeps both drafts separate when saving the old editor fails before creation"
       pendingNote: { title: "另一篇草稿" },
     });
     await act(async () => {
-      f.store.getState().pendingNote!.goBack();
+      await f.store.getState().pendingNote!.goBack();
       await f.store.getState().refreshDrafts();
     });
     expect(f.store.getState().recoveryDrafts).toContainEqual(expect.objectContaining({
@@ -203,12 +203,12 @@ it("does not discard failed input when a host provides no draft workspace", asyn
     f.begin();
     fireEvent.change(f.field(), { target: { value: "仍需取回" } });
     await f.finish();
-    act(() => f.store.getState().pendingNote!.goBack());
+    await act(() => f.store.getState().pendingNote!.goBack());
     expect(f.field().value).toBe("仍需取回");
     expect(f.records.size).toBe(0);
     expect(f.container.textContent).toContain(t("No workspace for local drafts. Copy your text before clearing both fields to go back."));
     fireEvent.change(f.field(), { target: { value: "" } });
-    act(() => f.store.getState().pendingNote!.goBack());
+    await act(() => f.store.getState().pendingNote!.goBack());
     expect(f.store.getState().pendingNote).toBeNull();
     expect(f.store.getState().selectedNote?.id).toBe(f.original.id);
   } finally { f.gate.resume(); f.store.getState().destroy(); }
@@ -230,5 +230,142 @@ it("keeps pending text scoped to the original workspace after switching", async 
     await waitFor(() => expect([...f.records.values()]).toContainEqual(expect.objectContaining({
       title: "只属于原工作区", incoming: true, scope: JSON.stringify(["programming", "quick-new"]),
     })));
+  } finally { f.gate.resume(); f.store.getState().destroy(); }
+});
+
+it.each(["same note", "hidden note", "wrong book", "blank id", "unexpected body"] as const)(
+  "does not send early typing to an unverified creation result: %s", async reason => {
+    const f = await setup();
+    try {
+      const blank = { ...f.original, id: "new-id", title: t("Untitled note"), content: "", tags: [] };
+      if (reason === "same note") blank.id = f.original.id;
+      if (reason === "hidden note") {
+        const snapshot = f.store.getState().snapshot;
+        act(() => f.store.setState({ snapshot: { ...snapshot, linkTargets: [...snapshot.notes, blank] } }));
+      }
+      if (reason === "wrong book") blank.notebookId = "other";
+      if (reason === "blank id") blank.id = " ";
+      if (reason === "unexpected body") blank.content = "Unrelated private body";
+      f.create.mockImplementationOnce(async () => {
+        await f.gate.done;
+        return { note: blank };
+      });
+      f.begin();
+      fireEvent.change(f.field(), { target: { value: "离线标题" } });
+      fireEvent.change(f.body(), { target: { value: "未保存正文" } });
+      f.store.getState().pendingNote!.requestSave();
+      await f.finish();
+      expect(f.save).not.toHaveBeenCalled();
+      expect(f.store.getState().selectedNote).toEqual(f.original);
+      expect(f.store.getState().pendingNote?.failure).toBeTruthy();
+      expect(f.container.textContent).not.toContain("Unrelated private body");
+      await act(async () => { await f.store.getState().pendingNote!.goBack(); });
+      expect([...f.records.values()]).toMatchObject([{ title: "离线标题", content: "未保存正文", incoming: true }]);
+      expect((await f.read()).note).toEqual(f.original);
+    } finally { f.gate.resume(); f.store.getState().destroy(); }
+  },
+);
+
+it("keeps a failed creation open until the draft is stored and allows a corrected retry", async () => {
+  const f = await setup(true);
+  const writing = paused();
+  const put = vi.spyOn(f.repository, "put").mockImplementationOnce(async () => {
+    await writing.done;
+    throw new Error("Storage unavailable");
+  });
+  try {
+    f.begin();
+    fireEvent.change(f.body(), { target: { value: "不能丢失" } });
+    await f.finish();
+    const back = f.store.getState().pendingNote!.goBack;
+    act(() => { void back(); void back(); });
+    await waitFor(() => expect(put).toHaveBeenCalledOnce());
+    expect(f.body().value).toBe("不能丢失");
+    expect(f.body().readOnly).toBe(true);
+    await act(async () => { writing.resume(); });
+    await waitFor(() => expect(f.body().readOnly).toBe(false));
+    expect(f.body().value).toBe("不能丢失");
+    expect(f.records.size).toBe(0);
+    fireEvent.change(f.body(), { target: { value: "继续修改" } });
+    await act(async () => { await back(); });
+    expect(f.store.getState().pendingNote).toBeNull();
+    expect([...f.records.values()]).toMatchObject([{ content: "继续修改", incoming: true }]);
+    expect(f.body().value).toBe(f.original.content);
+    expect(f.save).not.toHaveBeenCalled();
+  } finally { writing.resume(); f.store.getState().destroy(); }
+});
+
+it.each([false, true])("reconciles a lost draft receipt before retrying (peer edited=%s)", async peerEdited => {
+  const f = await setup(true);
+  const put = vi.spyOn(f.repository, "put").mockImplementationOnce(async draft => {
+    f.records.set(draft.id, structuredClone(draft));
+    throw new Error("Reply lost");
+  });
+  try {
+    f.begin();
+    fireEvent.change(f.body(), { target: { value: "first" } });
+    await f.finish();
+    await act(() => f.store.getState().pendingNote!.goBack());
+    const [saved] = [...f.records.values()];
+    expect(saved.content).toBe("first");
+    expect(f.body().value).toBe("first");
+    if (peerEdited) {
+      f.records.set(saved.id, { ...saved, content: "peer", revision: "peer-revision" });
+      put.mockRejectedValueOnce(new Error("Retry offline"));
+      await act(() => f.store.getState().pendingNote!.goBack());
+      expect(f.body().value).toBe("first");
+    }
+    fireEvent.change(f.body(), { target: { value: "corrected" } });
+    await act(() => f.store.getState().pendingNote!.goBack());
+    expect(f.store.getState().pendingNote).toBeNull();
+    expect([...f.records.values()].map(item => item.content).sort()).toEqual(peerEdited ? ["corrected", "peer"] : ["corrected"]);
+    expect(f.save).not.toHaveBeenCalled();
+  } finally { f.gate.resume(); f.store.getState().destroy(); }
+});
+
+it("does not duplicate a draft or leak it to another workspace when local storage replies late", async () => {
+  const f = await setup(true);
+  const writing = paused();
+  const put = vi.spyOn(f.repository, "put").mockImplementation(async draft => {
+    await writing.done;
+    f.records.set(draft.id, structuredClone(draft));
+  });
+  try {
+    f.begin();
+    fireEvent.change(f.body(), { target: { value: "original scope" } });
+    await f.finish();
+    let saving!: Promise<void>;
+    act(() => { saving = f.store.getState().pendingNote!.goBack(); });
+    await waitFor(() => expect(put).toHaveBeenCalledOnce());
+    f.target.workspaceId = "another";
+    let switching!: Promise<void>;
+    act(() => { switching = f.store.getState().setTarget(); });
+    expect(f.store.getState().pendingNote).toBeNull();
+    await act(async () => { writing.resume(); await Promise.all([saving, switching]); });
+    expect(put).toHaveBeenCalledOnce();
+    expect([...f.records.values()]).toMatchObject([{
+      content: "original scope", scope: JSON.stringify(["programming", "quick-new"]),
+    }]);
+    expect(f.store.getState().recoveryDrafts).toEqual([]);
+    expect(f.container.textContent).not.toContain("original scope");
+  } finally { writing.resume(); f.gate.resume(); f.store.getState().destroy(); }
+});
+
+it("does not mistake a new note arriving in a list refresh for a pre-existing note", async () => {
+  const f = await setup();
+  try {
+    const blank = { ...f.original, id: "just-created", content: "", tags: [] };
+    f.create.mockImplementationOnce(async () => {
+      await f.gate.done;
+      const snapshot = f.store.getState().snapshot;
+      f.store.setState({ snapshot: { ...snapshot, notes: [blank, ...snapshot.notes] } });
+      return { note: blank };
+    });
+    f.begin();
+    fireEvent.change(f.body(), { target: { value: "early draft" } });
+    await f.finish();
+    expect(f.store.getState().selectedNote?.id).toBe(blank.id);
+    expect(f.body().value).toBe("early draft");
+    expect(f.store.getState().pendingNote).toBeNull();
   } finally { f.gate.resume(); f.store.getState().destroy(); }
 });
