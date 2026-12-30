@@ -12,13 +12,13 @@ import { revealNotebook } from "./notebook-tree";
 import { createEditorMutations } from "./editor-mutations";
 import { createEditorNavigation } from "./editor-navigation";
 import { createNewNoteAction, type NewNoteCaret, type PendingNote } from "./new-note";
-import { createNoteEditorSave, editorFingerprint } from "./editor-save";
+import { autosavePaused, createNoteEditorSave, editorFingerprint } from "./editor-save";
 import { NoteFieldError, noteFieldIssue, NoteSizeError } from "./note-text";
 import { createEditorTransition } from "./editor-transition";
 import { notesImportError } from "./import-errors";
 import { linkLookup } from "./note-link-targets";
 import { createNoteRelationships, watchNoteRelationshipSelection } from "./note-relationships";
-import { isMissingNoteError, matchesNoteReference } from "./note-reference";
+import { matchesNoteReference } from "./note-reference";
 import { createNoteShortcuts, type NoteShortcutState } from "./note-shortcuts";
 import { createNoteTransfers } from "./note-transfer";
 import {
@@ -743,7 +743,7 @@ export function createNotesStore(options: NotesStoreOptions) {
 
     scheduleAutosave() {
       if (autosaveTimer) clearTimeout(autosaveTimer);
-      if (get().editorCopyPaused || isMissingNoteError(get().editorConflict)) return;
+      if (autosavePaused(get())) return;
       autosaveTimer = setTimeout(() => void get().saveEditor(true), AUTOSAVE_DELAY_MS);
     },
 

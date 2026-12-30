@@ -1,5 +1,5 @@
 import { t } from "@zicode/studio-sdk";
-import { editorFingerprint, missingNoteConflict } from "./editor-save";
+import { editorFingerprint, missingNoteConflict, UnverifiedNoteSave } from "./editor-save";
 import { isMissingNoteError, matchesNoteReference } from "./note-reference";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
@@ -78,9 +78,11 @@ export function createEditorConflict({ get, set, gateway, capture, waitForSave, 
         void get().loadBacklinks(response.note);
         notify(t("Saved version loaded. Your edits are kept in Local note recovery."));
       } catch (error) {
-        if (current()) set({
+        if (!current()) return;
+        const Failure = before.editorConflict instanceof UnverifiedNoteSave ? UnverifiedNoteSave : Error;
+        set({
           editorConflict: missingNoteConflict(error) ??
-            new Error(t("Could not reload this note safely. Your edits are still in the editor. Retry or download your draft.")),
+            new Failure(t("Could not reload this note safely. Your edits are still in the editor. Retry or download your draft.")),
         });
       } finally {
         if (scope.isCurrent()) set({ editorLocked: false, saveDisabled: !get().dirty });

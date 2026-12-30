@@ -1,9 +1,16 @@
 import { t } from "@zicode/studio-sdk";
-import { isMissingNoteError } from "./note-reference";
+import { isMissingNoteError, matchesWrittenNote } from "./note-reference";
 import { noteFieldIssue } from "./note-text";
 import { conversationNoteTitle, DEFAULT_NOTE_ICON } from "./notesLogic";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
+
+export class UnverifiedNoteSave extends Error {}
+
+export function autosavePaused(state: NotesState) {
+  return state.editorCopyPaused || isMissingNoteError(state.editorConflict) ||
+    state.editorConflict instanceof UnverifiedNoteSave;
+}
 
 export function missingNoteConflict(error: unknown) {
   if (!isMissingNoteError(error)) return null;
@@ -74,6 +81,13 @@ export function createNoteEditorSave({
         tags: [...draft.draftTags],
       });
       if (!sameEditor()) return;
+      if (!matchesWrittenNote(response?.note, note.notebookId, draft.draftContent) || response.note.id !== note.id) {
+        set({
+          editorConflict: new UnverifiedNoteSave(t("Could not verify the saved note. Autosave is paused. Reload the saved version to keep your edits in Local note recovery.")),
+          dirty: true, saveState: "failed", error: null,
+        });
+        return;
+      }
       // A save started before "Save as new note" cannot confirm that copy
       // or resume automatic writes on its behalf, even for identical text.
       const copyStarted = !draft.editorCopyPaused && get().editorCopyPaused;
@@ -119,7 +133,7 @@ export function createNoteEditorSave({
     // Wait for writes to this workspace, not unrelated workspaces.
     while (scope.isCurrent() && pending.has(key)) await pending.get(key);
     if (!scope.isCurrent() || get().editorLocked ||
-        (silent && (get().editorCopyPaused || isMissingNoteError(get().editorConflict)))) return;
+        (silent && autosavePaused(get()))) return;
     const operation = perform(silent, scope);
     pending.set(key, operation);
     try {
