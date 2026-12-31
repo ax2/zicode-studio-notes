@@ -3,6 +3,7 @@ export default {
   "Could not confirm leaving. Your unsaved settings are kept.": "无法确认离开，已保留未保存的设置。",
   "Select a version to preview": "选择要预览的版本",
   "Choose an option": "请选择处理方式",
+  "Close the review to sync.": "关闭冲突比较后可同步。",
   "A new code will replace the unsaved recovery code in this form. Keep a copy of the current code before continuing.": "新码会替换表单中尚未保存的恢复码。请先妥善保管当前恢复码。",
   "Confirm replacement": "确认替换",
   "The conflict count does not match the list. Refresh sync status before reviewing your choices.": "同步任务与列表的冲突数量不一致。请先刷新同步状态，再核对选择。",

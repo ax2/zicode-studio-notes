@@ -458,6 +458,118 @@ async function openReview(read: () => Promise<unknown>) {
   return { view, invoke, picker, panel };
 }
 
+it.each([
+  { revision: "other" },
+  { connection: { ...connection, endpoint: "https://other.invalid/" } },
+  { connection: { ...connection, username: "other" } },
+  { connection: { ...connection, vaultId: "other" } },
+])("does not revive an old sync confirmation when %j changes and returns", async changed => {
+  const invoke = vi.fn().mockResolvedValue(idle);
+  const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);
+  await view.findByText(notesSyncMessages.idle);
+  fireEvent.click(view.getByText("Sync now"));
+  expect(view.getByText("Confirm and sync")).toBeTruthy();
+  view.rerender(<NotesSyncRunControl {...base} {...changed} invoke={invoke} />);
+  view.rerender(<NotesSyncRunControl {...base} invoke={invoke} />);
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it.each(["another run", "read failure"])("retires the sync confirmation across a status refresh with %s", async reason => {
+  const invoke = vi.fn().mockResolvedValueOnce(idle);
+  if (reason === "another run") invoke.mockResolvedValueOnce(conflictRun);
+  else invoke.mockRejectedValueOnce(Error("offline"));
+  invoke.mockResolvedValue(idle);
+  const view = render(<NotesSyncRunControl {...base} invoke={invoke} />);
+  await view.findByText(notesSyncMessages.idle);
+  fireEvent.click(view.getByText("Sync now"));
+  const refresh = view.getByText("Refresh sync status");
+  await act(async () => { fireEvent.click(refresh); });
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  await act(async () => { fireEvent.click(refresh); });
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "status", "status"]);
+});
+
+it("retires the sync confirmation on opening conflict review and requires a fresh one on close", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(conflictRun).mockResolvedValueOnce(fixture.responses.list)
+    .mockResolvedValueOnce(running);
+  const view = render(<NotesSyncRunControl {...base} revision={fixture.requests.list.revision} invoke={invoke} />);
+  const resolve = await view.findByText("Resolve sync conflicts");
+  fireEvent.click(view.getByText("Sync now"));
+  expect(view.getByText("Confirm and sync")).toBeTruthy();
+  fireEvent.click(resolve);
+  await view.findByRole("combobox");
+  expect(view.getByText("Sync now").matches(":disabled")).toBe(true);
+  expect(view.getByText("Refresh sync status").matches(":disabled")).toBe(false);
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  fireEvent.click(view.getByText("Close conflict review"));
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  fireEvent.click(view.getByText("Sync now"));
+  fireEvent.click(view.getByText("Confirm and sync"));
+  await view.findByText(notesSyncMessages.running);
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "list", "start"]);
+});
+
+it("protects the open conflict review from a second manual sync during a local write", async () => {
+  const pending = deferred();
+  const invoke = vi.fn().mockResolvedValueOnce(conflictRun).mockResolvedValueOnce(fixture.responses.list)
+    .mockReturnValueOnce(pending.promise).mockResolvedValue({ ...idle, runId: conflictRun.runId, state: "resolvedLocally" });
+  const view = render(<NotesSyncRunControl {...base} revision={fixture.requests.list.revision} invoke={invoke} />);
+  fireEvent.click(await view.findByText("Resolve sync conflicts"));
+  const picker = await view.findByRole("combobox") as HTMLSelectElement;
+  fireEvent.change(picker, { target: { value: "both" } });
+  fireEvent.click(view.getByText("Review choices"));
+  fireEvent.click(view.getByText("Confirm and save locally"));
+  await view.findByText("Saving conflict choices…");
+  const sync = view.getByText("Sync now") as HTMLButtonElement;
+  fireEvent.click(sync);
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  expect(sync.disabled).toBe(true);
+  expect(picker.value).toBe("both");
+  await act(async () => { pending.resolve(fixture.responses.apply); });
+  await view.findByText(notesSyncMessages.resolvedLocally);
+  expect(sync.disabled).toBe(false);
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "list", "apply", "status"]);
+});
+
+it("keeps confirmation on an equivalent rerender but drops it on a host status refresh", async () => {
+  const invoke = vi.fn().mockResolvedValue(idle);
+  const panel = () => <NotesSyncRunControl {...base} connection={{ ...connection }} invoke={invoke} />;
+  const view = render(panel());
+  await view.findByText(notesSyncMessages.idle);
+  fireEvent.click(view.getByText("Sync now"));
+  view.rerender(panel());
+  expect(view.getByText("Confirm and sync")).toBeTruthy();
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent("notes-sync-running", {
+      detail: { workspaceId: base.workspaceId, sceneId: "programming" },
+    }));
+  });
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "status"]);
+});
+
+it("keeps sync paused after a lost local receipt until the review closes", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(conflictRun).mockResolvedValueOnce(fixture.responses.list)
+    .mockRejectedValueOnce(Error("lost receipt")).mockResolvedValue(conflictRun);
+  const view = render(<NotesSyncRunControl {...base} revision={fixture.requests.list.revision} invoke={invoke} />);
+  fireEvent.click(await view.findByText("Resolve sync conflicts"));
+  const picker = await view.findByRole("combobox") as HTMLSelectElement;
+  fireEvent.change(picker, { target: { value: "local" } });
+  fireEvent.click(view.getByText("Review choices"));
+  fireEvent.click(view.getByText("Confirm and save locally"));
+  await view.findByText(/local save result could not be confirmed/);
+  expect(picker.value).toBe("local");
+  expect(view.getByText("Sync now").matches(":disabled")).toBe(true);
+  expect(view.getByText("Close the review to sync.")).toBeTruthy();
+  fireEvent.click(view.getByText("Close conflict review"));
+  expect(view.getByText("Sync now").matches(":disabled")).toBe(false);
+  expect(view.queryByText("Confirm and sync")).toBeNull();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "list", "apply", "status"]);
+});
+
 it("does not confirm a partial review when the task reports more conflicts than the list", async () => {
   const { view, invoke, picker } = await openReview(async () => ({ ...conflictRun, conflictCount: 2 }));
   expect(picker.matches(":disabled")).toBe(true);

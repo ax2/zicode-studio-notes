@@ -66,6 +66,8 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
   });
 
   const readStatus = useCallback(async () => {
+    // A refresh may discover another run or a local resolution awaiting upload.
+    setConfirmation(null);
     if (!native || !workspaceId || !current()) {
       setError(t("Workspace or scene changed. Refresh cloud sync settings.")); return;
     }
@@ -73,7 +75,7 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
     setBusy("status"); setError("");
     try {
       const value = parseNotesSyncRunStatus(await native("notes_sync_task", { request: { kind: "status", workspaceId, sceneId } }));
-      if (generation.current === epoch && version === requestVersion.current && current()) { setStatus(value); if (value.running) setConfirmation(null); }
+      if (generation.current === epoch && version === requestVersion.current && current()) setStatus(value);
     } catch {
       if (generation.current === epoch && version === requestVersion.current) setError(t("Could not read sync status. Refresh sync status to try again."));
     } finally {
@@ -99,7 +101,10 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
     () => current() && busy !== "start" && busy !== "cancel" ? workspaceId : undefined,
     readStatus,
   ), [busy, current, readStatus, workspaceId]);
-  useEffect(() => { if (!ready) setConfirmation(null); }, [ready]);
+  // Once the destination changes, returning to the old values cannot revive consent.
+  useLayoutEffect(() => {
+    setConfirmation(null);
+  }, [ready, workspaceId, sceneId, revision, connection.endpoint, connection.username, connection.vaultId]);
   useEffect(() => {
     if (!status?.running || busy || error) return;
     const timer = setTimeout(() => { void readStatus(); }, 750);
@@ -113,7 +118,8 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
   const currentState = staleRetry ? "idle" : status?.state;
   const retrySeconds = useRetrySeconds(currentState === "rateLimited" ? status?.retryAtUnixSeconds : undefined);
   const retryBlocked = retrySeconds !== undefined && retrySeconds > 0 && status?.retryRevision === revision;
-  const startAllowed = ready && native && revision && status && !status.running && !busy && !error && !retryBlocked && current();
+  const reviewing = reviewKey !== null && openReview === reviewKey;
+  const startAllowed = ready && native && revision && status && !status.running && !busy && !error && !retryBlocked && !reviewing && current();
   const cancelAllowed = status?.running && status.runId && !error && current()
     && busy !== "start" && busy !== "cancel";
   const unconfirmedAction = unconfirmed && status?.runId === unconfirmed.runId && status.running === unconfirmed.running;
@@ -185,6 +191,7 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
         if (startAllowed && workspaceId && revision) setConfirmation({ workspaceId, sceneId, revision, ...connection });
       }}>{t("Sync now")}</button>}
     <button type="button" className="ui-button ui-button--secondary" disabled={Boolean(busy)} onClick={() => void refresh()}>{t("Refresh sync status")}</button>
+    {reviewing && <p className="ui-muted">{t("Close the review to sync.")}</p>}
     {localProof && proofIsCurrent && <div role="status">
       {status?.state !== "resolvedLocally" && <p>{t("Conflict choices are saved on this device and are waiting to upload. Use Sync now to upload them.")}</p>}
       <p>{t("Conflict copies: {notes} notes in {notebooks} notebooks.").replace("{notes}", String(localProof.copiedNotes)).replace("{notebooks}", String(localProof.copiedNotebooks))}</p>
@@ -192,11 +199,18 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
     </div>}
     {(proofIsCurrent || status?.state === "resolvedLocally") && <button type="button" className="ui-button ui-button--secondary" disabled={!current()} onClick={() => { if (workspaceId && current()) notifyNotesSyncLocalChange(workspaceId); }}>{t("Refresh notes list")}</button>}
     {reviewScope && native && !proofIsCurrent && <>
-      <button type="button" className="ui-button ui-button--secondary" disabled={!ready || !reviewAvailable} onClick={() => setOpenReview(reviewKey)}>{t("Resolve sync conflicts")}</button>
-      {openReview === reviewKey && <NotesSyncConflictsReview key={reviewKey}
+      <button type="button" className="ui-button ui-button--secondary" aria-expanded={reviewing}
+        disabled={!ready || !reviewAvailable || reviewing} onClick={() => {
+          setConfirmation(null);
+          setOpenReview(reviewKey);
+        }}>{t("Resolve sync conflicts")}</button>
+      {reviewing && <NotesSyncConflictsReview key={reviewKey}
         scope={reviewScope} enabled={ready} statusAvailable={reviewAvailable} expectedTotal={status?.conflictCount}
         current={current} invoke={native} libraryId={connection.vaultId}
-        onClose={() => setOpenReview(null)} onApplied={setLocalProof} />}
+        onClose={() => setOpenReview(null)} onApplied={result => {
+          setOpenReview(null);
+          setLocalProof(result);
+        }} />}
     </>}
     {confirmation && ready && matchesConfirmation() && !status?.running && !retryBlocked && <div className="ui-panel">
       <p>{t("Sync saved notes with this WebDAV destination?")}</p>
