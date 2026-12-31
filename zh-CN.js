@@ -1,4 +1,6 @@
 export default {
+  "A new code will replace the unsaved recovery code in this form. Keep a copy of the current code before continuing.": "新码会替换表单中尚未保存的恢复码。请先妥善保管当前恢复码。",
+  "Confirm replacement": "确认替换",
   "The conflict count does not match the list. Refresh sync status before reviewing your choices.": "同步任务与列表的冲突数量不一致。请先刷新同步状态，再核对选择。",
   "Saving draft…": "正在保留草稿…",
   "Could not keep this draft locally. Your text is still here. Retry or copy it before leaving.": "未能保留到本地草稿。文字仍在编辑器中，请重试或先复制再离开。",

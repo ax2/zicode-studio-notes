@@ -46,6 +46,104 @@ it("generates only on explicit request and keeps a new recovery code masked unti
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("masks a newly generated code even if the empty field was visible", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(empty).mockResolvedValueOnce({ recoveryCode });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  const reveal = view.getByLabelText("Show recovery code") as HTMLInputElement;
+  fireEvent.click(reveal);
+  fireEvent.click(view.getByText("Create recovery code"));
+  const input = await view.findByDisplayValue(recoveryCode) as HTMLInputElement;
+  expect(input.type).toBe("password");
+  expect(reveal.checked).toBe(false);
+});
+
+it("requires confirmation before replacing input and lets the user cancel without calling the host", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(empty).mockResolvedValueOnce({ recoveryCode });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  const input = view.getByLabelText("Recovery code") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "sample-input" } });
+  fireEvent.click(view.getByLabelText("Show recovery code"));
+  fireEvent.click(view.getByText("Create recovery code"));
+  expect(invoke).toHaveBeenCalledOnce();
+  fireEvent.click(view.getByText("Cancel"));
+  expect(input.value).toBe("sample-input");
+  expect(input.type).toBe("text");
+  expect(view.queryByText("Confirm replacement")).toBeNull();
+  fireEvent.click(view.getByText("Create recovery code"));
+  fireEvent.click(view.getByText("Confirm replacement"));
+  await waitFor(() => expect(input.value).toBe(recoveryCode));
+  expect(input.type).toBe("password");
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenLastCalledWith("notes_sync_settings", {
+    request: { kind: "newRecoveryCode", workspaceId: "workspace-a" },
+  });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("protects an unsaved generated code from another click and invalidates confirmation on edits", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(empty).mockResolvedValue({ recoveryCode });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  fireEvent.click(view.getByText("Create recovery code"));
+  const input = await view.findByDisplayValue(recoveryCode);
+  fireEvent.click(view.getByText("Create recovery code"));
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(view.getByText("Confirm replacement")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "different-input" } });
+  expect(view.queryByText("Confirm replacement")).toBeNull();
+  fireEvent.click(view.getByText("Create recovery code"));
+  expect(view.getByText("Confirm replacement")).toBeTruthy();
+  fireEvent.change(view.getByLabelText("WebDAV address"), { target: { value: connection.endpoint } });
+  expect(view.queryByText("Confirm replacement")).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the original on generation failure and requires another confirmation to retry", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(empty).mockRejectedValueOnce(Error("host failure"))
+    .mockResolvedValueOnce({ recoveryCode });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  const input = view.getByLabelText("Recovery code") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "sample-input" } });
+  fireEvent.click(view.getByLabelText("Show recovery code"));
+  fireEvent.click(view.getByText("Create recovery code"));
+  fireEvent.submit(view.container.querySelector("form")!);
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(view.getByRole("alert").textContent).not.toContain(input.value);
+  fireEvent.click(view.getByText("Confirm replacement"));
+  await view.findByText("Could not read or save cloud sync settings.");
+  expect(input.value).toBe("sample-input");
+  expect(input.type).toBe("text");
+  fireEvent.click(view.getByText("Create recovery code"));
+  expect(invoke).toHaveBeenCalledTimes(2);
+  fireEvent.click(view.getByText("Confirm replacement"));
+  await waitFor(() => expect(input.value).toBe(recoveryCode));
+  expect(input.type).toBe("password");
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "newRecoveryCode", "newRecoveryCode"]);
+});
+
+it("drops the pending replacement when a workspace changes before confirmation", async () => {
+  let id = "workspace-a";
+  const getWorkspaceId = () => id;
+  const invoke = vi.fn().mockResolvedValue(empty);
+  const view = render(<NotesSyncTab getWorkspaceId={getWorkspaceId} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  const input = view.getByLabelText("Recovery code") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "sample-input" } });
+  fireEvent.click(view.getByText("Create recovery code"));
+  id = "workspace-b";
+  fireEvent.click(view.getByText("Confirm replacement"));
+  await view.findByText("Cloud sync is not configured.");
+  expect(input.value).toBe("");
+  expect(view.queryByText("Confirm replacement")).toBeNull();
+  expect(invoke.mock.calls.map(([, args]) => args.request)).toEqual([
+    { kind: "status", workspaceId: "workspace-a" },
+    { kind: "status", workspaceId: "workspace-b" },
+  ]);
+});
+
 it("keeps the draft and reveal state on cancel, then reloads only after confirmation", async () => {
   const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   vi.stubGlobal("confirm", confirm);
@@ -326,6 +424,7 @@ it.each(["Save cloud sync settings", "Create recovery code"])("keeps input when 
   await view.findByText("Cloud sync is not configured.");
   fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
   fireEvent.click(view.getByText(button));
+  if (button === "Create recovery code") fireEvent.click(view.getByText("Confirm replacement"));
   await view.findByText(button === "Save cloud sync settings"
     ? "Could not verify the saved sync destination. Refresh settings before continuing."
     : "Could not read or save cloud sync settings.");
