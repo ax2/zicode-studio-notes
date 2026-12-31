@@ -68,3 +68,23 @@ it("can exit a failed import preview without committing the selected file", asyn
     store.getState().destroy();
   }
 });
+
+it("keeps attachment selection and upload out of isolated sessions", async () => {
+  const gateway = createGateway(false);
+  const upload = vi.spyOn(gateway, "uploadAttachment");
+  const chooseFile = vi.fn(), notify = vi.fn();
+  const store = createNotesStore({ isolated: true, gateway, getTarget: () => scope, chooseFile, notify });
+  try {
+    await store.getState().load();
+    await store.getState().selectNote(store.getState().snapshot.notes[0]);
+    const original = store.getState().draftContent;
+    await store.getState().attachFile();
+    await store.getState().attachFile(new File(["sample"], "sample.txt"));
+    expect(chooseFile).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(t("Requires Studio Desktop"));
+    expect(store.getState().draftContent).toBe(original);
+  } finally {
+    store.getState().destroy();
+  }
+});
