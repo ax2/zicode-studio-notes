@@ -11,6 +11,8 @@ export default {
   "Could not keep this draft locally. Your text is still here. Retry or copy it before leaving.": "未能保留到本地草稿。文字仍在编辑器中，请重试或先复制再离开。",
   "Could not verify the new note. Check the destination notebook before trying again.": "无法核实新笔记，请先检查目标笔记本再重试。",
   "Could not verify the saved note. Autosave is paused. Reload the saved version to keep your edits in Local note recovery.": "无法核实保存结果，已暂停自动保存。加载已保存版本时，当前编辑会保留在「本地笔记恢复」中。",
+  "Could not restore the selected settings on this device.": "无法在本机恢复所选配置。",
+  "Restoring these settings on this device…": "正在本机恢复所选配置…",
   "Could not verify the saved sync destination. Refresh settings before continuing.": "无法核实保存后的同步目标。请刷新设置后再继续。",
   "Deleted or missing versions selected: {count}": "所选版本中有 {count} 项已删除或不存在",
   "Local version is deleted.": "本机版本已删除。",

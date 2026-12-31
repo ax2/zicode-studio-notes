@@ -94,15 +94,16 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   const [password, setPassword] = useState(""), [recovery, setRecovery] = useState("");
   const [showRecovery, setShowRecovery] = useState(false), [busy, setBusy] = useState(false);
   const [replacingCode, setReplacingCode] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; restore?: boolean } | null>(null);
   const receiptAlert = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => { if (unverified) receiptAlert.current?.focus(); }, [unverified]);
+  useLayoutEffect(() => { if (unverified || error?.restore) receiptAlert.current?.focus(); }, [unverified, error]);
   const generation = useRef(0);
   const confirmingDiscard = useRef<symbol | null>(null);
   const resetSecrets = useCallback(() => { setPassword(""); setRecovery(""); setShowRecovery(false); setReplacingCode(false); }, []);
-  const fail = useCallback((value: unknown) => {
+  const fail = useCallback((value: unknown, restore = false) => {
     const code = String(value).replace(/^Error: /, "");
-    setError(t(Object.hasOwn(errors, code) ? errors[code] : "Could not read or save cloud sync settings."));
+    const fallback = restore ? "Could not restore the selected settings on this device." : "Could not read or save cloud sync settings.";
+    setError({ message: Object.hasOwn(errors, code) ? errors[code] : fallback, restore });
   }, []);
   const accept = useCallback((status: Status, saving = false) => {
     setStatus({ workspaceId, status });
@@ -124,7 +125,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     setStatus(null);
     setUnverified(false);
     setConnection({ endpoint: "", username: "", vaultId: "" });
-    setError("");
+    setError(null);
     if (!native || !workspaceId) {
       setBusy(false);
       fail("notes_sync_workspace_unavailable");
@@ -162,7 +163,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
       setReplacingCode(false);
     }
     const request = ++generation.current;
-    setBusy(true); setError("");
+    setBusy(true); setError(null);
     try {
       const settings = { expectedRevision: status.revision, connection: { ...connection }, password: password || null, recoveryCode: recovery || null };
       const value = await native("notes_sync_settings", { request: { kind, workspaceId, ...(kind === "save" ? { settings } : {}), ...(target ? { revision: target.revision, expectedRevision: status.revision } : {}) } });
@@ -176,7 +177,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
         else {
           setShowRecovery(false);
           setUnverified(true);
-          setError(t("Could not verify the saved sync destination. Refresh settings before continuing."));
+          setError({ message: "Could not verify the saved sync destination. Refresh settings before continuing." });
         }
       } else {
         const code = (value as { recoveryCode?: unknown } | null)?.recoveryCode;
@@ -185,7 +186,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
         setRecovery(code);
       }
     } catch (error) {
-      if (generation.current === request && workspaceId === currentWorkspace()) fail(error);
+      if (generation.current === request && workspaceId === currentWorkspace()) fail(error, kind === "restore");
     } finally {
       if (generation.current === request) {
         if (workspaceId !== currentWorkspace()) reload();
@@ -214,9 +215,9 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     } catch {
       if (confirmingDiscard.current !== request) return false;
       if (workspaceId !== currentWorkspace()) return reason === "refresh";
-      setError(reason === "leave"
-        ? t("Could not confirm leaving. Your unsaved settings are kept.")
-        : t("Could not confirm the refresh. Your unsaved settings are kept."));
+      setError({ message: reason === "leave"
+        ? "Could not confirm leaving. Your unsaved settings are kept."
+        : "Could not confirm the refresh. Your unsaved settings are kept." });
       return false;
     } finally {
       if (confirmingDiscard.current === request) confirmingDiscard.current = null;
@@ -247,9 +248,9 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
     <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>
     {!unverified && <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
-    <p role="status">{t(busy ? "Loading…" : message)}</p>
+    {!error?.restore && <p role="status">{t(busy ? "Loading…" : message)}</p>}
     {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
-    {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
+    {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{t(error.message)}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>
       <fieldset disabled={disabled} onChange={() => {
         confirmingDiscard.current = null;
@@ -286,7 +287,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => void refreshSettings()}>{t("Refresh")}</button>
     {status?.revision && workspaceId && native && <NotesSyncHistory key={status.revision} workspace={workspaceId}
       current={status.connection} invoke={native} disabled={disabled || Boolean(dirty)}
-      restore={target => void action("restore", target)} />}
+      restore={target => action("restore", target)} />}
     {status?.syncAvailable && <NotesSyncRunControl workspaceId={workspaceId} sceneId={scene} revision={status.revision} connection={status.connection}
       ready={status.state === "configured" && !disabled && !dirty} getWorkspaceId={currentWorkspace} getSceneId={getSceneId} onRefreshSettings={refreshScope} invoke={native} />}
     {status?.syncAvailable && status.revision && workspaceId && native && <NotesSyncSchedule

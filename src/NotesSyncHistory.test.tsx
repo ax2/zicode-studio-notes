@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { setLocale } from "@zicode/studio-sdk";
 import { loadNotesSyncTab } from "./index";
@@ -42,6 +42,96 @@ it("previews the exact destination, blocks dirty edits and only restores the sel
     ["notes_sync_settings", { kind: "history", workspaceId: "one" }],
     ["notes_sync_settings", { kind: "restore", workspaceId: "one", expectedRevision: "current", revision: "old" }],
   ]);
+});
+
+const alternate = { ...archived, revision: "other", connection: { ...target, vaultId: "alternate-vault" } };
+const restored = { ...status, connection: target, revision: "restored" };
+
+async function pendingRestore() {
+  setLocale("en");
+  let resolve!: (value: unknown) => void, reject!: (reason: Error) => void;
+  const response = new Promise<unknown>((done, fail) => { resolve = done; reject = fail; });
+  const invoke = vi.fn().mockResolvedValueOnce(status).mockResolvedValueOnce([archived, alternate])
+    .mockReturnValueOnce(response);
+  const view = render(<NotesSyncTab getWorkspaceId={() => "one"} invoke={invoke} />);
+  const toggle = await view.findByRole("button", { name: "Sync settings history" }) as HTMLButtonElement;
+  fireEvent.click(toggle);
+  const selector = await view.findByRole("combobox") as HTMLSelectElement;
+  fireEvent.change(selector, { target: { value: "old" } });
+  const confirm = view.getByText("Confirm local restore") as HTMLButtonElement;
+  const cancel = view.getByText("Cancel") as HTMLButtonElement;
+  fireEvent.click(confirm);
+  return { invoke, view, toggle, selector, cancel, confirm, resolve, reject };
+}
+
+it("keeps the submitted version visible until its restore receipt arrives", async () => {
+  const { invoke, view, toggle, selector, cancel, confirm, resolve } = await pendingRestore();
+  expect([toggle, selector, cancel, confirm].every(control => control.disabled)).toBe(true);
+  expect(view.getByText("Restoring these settings on this device…").getAttribute("role")).toBe("status");
+  fireEvent.change(selector, { target: { value: "other" } });
+  for (const button of [cancel, toggle, confirm]) fireEvent.click(button);
+  expect(selector.value).toBe("old");
+  expect(view.getByRole("cell", { name: target.vaultId })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledTimes(3);
+  expect(invoke.mock.lastCall?.[1].request).toEqual({ kind: "restore", workspaceId: "one", expectedRevision: "current", revision: "old" });
+  setLocale("zh-CN");
+  view.rerender(<NotesSyncTab getWorkspaceId={() => "one"} invoke={invoke} />);
+  expect(view.getByText("正在本机恢复所选配置…")).toBeTruthy();
+  expect(selector.disabled).toBe(true);
+  await act(async () => resolve(restored));
+  expect(view.getByDisplayValue(target.vaultId)).toBeTruthy();
+  expect(view.queryByText("正在本机恢复所选配置…")).toBeNull();
+  expect(view.queryByRole("combobox")).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(3);
+});
+
+it("unlocks the original preview on failure and permits cancelling, switching and retrying", async () => {
+  const { invoke, view, toggle, selector, cancel, confirm, reject } = await pendingRestore();
+  await act(async () => reject(Error("failed")));
+  expect(view.getByRole("alert").textContent).toBe("Could not restore the selected settings on this device.");
+  expect(view.queryByText(/credentials are saved/)).toBeNull();
+  expect(document.activeElement).toBe(view.getByRole("alert"));
+  expect([toggle, selector, cancel, confirm].every(control => !control.disabled)).toBe(true);
+  expect(view.queryByText("Restoring these settings on this device…")).toBeNull();
+  expect(selector.value).toBe("old");
+  fireEvent.click(cancel);
+  expect(selector.value).toBe("");
+  fireEvent.change(selector, { target: { value: "other" } });
+  invoke.mockResolvedValueOnce({ ...restored, connection: alternate.connection });
+  fireEvent.click(view.getByText("Confirm local restore"));
+  await view.findByDisplayValue(alternate.connection.vaultId);
+  expect(view.getByText("Configuration and credentials are saved. Sync has not started.")).toBeTruthy();
+  expect(invoke.mock.calls.map(([, args]) => args.request.revision)).toEqual([undefined, undefined, "old", "other"]);
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+it("preserves the host's reason for rejecting a restore without showing an earlier success", async () => {
+  const { view, reject, invoke } = await pendingRestore();
+  await act(async () => reject(Error("notes_sync_settings_changed")));
+  expect(view.getByRole("alert").textContent).toBe("Cloud sync settings changed elsewhere. Refresh before saving again.");
+  expect(view.queryByText(/credentials are saved/)).toBeNull();
+  expect(view.getByDisplayValue(current.vaultId)).toBeTruthy();
+  setLocale("zh-CN");
+  view.rerender(<NotesSyncTab getWorkspaceId={() => "one"} invoke={invoke} />);
+  expect(view.getByRole("alert").textContent).toBe("同步配置已被其他窗口修改，请刷新后再保存。");
+  expect(invoke).toHaveBeenCalledTimes(3);
+});
+
+it("does not lock or replace another workspace's selection when the original restore finishes", async () => {
+  const { invoke, view, resolve } = await pendingRestore();
+  invoke.mockResolvedValueOnce({ ...status, connection: { ...current, vaultId: "second" } })
+    .mockResolvedValueOnce([alternate]);
+  view.rerender(<NotesSyncTab getWorkspaceId={() => "two"} invoke={invoke} />);
+  await view.findByDisplayValue("second");
+  fireEvent.click(view.getByText("Sync settings history"));
+  const selector = await view.findByRole("combobox") as HTMLSelectElement;
+  fireEvent.change(selector, { target: { value: "other" } });
+  await act(async () => resolve(restored));
+  expect(view.getByDisplayValue("second")).toBeTruthy();
+  expect(view.getByRole("cell", { name: alternate.connection.vaultId })).toBeTruthy();
+  expect(selector.disabled).toBe(false);
+  expect((view.getByText("Confirm local restore") as HTMLButtonElement).disabled).toBe(false);
+  expect(invoke).toHaveBeenCalledTimes(5);
 });
 
 it.each([
