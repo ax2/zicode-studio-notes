@@ -105,6 +105,21 @@ export function NotePreview({
     return keepReadingPosition(article, pane);
   }, [articleRef, content, pane]);
 
+  // Translate generated labels in place so switching languages preserves
+  // the selection and never translates matching words from the note.
+  useLayoutEffect(() => {
+    const article = articleRef.current;
+    if (!article || !store.getState().isolated) return;
+    let headingChanged = false;
+    for (const label of article.querySelectorAll<HTMLElement>("[data-notes-notice]")) {
+      const text = t(label.dataset.notesNotice!, locale);
+      if (label.textContent === text) continue;
+      label.textContent = text;
+      if (label.closest("h1,h2,h3")) headingChanged = true;
+    }
+    if (headingChanged) setOutline(buildHeadingOutline(article, `note-h-${previewId}-`));
+  }, [articleRef, locale, previewId, store]);
+
   return (
     <div className="notes-preview-wrap">
       {outline.length > 0 && (
@@ -145,15 +160,30 @@ export function NotePreview({
 function renderIsolated(article: HTMLElement, html: string) {
   // An inert fragment prevents Joplin resource IDs and relative file paths
   // from turning into requests against the development server.
+  function notice(message: string) {
+    const label = document.createElement("span");
+    label.dataset.notesNotice = message;
+    label.textContent = t(message);
+    return label;
+  }
   const template = document.createElement("template");
   template.innerHTML = html;
   for (const image of template.content.querySelectorAll("img")) {
     if (image.getAttribute("src")?.startsWith("data:image/")) continue;
     const label = image.alt ? image.alt + " · " : "";
-    image.replaceWith("[" + label + t("Image not imported") + "]");
+    image.replaceWith("[" + label, notice("Image not imported"), "]");
   }
-  for (const link of template.content.querySelectorAll('a[href^=":/"], a[href^="/attachments/"]'))
-    link.replaceWith(link.textContent + " · " + t("Link unavailable"));
+  for (const link of template.content.querySelectorAll("a[href]")) {
+    // Read the raw destination. Resolving it against the app would turn a
+    // missing document into a link to the local server. Drive letters look
+    // like schemes to URL parsers, and note titles can contain spaces.
+    const href = link.getAttribute("href") ?? "";
+    if (href.startsWith("zicode-note://")) continue;
+    const address = href.startsWith("//") ? "https:" + href : href;
+    // A same-scheme reference like http:ticket.md is still relative in a browser.
+    if (!/^(?:file:|[a-z]:|https?:(?!\/\/))/i.test(address) && URL.canParse(address)) continue;
+    link.replaceWith(...link.childNodes, " · ", notice("Link unavailable"));
+  }
   article.replaceChildren(template.content);
 }
 
