@@ -52,7 +52,22 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
     }
   });
   const getWorkspaceId = () => options.getTarget?.()?.workspaceId;
-  const refreshSyncedNotes = () => store.getState().load({ preserveSelection: true, refreshOpenNote: true });
+  let stopDeferredRefresh: (() => void) | undefined;
+  const refreshSyncedNotes = async () => {
+    const state = store.getState();
+    if (!state.transferBusy) return state.load({ preserveSelection: true, refreshOpenNote: true });
+    // Coalesce host notifications without superseding the import's own reread.
+    if (stopDeferredRefresh) return;
+    const workspace = getWorkspaceId(), scene = state.getSceneId();
+    stopDeferredRefresh = store.subscribe(next => {
+      if (next.transferBusy) return;
+      stopDeferredRefresh?.();
+      stopDeferredRefresh = undefined;
+      if (workspace === getWorkspaceId() && scene === next.getSceneId()) {
+        void next.load({ preserveSelection: true, refreshOpenNote: true });
+      }
+    });
+  };
   const stopSyncRefresh = watchNotesSyncLocalChanges(getWorkspaceId, refreshSyncedNotes);
   // Only pulse the native scheduler. It owns consent, deadlines and deduplication.
   let ticking = false;
@@ -101,6 +116,7 @@ export function setupNotesApp(options: NotesAppOptions): NotesAppHandle | null {
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", pulse);
       stopSyncRefresh();
+      stopDeferredRefresh?.();
       stopTray?.();
       tray?.dispose();
       unlistenSyncChanges?.();

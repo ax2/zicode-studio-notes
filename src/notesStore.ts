@@ -269,7 +269,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   backlinks: NoteBacklink[];
   similarNotes: SimilarNote[];
   saveDisabled: boolean;
-  load(options?: { preserveSelection?: boolean; refreshOpenNote?: boolean }): Promise<void>;
+  load(options?: { preserveSelection?: boolean; refreshOpenNote?: boolean | "import" }): Promise<void>;
   applyFilter(options?: { tag?: string | null; sourceOnly?: boolean }): Promise<void>;
   selectNote(summary: NoteSummary): Promise<Note | undefined>;
   loadBacklinks(note: Note): Promise<void>;
@@ -540,12 +540,13 @@ export function createNotesStore(options: NotesStoreOptions) {
           ordering.triedMigration = true;
           persistOrder(snapshot.notebooks.map(book => book.id));
         }
-        // A sync can change the open note on disk. Re-read only a clean,
-        // unchanged editor, never saving or replacing an in-progress draft.
+        // Only the committing import may refresh its own editor while the transfer
+        // lock is held. Background sync must wait for an idle editor.
         const canRefreshEditor = () => {
           const currentState = get();
           return current() && selection === noteSelectionSequence && view === editorViewRevision &&
-            !currentState.dirty && !currentState.editorLocked && !currentState.transferBusy && !currentState.pendingNote &&
+            !currentState.dirty && !currentState.editorLocked && !currentState.pendingNote &&
+            currentState.transferBusy === (refreshOpenNote === "import") &&
             !currentState.pendingTag && !currentState.attachmentTarget && !currentState.editorConflict &&
             editorFingerprint(currentState) === editor &&
             currentState.selectedNote === state.selectedNote &&
@@ -557,17 +558,13 @@ export function createNotesStore(options: NotesStoreOptions) {
           try {
             // The Host resolves moved notes using their verified previous location.
             const { note: saved } = await gateway.get(scope.sceneId, scope.workspaceId, note.notebookId, note.id);
-            if (canRefreshEditor() && saved.id === note.id) {
-              set({
-                selectedNote: saved,
-                ...(saved.notebookId !== note.notebookId ? { selectedNotebookId: saved.notebookId } : {}),
-                draftTitle: saved.title,
-                draftIcon: saved.icon || DEFAULT_NOTE_ICON,
-                draftContent: saved.content,
-                draftTags: [...(saved.tags || [])],
-                editorConflict: null,
-              });
-            }
+            if (!canRefreshEditor()) return;
+            if (!matchesNoteReference(saved, note)) throw ambiguousNoteError();
+            set({
+              selectedNote: saved,
+              ...(saved.notebookId !== note.notebookId ? { selectedNotebookId: saved.notebookId } : {}),
+              ...draftFields(saved),
+            });
           } catch (error) {
             if (!canRefreshEditor()) return;
             if ((error as { code?: string } | null)?.code !== "note_not_found") throw error;
@@ -808,14 +805,7 @@ export function createNotesStore(options: NotesStoreOptions) {
 
     syncDraftFromNote() {
       const note = get().selectedNote;
-      if (!note) return;
-      set({
-        draftTitle: note.title,
-        draftIcon: note.icon || DEFAULT_NOTE_ICON,
-        draftContent: note.content,
-        draftTags: [...(note.tags || [])],
-        editorConflict: null,
-      });
+      if (note) set(draftFields(note));
     },
 
     reorderNotebook(sourceId, targetId, after = false) {
@@ -956,6 +946,16 @@ function normalizeProject(
     path.split(/[\\/]/).filter(Boolean).at(-1) ||
     project.id;
   return { id: project.id, path, name };
+}
+
+function draftFields(note: Note) {
+  return {
+    draftTitle: note.title,
+    draftIcon: note.icon || DEFAULT_NOTE_ICON,
+    draftContent: note.content,
+    draftTags: [...(note.tags || [])],
+    editorConflict: null,
+  };
 }
 
 function ambiguousNoteError() {
