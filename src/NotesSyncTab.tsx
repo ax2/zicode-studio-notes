@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { matchesDestination, readConnection, type Connection } from "./notes-sync-connection";
 import { NotesSyncRunControl } from "./NotesSyncRunControl";
@@ -59,10 +59,19 @@ const errors: Record<string, string> = {
   notes_sync_workspace_unavailable: "The current workspace is unavailable. Reopen cloud sync settings.",
 };
 
-export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
+async function sampleSyncStatus(command: string, { request }: { request: Record<string, unknown> }) {
+  if (command !== "notes_sync_settings" || request.kind !== "status") throw Error("notes_sync_credentials_disabled");
+  return { revision: null, connection: { endpoint: "", username: "", vaultId: "" },
+    credentialStorage: "disabled", passwordConfigured: false, keyConfigured: false,
+    state: "credentialStorageDisabled", syncAvailable: false };
+}
+
+export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, isolated }: {
+  isolated?: boolean;
+  leaveGuard?: { current: (() => Promise<boolean>) | null };
   getWorkspaceId?: () => string | undefined; getSceneId?: () => string; invoke?: Invoke;
 }) {
-  const native = invoke;
+  const native = isolated ? sampleSyncStatus : invoke;
   const workspaceId = getWorkspaceId?.();
   // Hosts may provide a fresh getter on each render. Only a changed workspace
   // or adapter should replace the draft, but pending work needs the latest getter.
@@ -85,7 +94,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   const receiptAlert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { if (unverified) receiptAlert.current?.focus(); }, [unverified]);
   const generation = useRef(0);
-  const confirmingRefresh = useRef<symbol | null>(null);
+  const confirmingDiscard = useRef<symbol | null>(null);
   const resetSecrets = useCallback(() => { setPassword(""); setRecovery(""); setShowRecovery(false); setReplacingCode(false); }, []);
   const fail = useCallback((value: unknown) => {
     const code = String(value).replace(/^Error: /, "");
@@ -123,7 +132,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
         }
       }
     })();
-    return () => { generation.current++; confirmingRefresh.current = null; };
+    return () => { generation.current++; confirmingDiscard.current = null; };
   }, [workspaceId, native, refresh, currentWorkspace, resetSecrets, fail, accept]);
 
   async function action(kind: "save" | "newRecoveryCode" | "restore", target?: RestoreTarget) {
@@ -131,7 +140,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     if (kind === "save" && replacingCode) return;
     if (kind === "restore" && (dirty || !target || !status.revision)) return;
     if (!workspaceId || workspaceId !== currentWorkspace()) { reload(); return; }
-    confirmingRefresh.current = null;
+    confirmingDiscard.current = null;
     if (kind === "newRecoveryCode") {
       if (status.state === "configured" || status.keyConfigured) return;
       if (recovery && !replacingCode) {
@@ -174,40 +183,46 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
 
   const disabled = busy || !baseline || baseline.credentialStorage === "disabled";
   const dirty = baseline && (password || recovery || (["endpoint", "username", "vaultId"] as const).some(key => connection[key] !== baseline.connection[key]));
-  async function refreshSettings() {
-    if (busy || confirmingRefresh.current !== null) return;
-    setReplacingCode(false);
-    if (!dirty || workspaceId !== currentWorkspace()) {
-      reload();
-      return;
-    }
+  async function confirmDiscard(reason: "leave" | "refresh") {
+    if (busy || confirmingDiscard.current !== null) return false;
+    if (reason === "refresh") setReplacingCode(false);
+    if (workspaceId !== currentWorkspace()) return reason === "refresh";
+    if (!dirty) return true;
 
     // A late answer must not discard edits or finish a newer prompt.
     const request = Symbol();
-    confirmingRefresh.current = request;
+    confirmingDiscard.current = request;
     try {
-      const discard = await window.confirm(
-        t("Refresh cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded."),
-      );
-      if (confirmingRefresh.current !== request) return;
-      if (discard || workspaceId !== currentWorkspace()) reload();
+      const discard = await window.confirm(reason === "leave"
+        ? t("Leave cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded.")
+        : t("Refresh cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded."));
+      if (confirmingDiscard.current !== request) return false;
+      return workspaceId !== currentWorkspace() ? reason === "refresh" : discard === true;
     } catch {
-      if (confirmingRefresh.current !== request) return;
-      if (workspaceId !== currentWorkspace()) reload();
-      else {
-        setError(t("Could not confirm the refresh. Your unsaved settings are kept."));
-      }
+      if (confirmingDiscard.current !== request) return false;
+      if (workspaceId !== currentWorkspace()) return reason === "refresh";
+      setError(reason === "leave"
+        ? t("Could not confirm leaving. Your unsaved settings are kept.")
+        : t("Could not confirm the refresh. Your unsaved settings are kept."));
+      return false;
     } finally {
-      if (confirmingRefresh.current === request) confirmingRefresh.current = null;
+      if (confirmingDiscard.current === request) confirmingDiscard.current = null;
     }
   }
+
+  async function refreshSettings() {
+    if (await confirmDiscard("refresh")) reload();
+  }
+
+  // A clean form, including the initial status read, can close synchronously.
+  useImperativeHandle(dirty || (busy && baseline) ? leaveGuard : null, () => () => confirmDiscard("leave"));
 
   const scene = getSceneId?.() || "programming";
   useLayoutEffect(() => {
     // Keep the workspace draft, but require a fresh reveal or confirmation.
     setShowRecovery(false);
     setReplacingCode(false);
-    confirmingRefresh.current = null;
+    confirmingDiscard.current = null;
   }, [scene]);
   const scopeCurrent = () => workspaceId === currentWorkspace() && (getSceneId?.() || "programming") === scene;
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
@@ -218,7 +233,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>
       <fieldset disabled={disabled} onChange={() => {
-        confirmingRefresh.current = null;
+        confirmingDiscard.current = null;
         setReplacingCode(false);
       }}>
         {([ ["endpoint", "WebDAV address"], ["username", "WebDAV username"], ["vaultId", "Sync library ID"] ] as const).map(([key, label]) =>

@@ -626,20 +626,18 @@ export function NotesContent({ store }: { store: NotesStore }) {
 
 const NotesSyncTab = lazy(() => import("./NotesSyncTab").then(module => ({ default: module.NotesSyncTab })));
 
-async function sampleSyncStatus(command: string, { request }: { request: Record<string, unknown> }) {
-  if (command !== "notes_sync_settings" || request.kind !== "status") throw Error("notes_sync_credentials_disabled");
-  return { revision: null, connection: { endpoint: "", username: "", vaultId: "" },
-    credentialStorage: "disabled", passwordConfigured: false, keyConfigured: false,
-    state: "credentialStorageDisabled", syncAvailable: false };
-}
-
 function NotesSyncPanel({ store }: { store: NotesStore }) {
   const isolated = store(state => state.isolated);
+  async function back() {
+    const state = store.getState();
+    if (state.syncLeaveGuard.current && !(await state.canDeactivate())) return;
+    if (store.getState().mode === "sync-settings") state.setMode("library");
+  }
   return (
     <section className="notes-sync-settings">
       <header className="notes-home-header">
         <h1>{t("Notes cloud sync")}</h1>
-        <button type="button" className="ui-button ui-button--ghost" onClick={() => store.setState({ mode: "library" })}>
+        <button type="button" className="ui-button ui-button--ghost" onClick={back}>
           {t("Back")}
         </button>
       </header>
@@ -651,7 +649,8 @@ function NotesSyncPanel({ store }: { store: NotesStore }) {
         </div>
       )}
       <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
-        <NotesSyncTab invoke={isolated ? sampleSyncStatus : store.getState().syncInvoke}
+        <NotesSyncTab isolated={isolated} invoke={store.getState().syncInvoke}
+          leaveGuard={store.getState().syncLeaveGuard}
           getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />
       </Suspense>
     </section>

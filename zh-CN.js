@@ -1,4 +1,6 @@
 export default {
+  "Leave cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded.": "离开云同步设置？未保存的设置和新生成的恢复码将丢失。",
+  "Could not confirm leaving. Your unsaved settings are kept.": "无法确认离开，已保留未保存的设置。",
   "Select a version to preview": "选择要预览的版本",
   "Choose an option": "请选择处理方式",
   "A new code will replace the unsaved recovery code in this form. Keep a copy of the current code before continuing.": "新码会替换表单中尚未保存的恢复码。请先妥善保管当前恢复码。",
