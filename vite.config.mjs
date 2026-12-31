@@ -21,7 +21,7 @@ const checkStandaloneEntry = {
       id.endsWith("/attachment-uploads.ts") && mod.renderedExports.includes("createAttachmentUpload")))
       this.error("Unexpected desktop attachment upload in Notes startup script");
     const unexpected = entry.moduleIds.filter(id =>
-      /\/(CaptureForm|ModelToolPicker|chat-note-capture|desktop-draft-repository|desktop-shortcut-repository|tray-pinned-notes|notes-sync-refresh|NotesSyncTab|NotesImportPreview|TrashView|import-tools|visualEngine)\.tsx?$/.test(id));
+      /\/(CaptureForm|ModelToolPicker|web-capture|chat-note-capture|desktop-draft-repository|desktop-shortcut-repository|tray-pinned-notes|notes-sync-refresh|NotesSyncTab|NotesImportPreview|TrashView|import-tools|visualEngine)\.tsx?$/.test(id));
     if (unexpected.length) this.error("Unexpected Notes startup modules: " + unexpected.join(", "));
   },
 };

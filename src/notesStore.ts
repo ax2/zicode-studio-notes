@@ -40,7 +40,7 @@ import { createShortcutRepository, referenceKey, type NoteReference, type NoteSh
 import { defaultChooseFile, defaultChooseFolder, defaultDownloadFile, defaultFileToBase64 } from "./transfer-files";
 import type { TrayNoteLocation } from "./tray-pinned-notes";
 import { createTrashActions, type TrashExpectation } from "./trash-actions";
-import { type CapturePreview, createWebCapture } from "./web-capture";
+import { type CapturePreview, createCaptureActions } from "./capture-actions";
 import { createNoteWorkflowActions, type NoteWorkflow } from "./workflow-actions";
 
 export type ImportStrategy = "skip" | "merge" | "overwrite";
@@ -424,7 +424,7 @@ export function createNotesStore(options: NotesStoreOptions) {
     canImportFolder: !!gateway.importFolder,
     ...recovery.actions,
     ...shortcuts.actions,
-    ...createWebCapture({ get, set, gateway, capture: operationScope.capture, guard, notify, localize: localizeNotesHostError }),
+    ...createCaptureActions({ get, set, gateway, capture: operationScope.capture, guard, notify, localize: localizeNotesHostError }, options.isolated),
     async canDeactivate() {
       const ticket = await guard.prepare();
       if (!ticket?.unchanged()) return false;
@@ -447,7 +447,6 @@ export function createNotesStore(options: NotesStoreOptions) {
     summaryModel: null,
     getSceneId: sceneId,
     getWorkspaceId: workspaceId,
-    loadSummaryModels: async () => (await gateway.listModels?.(sceneId()))?.models ?? [],
     snapshot: { notebooks: [], notes: [], tags: [] },
     project: normalizeProject(options.getProject?.()),
     selectedNotebookId: null,
