@@ -92,7 +92,10 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   const status = unverified ? null : baseline;
   const [connection, setConnection] = useState<Connection>({ endpoint: "", username: "", vaultId: "" });
   const [password, setPassword] = useState(""), [recovery, setRecovery] = useState("");
-  const [showRecovery, setShowRecovery] = useState(false), [busy, setBusy] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const busy = settingsBusy || scheduleBusy;
   const [replacingCode, setReplacingCode] = useState(false);
   const [error, setError] = useState("");
   const receiptAlert = useRef<HTMLParagraphElement>(null);
@@ -118,6 +121,11 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     }
   }, [workspaceId, resetSecrets]);
 
+  const reportScheduleWrite = useCallback((writing: boolean) => {
+    if (writing) confirmingDiscard.current = null;
+    setScheduleBusy(writing);
+  }, []);
+
   useLayoutEffect(() => {
     const request = ++generation.current;
     resetSecrets();
@@ -126,11 +134,11 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     setConnection({ endpoint: "", username: "", vaultId: "" });
     setError("");
     if (!native || !workspaceId) {
-      setBusy(false);
+      setSettingsBusy(false);
       fail("notes_sync_workspace_unavailable");
       return;
     }
-    setBusy(true);
+    setSettingsBusy(true);
     void (async () => {
       try {
         const value = await native("notes_sync_settings", { request: { kind: "status", workspaceId } });
@@ -140,7 +148,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
       } finally {
         if (generation.current === request) {
           if (workspaceId !== currentWorkspace()) reload();
-          else setBusy(false);
+          else setSettingsBusy(false);
         }
       }
     })();
@@ -162,7 +170,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
       setReplacingCode(false);
     }
     const request = ++generation.current;
-    setBusy(true); setError("");
+    setSettingsBusy(true); setError("");
     try {
       const settings = { expectedRevision: status.revision, connection: { ...connection }, password: password || null, recoveryCode: recovery || null };
       const value = await native("notes_sync_settings", { request: { kind, workspaceId, ...(kind === "save" ? { settings } : {}), ...(target ? { revision: target.revision, expectedRevision: status.revision } : {}) } });
@@ -189,7 +197,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     } finally {
       if (generation.current === request) {
         if (workspaceId !== currentWorkspace()) reload();
-        else setBusy(false);
+        else setSettingsBusy(false);
       }
     }
   }
@@ -247,7 +255,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
     <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>
     {!unverified && <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
-    <p role="status">{t(busy ? "Loading…" : message)}</p>
+    <p role="status">{t(settingsBusy ? "Loading…" : message)}</p>
     {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
     {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>
@@ -293,6 +301,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
       key={JSON.stringify([workspaceId, scene, status.revision])}
       workspaceId={workspaceId} sceneId={scene} revision={status.revision}
       ready={status.state === "configured" && !disabled && !dirty} invoke={native}
+      settingsBusy={settingsBusy} onWritingChange={reportScheduleWrite}
       current={scopeCurrent} onScopeChange={refreshScope} />}
   </section>;
 }

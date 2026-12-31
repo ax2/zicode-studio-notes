@@ -21,6 +21,7 @@ export default {
   "Previous warnings": "上一组提示",
   "Next warnings": "下一组提示",
   "Periodic sync status is unavailable.": "无法确认定期同步状态，请重试读取。",
+  "Updating periodic sync. Wait before leaving or refreshing.": "正在更新定期同步，请稍后再离开或刷新。",
   "Could not load cloud sync settings. Go back and try again when online.": "无法加载云同步设置。请先返回，联网后重试。",
   "Could not load the trash view.": "无法加载回收站，请返回后重试。",
   "Import mode": "导入方式",
