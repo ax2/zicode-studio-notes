@@ -51,6 +51,7 @@ function placeholder(raw: string) {
 
 export async function mount(root: HTMLElement, markdown: string, options: VisualOptions): Promise<VisualEditor> {
   let locked = false;
+  let lastMarkdown = markdown;
   let tasks: ReturnType<typeof setupTaskCheckboxes> | undefined;
   let lastTaskLabel: string | undefined;
   const attributes = { role: "textbox", "aria-label": options.label, "aria-multiline": "true", spellcheck: "false" };
@@ -101,7 +102,10 @@ export async function mount(root: HTMLElement, markdown: string, options: Visual
           const changed = !next.doc.eq(this.state.doc);
           if (changed) {
             const value = ctx.get(documentSerializerCtx)(next.doc, markdownSourceKey.getState(next));
-            options.changed(value);
+            if (value !== lastMarkdown) {
+              options.changed(value);
+              lastMarkdown = value;
+            }
           }
           this.updateState(next);
           if (changed) tasks?.refresh();

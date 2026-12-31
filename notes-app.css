@@ -1934,6 +1934,11 @@
   padding-left: 1.5em;
 }
 
+.notes-preview ol:has(> li[value]) { padding-inline-start: 4.5ch; }
+:is(.notes-preview, .notes-writing-body) ol:has(> li.notes-wide-step) {
+  padding-inline-start: 11ch;
+}
+
 .notes-preview li {
   margin: 0.25em 0;
 }

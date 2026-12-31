@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { NoteWriting } from "../src/NoteWriting";
@@ -39,3 +39,26 @@ it("preserves wiki targets while reformatting their paragraph", async () => {
   expect(change.mock.lastCall?.[0]).toContain("## Travel [[Map (A)_1|Gate]] by train");
   expect(failed).not.toHaveBeenCalled();
 }, 15000);
+
+it("loads the controls with the editor and clears link input after replacing the note", async () => {
+  const editor = createRef<VisualEditor>();
+  const props = { editor, change: vi.fn(), failed: vi.fn(), startComposition: vi.fn(),
+    endComposition: vi.fn(), simplified: vi.fn() };
+  const ui = render(<NoteWriting {...props} markdown="7. Stop\n12. Next" locked={false} />);
+  const toolbar = await ui.findByRole("toolbar", {}, { timeout: 10000 });
+  const link = toolbar.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  if (!link) throw Error("missing link button");
+  fireEvent.click(link);
+  const field = ui.container.querySelector<HTMLInputElement>("input[type=url]");
+  if (!field) throw Error("missing link input");
+  fireEvent.change(field, { target: { value: "https://example.invalid/" } });
+  ui.rerender(<NoteWriting {...props} markdown="7. Stop\n12. Next" locked />);
+  expect(link.disabled).toBe(true);
+  expect(ui.container.querySelector<HTMLButtonElement>("button[type=submit]")?.disabled).toBe(true);
+  ui.rerender(<NoteWriting {...props} markdown="New" locked={false} />);
+  await waitFor(() => expect(ui.getByRole("textbox").textContent).toBe("New"));
+  expect(ui.container.querySelector("input[type=url]")).toBeNull();
+  expect(ui.getByRole("toolbar").querySelector("button[disabled]")).toBeNull();
+  expect(props.change).not.toHaveBeenCalled();
+  expect(props.failed).not.toHaveBeenCalled();
+});

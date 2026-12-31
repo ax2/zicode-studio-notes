@@ -40,20 +40,66 @@ function inlineCode(line: string) {
   return result + line.slice(start);
 }
 
-// Route both preview and attachment recovery through the same interpretation.
-// Restore only literal backticks and escaped marker characters, never raw HTML.
-export function renderNoteMarkdown(source: string, prepare?: (line: string) => string) {
-  // The SDK reads task markers after a bullet. Keep the original step as
-  // visible text while previewing a numbered task. Never change a sample.
-  const task = /^( {0,3})(\d{1,9}[.)])[ \t]+(\[[ xX]\])(?=[ \t]+\S)/m;
-  if (task.test(source)) {
-    const fence = createFenceTracker();
-    source = source.split("\n").map(line => fence(line) ? line : line.replace(task, "$1- $3 $2")).join("\n");
+// The SDK starts each ol at one. Carry the original number through the
+// inline renderer and restore it as a numeric li value, never as raw markup.
+const step = /^([ \t]*)(\d{1,9})([.)])[ \t]+(?:(\[[ xX]\])[ \t]+)?(?=\S)/m;
+
+function numbered(source: string) {
+  const fence = createFenceTracker();
+  const lines = source.split("\n");
+  type Group = { indent: number; delimiter: string; items: { row: number; match: RegExpExecArray }[] };
+  const groups: Group[] = [], active: Group[] = [];
+  let table = false;
+  for (const [row, line] of lines.entries()) {
+    // The SDK extracts fenced blocks before lists. It also allows
+    // unindented examples after a marker on the opening fence.
+    if (fence(line.replace(/^[ \t]*(?:(?:[-+*]|\d+\.)[ \t]+)?(?=~{3}|\x60{3})/, ""))) {
+      table = false;
+      if (/^\S/.test(line)) active.length = 0;
+      continue;
+    }
+    // Tables without outside pipes can start with a number in a cell.
+    const next = lines[row + 1];
+    table = /(^|[^\\])\|/.test(line) && (table || /^[\s:|-]*\|[\s:|-]*$/.test(next) && next.includes("---"));
+    if (!line.trim()) continue;
+    const match = table ? null : step.exec(line);
+    const indent = line.length - line.trimStart().length;
+    while (active.length && active[active.length - 1].indent > indent) active.pop();
+    if (!match || (indent > 3 && !lines[row - 1]?.trim())) {
+      if (active.at(-1)?.indent === indent) active.pop();
+      continue;
+    }
+    let group = active.at(-1);
+    if (group?.indent !== indent || group.delimiter !== match[3]) {
+      if (group?.indent === indent) active.pop();
+      group = { indent, delimiter: match[3], items: [] };
+      groups.push(group);
+      active.push(group);
+    }
+    group.items.push({ row, match });
   }
-  if (!source.includes("\x60\x60")) return renderMarkdown(source, prepare);
-  const html = renderMarkdown(source.replaceAll(codeEscape, codeEscape + codeEscape), line => {
+  for (const { items } of groups) {
+    const auto = items.every(({ match }) => match[2] === "1");
+    items.forEach(({ row, match }, i) => {
+      const [prefix, space, raw, delimiter, task] = match;
+      const number = auto ? String(i + 1) : raw;
+      const mark = task ? "- " + task + " " + number + delimiter + " " : "1. " + codeEscape + number + codeEscape;
+      lines[row] = space + mark + lines[row].slice(prefix.length);
+    });
+  }
+  return lines.join("\n");
+}
+
+// Route both preview and attachment recovery through the same interpretation.
+export function renderNoteMarkdown(source: string, prepare?: (line: string) => string) {
+  const ordered = step.test(source);
+  if (!ordered && !source.includes("\x60\x60")) return renderMarkdown(source, prepare);
+  const escaped = source.replaceAll(codeEscape, codeEscape + codeEscape);
+  const html = renderMarkdown(ordered ? numbered(escaped) : escaped, line => {
     const normalized = inlineCode(line);
     return prepare ? prepare(normalized) : normalized;
   });
-  return html.replace(/\uE022([\uE022\uE023])/g, (_, char) => char === codeEscape ? codeEscape : "\x60");
+  return html.replace(/<li>\uE022(\d{1,9})\uE022/g, (_, n) =>
+    '<li value="' + n + (n.length > 3 ? '" class="notes-wide-step' : "") + '">')
+    .replace(/\uE022([\uE022\uE023])/g, (_, char) => char === codeEscape ? codeEscape : "\x60");
 }
