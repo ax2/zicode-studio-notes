@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 
 type Mode = "off" | "paused" | "enabled";
 type Policy = { generation: string; mode: Mode; intervalMinutes: number; revision: string; scene: string };
 type Props = {
   workspaceId: string; sceneId: string; revision: string; ready: boolean; current: () => boolean;
+  onScopeChange: () => void;
   invoke: (command: string, args: { request: Record<string, unknown> }) => Promise<unknown>;
 };
 
@@ -21,7 +22,7 @@ function readPolicy(value: unknown, scene: string, revision: string): Policy {
   return saved as Policy;
 }
 
-export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, current, invoke }: Props) {
+export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, current, onScopeChange, invoke }: Props) {
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [minutes, setMinutes] = useState(30);
   const [busy, setBusy] = useState(true);
@@ -29,6 +30,9 @@ export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, curre
   const [confirm, setConfirm] = useState(false);
   const generation = useRef(0);
   const [attempt, setAttempt] = useState(0);
+  useLayoutEffect(() => {
+    if (!current()) onScopeChange();
+  });
   useEffect(() => {
     const request = ++generation.current;
     setBusy(true);
@@ -55,7 +59,8 @@ export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, curre
   useEffect(() => { if (!ready) setConfirm(false); }, [ready]);
 
   async function change(mode: Mode) {
-    if (busy || error || !current() || (mode === "enabled" && (!confirm || !ready))) return;
+    if (busy || error || (mode === "enabled" && (!confirm || !ready))) return;
+    if (!current()) { onScopeChange(); return; }
     const request = ++generation.current;
     setBusy(true);
     setConfirm(false);

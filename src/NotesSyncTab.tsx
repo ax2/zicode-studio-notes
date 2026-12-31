@@ -69,6 +69,9 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   const getter = useRef(getWorkspaceId);
   useLayoutEffect(() => { getter.current = getWorkspaceId; }, [getWorkspaceId]);
   const currentWorkspace = useCallback(() => getter.current?.(), []);
+  // Re-read host getters when a status refresh detects a scope change. Only
+  // a different workspace should reload the connection and clear its draft.
+  const [, refreshScope] = useReducer((count: number) => count + 1, 0);
   const [refresh, reload] = useReducer((count: number) => count + 1, 0);
   const [loaded, setStatus] = useState<{ workspaceId?: string; status: Status } | null>(null);
   const [unverified, setUnverified] = useState(false);
@@ -82,7 +85,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   const receiptAlert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { if (unverified) receiptAlert.current?.focus(); }, [unverified]);
   const generation = useRef(0);
-  const confirmingRefresh = useRef<number | null>(null);
+  const confirmingRefresh = useRef<symbol | null>(null);
   const resetSecrets = useCallback(() => { setPassword(""); setRecovery(""); setShowRecovery(false); setReplacingCode(false); }, []);
   const fail = useCallback((value: unknown) => {
     const code = String(value).replace(/^Error: /, "");
@@ -128,6 +131,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     if (kind === "save" && replacingCode) return;
     if (kind === "restore" && (dirty || !target || !status.revision)) return;
     if (!workspaceId || workspaceId !== currentWorkspace()) { reload(); return; }
+    confirmingRefresh.current = null;
     if (kind === "newRecoveryCode") {
       if (status.state === "configured" || status.keyConfigured) return;
       if (recovery && !replacingCode) {
@@ -178,16 +182,17 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
       return;
     }
 
-    const request = generation.current;
+    // A late answer must not discard edits or finish a newer prompt.
+    const request = Symbol();
     confirmingRefresh.current = request;
     try {
       const discard = await window.confirm(
         t("Refresh cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded."),
       );
-      if (request !== generation.current) return;
+      if (confirmingRefresh.current !== request) return;
       if (discard || workspaceId !== currentWorkspace()) reload();
     } catch {
-      if (request !== generation.current) return;
+      if (confirmingRefresh.current !== request) return;
       if (workspaceId !== currentWorkspace()) reload();
       else {
         setError(t("Could not confirm the refresh. Your unsaved settings are kept."));
@@ -198,6 +203,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   }
 
   const scene = getSceneId?.() || "programming";
+  const scopeCurrent = () => workspaceId === currentWorkspace() && (getSceneId?.() || "programming") === scene;
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
     <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>
     {!unverified && <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
@@ -205,7 +211,10 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
     {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>
-      <fieldset disabled={disabled} onChange={() => setReplacingCode(false)}>
+      <fieldset disabled={disabled} onChange={() => {
+        confirmingRefresh.current = null;
+        setReplacingCode(false);
+      }}>
         {([ ["endpoint", "WebDAV address"], ["username", "WebDAV username"], ["vaultId", "Sync library ID"] ] as const).map(([key, label]) =>
           <label className="settings-row" key={key}>
             <span className="settings-label">{t(label)}</span>
@@ -237,12 +246,12 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     {status?.revision && workspaceId && native && <NotesSyncHistory key={status.revision} workspace={workspaceId}
       current={status.connection} invoke={native} disabled={disabled || Boolean(dirty)}
       restore={target => void action("restore", target)} />}
-    {status?.syncAvailable && <NotesSyncRunControl workspaceId={workspaceId} revision={status.revision} connection={status.connection}
-      ready={status.state === "configured" && !disabled && !dirty} getWorkspaceId={currentWorkspace} getSceneId={getSceneId} onRefreshSettings={reload} invoke={native} />}
+    {status?.syncAvailable && <NotesSyncRunControl workspaceId={workspaceId} sceneId={scene} revision={status.revision} connection={status.connection}
+      ready={status.state === "configured" && !disabled && !dirty} getWorkspaceId={currentWorkspace} getSceneId={getSceneId} onRefreshSettings={refreshScope} invoke={native} />}
     {status?.syncAvailable && status.revision && workspaceId && native && <NotesSyncSchedule
       key={JSON.stringify([workspaceId, scene, status.revision])}
       workspaceId={workspaceId} sceneId={scene} revision={status.revision}
       ready={status.state === "configured" && !disabled && !dirty} invoke={native}
-      current={() => workspaceId === currentWorkspace() && (getSceneId?.() || "programming") === scene} />}
+      current={scopeCurrent} onScopeChange={refreshScope} />}
   </section>;
 }

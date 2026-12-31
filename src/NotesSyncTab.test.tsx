@@ -377,6 +377,149 @@ function scheduleHost(read: () => Promise<unknown>, change: () => Promise<unknow
   });
 }
 
+it("refreshes the new scene's task and schedule without discarding workspace settings", async () => {
+  let scene = "programming";
+  const invoke = scheduleHost(async () => null, vi.fn());
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} getSceneId={() => scene} invoke={invoke} />);
+  await view.findByText("No sync is running.");
+  await view.findByText("Periodic sync is off.");
+  fireEvent.change(view.getByLabelText("WebDAV username"), { target: { value: "draft-user" } });
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "draft-password" } });
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  invoke.mockClear();
+  scene = "writing";
+  await act(async () => { fireEvent.click(view.getByText("Refresh sync status")); });
+  expect((view.getByLabelText("WebDAV username") as HTMLInputElement).value).toBe("draft-user");
+  expect(view.getByDisplayValue("draft-password")).toBeTruthy();
+  expect(view.getByDisplayValue(recoveryCode)).toBeTruthy();
+  expect((view.getByText("Sync now") as HTMLButtonElement).disabled).toBe(true);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  const scope = { sceneId: scene, workspaceId: workspace() };
+  expect(invoke).toHaveBeenCalledWith("notes_sync_task", { request: { ...scope, kind: "status" } });
+  expect(invoke).toHaveBeenCalledWith("notes_sync_settings", { request: { ...scope, kind: "scheduleStatus" } });
+});
+
+it("keeps task and schedule on the same scene when an old task read finishes after a switch", async () => {
+  let scene = "programming", finish!: (value: unknown) => void;
+  const idle = { runId: null, running: false, state: "idle", conflictCount: 0, retryAfterSeconds: null };
+  const invoke = vi.fn(async (command, { request }) => {
+    if (command === "notes_sync_task") return request.sceneId === "writing"
+      ? idle : new Promise(resolve => { finish = resolve; });
+    if (request.kind === "scheduleStatus") return request.sceneId === "writing" ? null : enabled;
+    if (request.kind === "status") return { ...configured, syncAvailable: true };
+    throw Error("unexpected request");
+  });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} getSceneId={() => scene} invoke={invoke} />);
+  await view.findByText("Periodic sync is on.");
+  fireEvent.change(view.getByLabelText("WebDAV username"), { target: { value: "draft-user" } });
+  scene = "writing";
+  await act(async () => { finish(idle); });
+  expect(view.getByText("Periodic sync is off.")).toBeTruthy();
+  await act(async () => { fireEvent.click(view.getByText("Refresh sync status")); });
+  expect(view.queryByText("Periodic sync is on.")).toBeNull();
+  expect(view.getByText("Periodic sync is off.")).toBeTruthy();
+  expect(view.getByText("No sync is running.")).toBeTruthy();
+  expect(view.getByDisplayValue("draft-user")).toBeTruthy();
+  expect(invoke.mock.calls.filter(([, args]) => args.request.kind === "scheduleStatus")
+    .map(([, args]) => args.request.sceneId)).toEqual(["programming", "writing"]);
+});
+
+it("rechecks the scene when the old schedule returns late, without granting a policy", async () => {
+  let scene = "programming", finish!: (value: unknown) => void;
+  const read = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(null);
+  const change = vi.fn();
+  const invoke = scheduleHost(read, change);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} getSceneId={() => scene} invoke={invoke} />);
+  await view.findByText("No sync is running.");
+  scene = "writing";
+  await act(async () => { finish(enabled); });
+  await view.findByText("Periodic sync is off.");
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(invoke).toHaveBeenCalledWith("notes_sync_task", {
+    request: { kind: "status", sceneId: scene, workspaceId: workspace() },
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(change).not.toHaveBeenCalled();
+});
+
+it("refreshes instead of pausing another scene's schedule", async () => {
+  let scene = "programming";
+  const change = vi.fn();
+  const invoke = scheduleHost(async () => scene === "programming" ? enabled : null, change);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} getSceneId={() => scene} invoke={invoke} />);
+  await view.findByText("Periodic sync is on.");
+  scene = "writing";
+  fireEvent.click(view.getByText("Pause periodic sync"));
+  await view.findByText("Periodic sync is off.");
+  expect(change).not.toHaveBeenCalled();
+  expect(invoke.mock.calls.every(([, args]) => ["status", "scheduleStatus"].includes(args.request.kind))).toBe(true);
+});
+
+it("does not let an earlier refresh confirmation discard later edits", async () => {
+  let finish!: (answer: boolean) => void;
+  const confirm = vi.fn().mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  const invoke = vi.fn().mockResolvedValue(empty);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  fireEvent.change(view.getByLabelText("WebDAV username"), { target: { value: "pending" } });
+  fireEvent.click(view.getByText("Refresh"));
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  await act(async () => { finish(true); });
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(view.getByDisplayValue("pending")).toBeTruthy();
+  expect(view.getByDisplayValue(recoveryCode)).toBeTruthy();
+  await act(async () => { fireEvent.click(view.getByText("Refresh")); });
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(view.queryByDisplayValue(recoveryCode)).toBeNull();
+});
+
+it("clears the previous workspace's input when a task refresh detects a new workspace", async () => {
+  let id = "workspace-a";
+  const invoke = scheduleHost(async () => null, vi.fn());
+  const view = render(<NotesSyncTab getWorkspaceId={() => id} invoke={invoke} />);
+  await view.findByText("No sync is running.");
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  fireEvent.click(view.getByLabelText("Show recovery code"));
+  invoke.mockClear();
+  id = "workspace-b";
+  await act(async () => { fireEvent.click(view.getByText("Refresh sync status")); });
+  const input = view.getByLabelText("Recovery code") as HTMLInputElement;
+  expect(input.value).toBe("");
+  expect(input.type).toBe("password");
+  expect(invoke).toHaveBeenCalledWith("notes_sync_settings", { request: { workspaceId: id, kind: "status" } });
+  expect(invoke.mock.calls.every(([, args]) => args.request.workspaceId === id)).toBe(true);
+});
+
+it("does not let an old rejected prompt release a newer refresh confirmation", async () => {
+  let rejectFirst!: (error: Error) => void, finishSecond!: (answer: boolean) => void;
+  const confirm = vi.fn()
+    .mockImplementationOnce(() => new Promise<boolean>((_, reject) => { rejectFirst = reject; }))
+    .mockImplementationOnce(() => new Promise<boolean>(resolve => { finishSecond = resolve; }));
+  vi.stubGlobal("confirm", confirm);
+  const invoke = vi.fn().mockResolvedValue(empty);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByText("Cloud sync is not configured.");
+  const refresh = view.getByText("Refresh");
+  const input = view.getByLabelText("WebDAV username");
+  fireEvent.change(input, { target: { value: "first" } });
+  fireEvent.click(refresh);
+  fireEvent.change(input, { target: { value: "second" } });
+  fireEvent.click(refresh);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  await act(async () => { rejectFirst(Error("dismissed")); });
+  fireEvent.click(refresh);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.getByDisplayValue("second")).toBeTruthy();
+  await act(async () => { finishSecond(true); });
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(view.queryByDisplayValue("second")).toBeNull();
+});
+
 it("retries just the periodic status without losing settings or claiming a failed pause succeeded", async () => {
   const read = vi.fn().mockResolvedValueOnce(enabled).mockRejectedValueOnce(Error("offline"))
     .mockResolvedValueOnce({ ...enabled, mode: "paused", generation: "g2" });
