@@ -65,7 +65,7 @@ export function resolveNoteLink(
 
 export function wikilinkMarkdown(content: string): string {
   const lines = content.split("\n");
-  const { kinds, codeEnd } = markdownProse(lines, true);
+  const { kinds, codeEnd, links } = markdownProse(lines, true);
   let skip: ReturnType<typeof codeEnd>;
   return lines.map((line, row) => {
     // The SDK renders blockquotes as inline Markdown. Protect literal
@@ -73,8 +73,9 @@ export function wikilinkMarkdown(content: string): string {
     if (kinds[row] === "quote") return line.replace(/[\\[\]*_&|~%:\x60]/g, "\\$&");
     if (kinds[row] !== "prose" || (skip && row < skip.row)) return line;
     // Keep a lone [ in a title, but never consume another link opener.
-    const tokens = /\\.|\x60+|\[\[((?:[^[\]\r\n]|\[(?!\[))+)\]\]/g;
+    const tokens = /\\.|\x60+|\[\[((?:[^[\]\r\n]|\[(?!\[))+)\]\]|\[/g;
     if (skip?.row === row) tokens.lastIndex = skip.end;
+    const explicit = links(row, tokens.lastIndex);
     let result = "", start = 0;
     for (let token = tokens.exec(line); token; token = tokens.exec(line)) {
       const [match, target] = token;
@@ -83,6 +84,13 @@ export function wikilinkMarkdown(content: string): string {
         if (!skip) continue;
         if (skip.row > row) break;
         tokens.lastIndex = skip.end;
+        continue;
+      }
+      const link = explicit?.(token.index);
+      if (link) {
+        result += line.slice(start, token.index) + link.label;
+        start = link.address;
+        tokens.lastIndex = link.next;
         continue;
       }
       if (!target) continue;

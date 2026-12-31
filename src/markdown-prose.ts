@@ -1,4 +1,5 @@
 import { createFenceTracker } from "./markdown-fences";
+import { inlineLinks } from "./markdown-inline-links";
 
 interface Position { row: number; end: number }
 
@@ -42,5 +43,12 @@ export function markdownProse(lines: string[], skipQuotes = false) {
     }
   }
 
-  return { kinds, codeEnd };
+  function links(row: number, offset: number) {
+    return inlineLinks(lines[row], offset, (start, width) => {
+      const end = codeEnd(row, start, width);
+      if (end) return end.row === row ? end.end : lines[row].length;
+    });
+  }
+
+  return { kinds, codeEnd, links };
 }
