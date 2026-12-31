@@ -178,6 +178,51 @@ it("keeps the draft and reveal state on cancel, then reloads only after confirma
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("rejects duplicate and stale leave requests, including refresh while confirming", async () => {
+  let finish!: (discard: boolean) => void;
+  const confirm = vi.fn().mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve; }))
+    .mockRejectedValueOnce(Error("fixture failure")).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  const leaveGuard = { current: null as null | (() => Promise<boolean>) };
+  const invoke = vi.fn().mockResolvedValue(empty);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} leaveGuard={leaveGuard} />);
+  await view.findByText("Cloud sync is not configured.");
+  const user = view.getByLabelText("WebDAV username") as HTMLInputElement;
+  fireEvent.change(user, { target: { value: "first" } });
+  const pending = leaveGuard.current!();
+  expect(await leaveGuard.current!()).toBe(false);
+  fireEvent.click(view.getByText("Refresh"));
+  expect(confirm).toHaveBeenCalledOnce();
+  fireEvent.change(user, { target: { value: "second" } });
+  finish(true);
+  expect(await pending).toBe(false);
+  await act(async () => { expect(await leaveGuard.current!()).toBe(false); });
+  expect(view.getByText("Could not confirm leaving. Your unsaved settings are kept.")).toBeTruthy();
+  expect(user.value).toBe("second");
+  expect(await leaveGuard.current!()).toBe(true);
+  expect(invoke).toHaveBeenCalledOnce();
+  view.unmount();
+  expect(leaveGuard.current).toBeNull();
+});
+
+it("allows leaving during initial read, blocks during save and releases after a verified save", async () => {
+  let read!: (value: typeof configured) => void, save!: (value: typeof configured) => void;
+  const invoke = vi.fn().mockImplementationOnce(() => new Promise(resolve => { read = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { save = resolve; }));
+  const confirm = vi.fn();
+  vi.stubGlobal("confirm", confirm);
+  const leaveGuard = { current: null as null | (() => Promise<boolean>) };
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} leaveGuard={leaveGuard} />);
+  expect(await leaveGuard.current!()).toBe(true);
+  await act(async () => { read(configured); });
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "fixture" } });
+  fireEvent.click(view.getByText("Save cloud sync settings"));
+  expect(await leaveGuard.current!()).toBe(false);
+  await act(async () => { save({ ...configured, revision: "revision-b" }); });
+  expect(await leaveGuard.current!()).toBe(true);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
 it("keeps the draft but hides the code and disarms replacement on scene change", async () => {
   const invoke = vi.fn().mockResolvedValue(empty);
   const panel = (scene: string) => <NotesSyncTab getWorkspaceId={workspace} getSceneId={() => scene} invoke={invoke} />;

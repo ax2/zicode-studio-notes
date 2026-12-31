@@ -10,6 +10,7 @@ const activePlugin = document.body.dataset.activePlugin;
 
 beforeEach(() => { document.body.dataset.activePlugin = "com.zicode.notes"; });
 afterEach(() => {
+  vi.unstubAllGlobals();
   act(() => { for (const app of apps.splice(0)) app.destroy(); });
   document.body.replaceChildren();
   if (activePlugin === undefined) delete document.body.dataset.activePlugin;
@@ -224,6 +225,67 @@ it.each([true, false])("moves both panes without replacing draft controls and re
   expect(nav.childElementCount + content.childElementCount + other.childElementCount).toBe(0);
   if (!isolated) expect(unlisten).toHaveBeenCalledOnce();
   expect(press(document, "n")).toBe(false);
+});
+
+async function openSyncForm(generate?: () => Promise<{ recoveryCode: string }>) {
+  setLocale("en");
+  const content = document.createElement("main");
+  document.body.append(content);
+  const target = { sceneId: "programming", workspaceId: "workspace-a" };
+  const invoke = vi.fn(async (_command, { request }) => {
+    if (request.kind === "newRecoveryCode" && generate) return generate();
+    if (request.kind !== "status") throw Error("Unexpected request");
+    return {
+      revision: null, credentialStorage: "system", state: "unconfigured", syncAvailable: false,
+      connection: { endpoint: "", username: "", vaultId: "sample" },
+    };
+  });
+  const app = setupEmbedded({ gateway: createGateway(false), invoke, getTarget: () => target,
+    draftRepository: { list: async () => ({ drafts: [], unreadable: 0 }), put: vi.fn(), remove: vi.fn() } })!;
+  apps.push(app);
+  await act(async () => { app.renderContent(content); });
+  await act(() => app.openSyncSettings());
+  const view = within(content);
+  await view.findByText("Cloud sync is not configured.");
+  const back = () => act(async () => { fireEvent.click(view.getByRole("button", { name: "Back" })); });
+  return { app, target, view, back, invoke };
+}
+
+it("keeps a sync password on Back until discard is confirmed and reopens clean", async () => {
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  const { app, view, back, invoke } = await openSyncForm();
+  const password = () => view.getByLabelText("Cloud password") as HTMLInputElement;
+  fireEvent.change(password(), { target: { value: "sample-password" } });
+  await back();
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Leave cloud sync settings?"));
+  expect(password().value).toBe("sample-password");
+  await back();
+  expect(view.queryByLabelText("Cloud password")).toBeNull();
+  await act(() => app.openSyncSettings());
+  await view.findByText("Cloud sync is not configured.");
+  expect(password().value).toBe("");
+  expect(await app.canDeactivate()).toBe(true);
+  await back();
+  expect(view.queryByLabelText("Cloud password")).toBeNull();
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "status"]);
+});
+
+it("blocks deactivation during generation and protects the new recovery code", async () => {
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  let finish!: (code: { recoveryCode: string }) => void;
+  const { app, view, back } = await openSyncForm(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(view.getByRole("button", { name: "Create recovery code" }));
+  expect(await app.canDeactivate()).toBe(false);
+  await back();
+  expect(confirm).not.toHaveBeenCalled();
+  await act(async () => { finish({ recoveryCode: "sample-code" }); });
+  expect(await app.canDeactivate()).toBe(false);
+  expect((view.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("sample-code");
+  expect(await app.canDeactivate()).toBe(true);
+  expect(confirm).toHaveBeenCalledTimes(2);
 });
 
 it.each([true, false])("keeps sync settings across host scene changes but leaves them on workspace change (isolated %s)", async isolated => {

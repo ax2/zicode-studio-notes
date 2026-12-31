@@ -201,6 +201,7 @@ export interface ProjectInfo {
 export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   readonly isolated: boolean;
   readonly syncInvoke?: NotesStoreOptions["invoke"];
+  readonly syncLeaveGuard: { current: (() => Promise<boolean>) | null };
   readonly canImportFile: boolean;
   readonly canImportFolder: boolean;
   workflowBusy: NoteWorkflow | null;
@@ -416,12 +417,18 @@ export function createNotesStore(options: NotesStoreOptions) {
     return {
     isolated: options.isolated === true,
     syncInvoke: options.isolated ? undefined : invoke,
+    syncLeaveGuard: { current: null },
     canImportFile: !!gateway.importExternal,
     canImportFolder: !!gateway.importFolder,
     ...recovery.actions,
     ...shortcuts.actions,
     ...createWebCapture({ get, set, gateway, capture: operationScope.capture, guard, notify, localize: localizeNotesHostError }),
-    async canDeactivate() { const ticket = await guard.prepare(); return Boolean(ticket?.unchanged()); },
+    async canDeactivate() {
+      const ticket = await guard.prepare();
+      if (!ticket?.unchanged()) return false;
+      const check = ticket.state.syncLeaveGuard.current;
+      return !check || (await check() && ticket.unchanged());
+    },
     openSource: onOpenSource ? (url) => onOpenSource(url, operationScope.capture()) : undefined,
     workflowBusy: null,
     ...createNoteWorkflowActions({ get, set, gateway, guard, capture: operationScope.capture, notify, localize: localizeNotesHostError, confirmPublish, invoke, onUseInChat }),
