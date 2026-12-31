@@ -199,6 +199,20 @@ it("rejects stale conversions, excessive nesting and oversized raw or converted 
   expect(await list()).toEqual(before);
 });
 
+it.each(["ol", "ul"])("rewrites only links outside an initial %s code sample", async tag => {
+  const { load, get } = setup();
+  const example = "[示例](:/" + id(3) + ")\n[缺失](:/" + id(8) + ")";
+  const file = archive("<" + tag + "><li><pre>" + example + "</pre></li></" + tag + ">" +
+    '<p><a href=":/' + id(3) + '">实际路线</a></p>');
+  const review = await load(file);
+  expect(review.warnings.join(" ")).not.toMatch(/链接找不到目标|unresolved link/);
+  await load(file, review.digest);
+  const target = await get("候车室");
+  const { content } = await get("行前通知");
+  expect(content).toContain("\x60\x60\x60\n" + example + "\n\x60\x60\x60");
+  expect(content).toContain("[实际路线](zicode-note://" + target.notebookId + "/" + target.id + ")");
+});
+
 it("never converts locked or deleted entries and warns about an unavailable link without guessing", async () => {
   const { load, list, get } = setup();
   const file = archive('<p>请看<a href=":/' + id(8) + '">旧稿</a></p>',
