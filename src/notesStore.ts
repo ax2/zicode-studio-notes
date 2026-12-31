@@ -377,7 +377,8 @@ export function createNotesStore(options: NotesStoreOptions) {
   let shortcuts!: ReturnType<typeof createNoteShortcuts>;
   let recovery!: ReturnType<typeof createNoteDraftRecovery>;
   const operationScope = createNotesOperationScope(getTarget);
-  let activeTarget = JSON.stringify([sceneId(), workspaceId()]);
+  let activeScene = sceneId();
+  let activeWorkspace = workspaceId();
   const orderSession = () => ({ saved: undefined as string[] | null | undefined, pending: 0, revision: 0, triedMigration: false, tail: Promise.resolve() });
   let ordering = orderSession();
 
@@ -868,9 +869,12 @@ export function createNotesStore(options: NotesStoreOptions) {
       confirmRestore: options.confirmRestore, localize: localizeNotesHostError, chooseFile, chooseFolder, downloadFile }),
 
     async setTarget() {
-      const nextTarget = JSON.stringify([sceneId(), workspaceId()]);
-      if (nextTarget === activeTarget) return;
-      activeTarget = nextTarget;
+      const nextScene = sceneId(), nextWorkspace = workspaceId();
+      if (nextScene === activeScene && nextWorkspace === activeWorkspace) return;
+      // Keep the workspace form mounted while resetting scene-specific note state.
+      const keepSyncPanel = nextWorkspace === activeWorkspace && get().mode === "sync-settings";
+      activeScene = nextScene;
+      activeWorkspace = nextWorkspace;
       ordering = orderSession();
       operationScope.invalidate();
       get().invalidateCaptureView();
@@ -881,7 +885,7 @@ export function createNotesStore(options: NotesStoreOptions) {
       get().cancelAutosave();
       set({
         backlinks: [], similarNotes: [], relationshipLoading: false, relationshipError: null, relationshipIncomplete: false,
-        mode: "library", editingNotebookId: null, summaryModel: null, capturing: false,
+        mode: keepSyncPanel ? "sync-settings" : "library", editingNotebookId: null, summaryModel: null, capturing: false,
         pendingNote: null, focusTitleOnNextRender: false,
         query: "", selectedTag: null, sourceOnly: false, linkLookup: undefined, ...readNotebookLayout(layoutScope()),
         trash: [], trashLoading: false, trashBusy: false, trashLoaded: false, trashError: null,

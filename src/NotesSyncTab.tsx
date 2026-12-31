@@ -203,6 +203,12 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   }
 
   const scene = getSceneId?.() || "programming";
+  useLayoutEffect(() => {
+    // Keep the workspace draft, but require a fresh reveal or confirmation.
+    setShowRecovery(false);
+    setReplacingCode(false);
+    confirmingRefresh.current = null;
+  }, [scene]);
   const scopeCurrent = () => workspaceId === currentWorkspace() && (getSceneId?.() || "programming") === scene;
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
     <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>

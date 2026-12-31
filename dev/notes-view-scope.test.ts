@@ -226,6 +226,78 @@ it.each([true, false])("moves both panes without replacing draft controls and re
   expect(press(document, "n")).toBe(false);
 });
 
+it.each([true, false])("keeps sync settings across host scene changes but leaves them on workspace change (isolated %s)", async isolated => {
+  setLocale("en");
+  const content = document.createElement("main");
+  document.body.append(content);
+  const target = { sceneId: "programming", workspaceId: "workspace-a" };
+  const gateway = createGateway(false);
+  const list = vi.spyOn(gateway, "list");
+  const invoke = vi.fn(async (command, { request }) => {
+    if (command === "notes_sync_task" && request.kind === "status") {
+      return { runId: null, running: false, state: "idle", conflictCount: 0, retryAfterSeconds: null };
+    }
+    if (command === "notes_sync_settings" && request.kind === "scheduleStatus") return null;
+    if (command === "notes_sync_settings" && request.kind === "history") return [{
+      revision: "previous", archivedAt: 1700000000000,
+      connection: { endpoint: "https://previous.invalid/", username: "old-user", vaultId: "previous" },
+    }];
+    if (command === "notes_sync_settings" && request.kind === "status") return {
+      revision: "rev-a", credentialStorage: "system", state: "configured", syncAvailable: true,
+      connection: { endpoint: "https://fixture.invalid/", username: request.workspaceId, vaultId: "sample" },
+    };
+    throw Error("Unexpected request");
+  });
+  const options = { isolated, invoke, gateway, getTarget: () => target,
+    draftRepository: { list: async () => ({ drafts: [], unreadable: 0 }), put: vi.fn(), remove: vi.fn() } };
+  const app = isolated ? setupNotesApp(options).view : setupEmbedded(options)!;
+  apps.push(app);
+  await act(async () => { app.renderContent(content); });
+  await act(() => app.openSyncSettings());
+  const view = within(content);
+  const username = await view.findByLabelText("WebDAV username") as HTMLInputElement;
+  const recovery = view.getByLabelText("Recovery code") as HTMLInputElement;
+  if (!isolated) {
+    await view.findByText("Periodic sync is off.");
+    fireEvent.click(view.getByText("Sync settings history"));
+    const history = await view.findByRole("combobox", { name: "Archived settings" });
+    fireEvent.change(history, { target: { value: "previous" } });
+    fireEvent.change(username, { target: { value: "draft-user" } });
+    fireEvent.change(recovery, { target: { value: "draft-code" } });
+    fireEvent.click(view.getByLabelText("Show recovery code"));
+  }
+  invoke.mockClear();
+  for (const sceneId of ["writing", "programming"]) {
+    target.sceneId = sceneId;
+    await act(() => app.setTarget());
+    expect(view.queryByRole("region", { name: "Notes cloud sync" })).toBeTruthy();
+    expect(view.getByLabelText("WebDAV username")).toBe(username);
+    expect(list).toHaveBeenLastCalledWith(sceneId, target.workspaceId, expect.any(Object));
+    if (isolated) {
+      expect(username.matches(":disabled")).toBe(true);
+      expect(invoke).not.toHaveBeenCalled();
+    } else {
+      expect(username.value).toBe("draft-user");
+      expect(view.getByRole("cell", { name: "https://previous.invalid/" })).toBeTruthy();
+      expect((view.getByText("Confirm local restore") as HTMLButtonElement).disabled).toBe(true);
+      expect(recovery.value).toBe("draft-code");
+      expect(recovery.type).toBe("password");
+      expect(invoke).toHaveBeenCalledTimes(2);
+      const scope = { workspaceId: target.workspaceId, sceneId };
+      expect(invoke).toHaveBeenCalledWith("notes_sync_task", { request: { ...scope, kind: "status" } });
+      expect(invoke).toHaveBeenCalledWith("notes_sync_settings", { request: { ...scope, kind: "scheduleStatus" } });
+      invoke.mockClear();
+    }
+  }
+  target.workspaceId = "workspace-b";
+  await act(() => app.setTarget());
+  expect(view.queryByRole("region", { name: "Notes cloud sync" })).toBeNull();
+  await act(() => app.openSyncSettings());
+  expect((await view.findByLabelText("Recovery code") as HTMLInputElement).value).toBe("");
+  if (!isolated) await view.findByDisplayValue("workspace-b");
+  expect(view.queryByText("Confirm local restore")).toBeNull();
+});
+
 it.each([true, false])("isolates sync settings across container changes and remounts (isolated %s)", async isolated => {
   setLocale("en");
   const first = document.createElement("main"), next = document.createElement("main");
