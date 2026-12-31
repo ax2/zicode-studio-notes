@@ -1,5 +1,4 @@
 import { useCallback, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState } from "react";
-import type { NotesState, NotesStore } from "./notesStore";
 import { t } from "@zicode/studio-sdk";
 import { matchesDestination, readConnection, type Connection } from "./notes-sync-connection";
 import { NotesSyncRunControl } from "./NotesSyncRunControl";
@@ -67,39 +66,12 @@ async function sampleSyncStatus(command: string, { request }: { request: Record<
     state: "credentialStorageDisabled", syncAvailable: false };
 }
 
-export function NotesSyncPanel({ store }: { store: NotesStore }) {
-  const isolated = store(state => state.isolated);
-  async function back() {
-    const state = store.getState();
-    if (await state.canDeactivate() && store.getState().mode === "sync-settings") state.setMode("library");
-  }
-  return (
-    <section className="notes-sync-settings">
-      <header className="notes-home-header">
-        <h1>{t("Notes cloud sync")}</h1>
-        <button type="button" className="ui-button ui-button--ghost" onClick={back}>
-          {t("Back")}
-        </button>
-      </header>
-      {isolated && (
-        <div className="notes-local-info">
-          <h2>{t("Local sample only")}</h2>
-          <p>{t("This sample cannot access workspace credentials. Configure WebDAV in Studio Desktop.")}</p>
-          <p>{t("Attachments, web capture and chat also require Studio Desktop.")}</p>
-        </div>
-      )}
-      <NotesSyncTab invoke={isolated ? sampleSyncStatus : store.getState().syncInvoke}
-        leaveGuard={store.getState().syncLeaveGuard}
-        getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />
-    </section>
-  );
-}
-
-export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard }: {
-  leaveGuard?: NotesState["syncLeaveGuard"];
+export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, isolated }: {
+  isolated?: boolean;
+  leaveGuard?: { current: (() => Promise<boolean>) | null };
   getWorkspaceId?: () => string | undefined; getSceneId?: () => string; invoke?: Invoke;
 }) {
-  const native = invoke;
+  const native = isolated ? sampleSyncStatus : invoke;
   const workspaceId = getWorkspaceId?.();
   // Hosts may provide a fresh getter on each render. Only a changed workspace
   // or adapter should replace the draft, but pending work needs the latest getter.
@@ -212,7 +184,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard }:
   const disabled = busy || !baseline || baseline.credentialStorage === "disabled";
   const dirty = baseline && (password || recovery || (["endpoint", "username", "vaultId"] as const).some(key => connection[key] !== baseline.connection[key]));
   async function confirmDiscard(reason: "leave" | "refresh") {
-    if (confirmingDiscard.current !== null || (busy && (baseline || reason === "refresh"))) return false;
+    if (busy || confirmingDiscard.current !== null) return false;
     if (reason === "refresh") setReplacingCode(false);
     if (workspaceId !== currentWorkspace()) return reason === "refresh";
     if (!dirty) return true;
@@ -242,7 +214,8 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard }:
     if (await confirmDiscard("refresh")) reload();
   }
 
-  useImperativeHandle(leaveGuard, () => () => confirmDiscard("leave"));
+  // A clean form, including the initial status read, can close synchronously.
+  useImperativeHandle(dirty || (busy && baseline) ? leaveGuard : null, () => () => confirmDiscard("leave"));
 
   const scene = getSceneId?.() || "programming";
   useLayoutEffect(() => {

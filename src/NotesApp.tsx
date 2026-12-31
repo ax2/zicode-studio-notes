@@ -624,10 +624,38 @@ export function NotesContent({ store }: { store: NotesStore }) {
   return <>{recoveryError && <p className="notes-error-banner" role="alert">{recoveryError}</p>}<NotesContentBody store={store} /></>;
 }
 
-const NotesSyncPanel = deferredPanel(
-  () => import("./NotesSyncTab").then(module => module.NotesSyncPanel),
-  "Could not read or save cloud sync settings.",
-);
+const NotesSyncTab = lazy(() => import("./NotesSyncTab").then(module => ({ default: module.NotesSyncTab })));
+
+function NotesSyncPanel({ store }: { store: NotesStore }) {
+  const isolated = store(state => state.isolated);
+  async function back() {
+    const state = store.getState();
+    if (state.syncLeaveGuard.current && !(await state.canDeactivate())) return;
+    if (store.getState().mode === "sync-settings") state.setMode("library");
+  }
+  return (
+    <section className="notes-sync-settings">
+      <header className="notes-home-header">
+        <h1>{t("Notes cloud sync")}</h1>
+        <button type="button" className="ui-button ui-button--ghost" onClick={back}>
+          {t("Back")}
+        </button>
+      </header>
+      {isolated && (
+        <div className="notes-local-info">
+          <h2>{t("Local sample only")}</h2>
+          <p>{t("This sample cannot access workspace credentials. Configure WebDAV in Studio Desktop.")}</p>
+          <p>{t("Attachments, web capture and chat also require Studio Desktop.")}</p>
+        </div>
+      )}
+      <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+        <NotesSyncTab isolated={isolated} invoke={store.getState().syncInvoke}
+          leaveGuard={store.getState().syncLeaveGuard}
+          getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />
+      </Suspense>
+    </section>
+  );
+}
 
 // Retry on the next visit without reloading an in-memory library.
 function deferredPanel(load: () => Promise<(props: { store: NotesStore }) => React.ReactNode>, message: string) {

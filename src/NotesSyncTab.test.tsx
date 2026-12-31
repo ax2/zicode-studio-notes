@@ -213,13 +213,13 @@ it("allows leaving during initial read, blocks during save and releases after a 
   vi.stubGlobal("confirm", confirm);
   const leaveGuard = { current: null as null | (() => Promise<boolean>) };
   const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} leaveGuard={leaveGuard} />);
-  expect(await leaveGuard.current!()).toBe(true);
+  expect(leaveGuard.current).toBeNull();
   await act(async () => { read(configured); });
   fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "fixture" } });
   fireEvent.click(view.getByText("Save cloud sync settings"));
   expect(await leaveGuard.current!()).toBe(false);
   await act(async () => { save({ ...configured, revision: "revision-b" }); });
-  expect(await leaveGuard.current!()).toBe(true);
+  expect(leaveGuard.current).toBeNull();
   expect(confirm).not.toHaveBeenCalled();
 });
 
