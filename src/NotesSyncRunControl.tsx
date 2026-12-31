@@ -28,13 +28,15 @@ function useRetrySeconds(deadline: number | undefined) {
   return deadlineMs === undefined ? undefined : Math.max(0, Math.ceil((deadlineMs - now) / 1000));
 }
 
-export function NotesSyncRunControl({ workspaceId, revision, connection, ready, getWorkspaceId, getSceneId, onRefreshSettings, invoke }: {
-  workspaceId?: string; revision: string | null; connection: SavedSyncConnection; ready: boolean;
+export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision, connection, ready, getWorkspaceId, getSceneId, onRefreshSettings, invoke }: {
+  workspaceId?: string; sceneId?: string; revision: string | null; connection: SavedSyncConnection; ready: boolean;
   getWorkspaceId?: () => string | undefined; getSceneId?: () => string;
   onRefreshSettings?: () => void | Promise<void>; invoke?: Invoke;
 }) {
   const native = invoke;
-  const sceneId = getSceneId?.() || "programming";
+  // Task and schedule share the panel's scene even when a late reply
+  // causes only this control to render. Standalone controls read it directly.
+  const sceneId = panelScene ?? (getSceneId?.() || "programming");
   const [status, setStatus] = useState<NotesSyncRunStatus | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [busy, setBusy] = useState<"status" | "start" | "cancel" | null>(null);
@@ -58,6 +60,10 @@ export function NotesSyncRunControl({ workspaceId, revision, connection, ready, 
     return Boolean(workspaceId && (getWorkspaceId ? getWorkspaceId() : workspaceId) === workspaceId
       && (getSceneId?.() || "programming") === sceneId);
   }, [workspaceId, sceneId]);
+
+  useLayoutEffect(() => {
+    if (panelScene !== undefined && !current()) void onRefreshSettings?.();
+  });
 
   const readStatus = useCallback(async () => {
     if (!native || !workspaceId || !current()) {
