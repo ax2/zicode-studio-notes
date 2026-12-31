@@ -1,4 +1,5 @@
 import { renderMarkdown } from "@zicode/studio-sdk";
+import { createFenceTracker } from "./markdown-fences";
 
 const codeEscape = "\uE022";
 const literalTick = codeEscape + "\uE023";
@@ -42,6 +43,13 @@ function inlineCode(line: string) {
 // Route both preview and attachment recovery through the same interpretation.
 // Restore only literal backticks and escaped marker characters, never raw HTML.
 export function renderNoteMarkdown(source: string, prepare?: (line: string) => string) {
+  // The SDK reads task markers after a bullet. Keep the original step as
+  // visible text while previewing a numbered task. Never change a sample.
+  const task = /^( {0,3})(\d{1,9}[.)])[ \t]+(\[[ xX]\])(?=[ \t]+\S)/m;
+  if (task.test(source)) {
+    const fence = createFenceTracker();
+    source = source.split("\n").map(line => fence(line) ? line : line.replace(task, "$1- $3 $2")).join("\n");
+  }
   if (!source.includes("\x60\x60")) return renderMarkdown(source, prepare);
   const html = renderMarkdown(source.replaceAll(codeEscape, codeEscape + codeEscape), line => {
     const normalized = inlineCode(line);

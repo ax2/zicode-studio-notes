@@ -36,7 +36,7 @@ export function NoteWriting(props: Props) {
       current.current = markdown;
       reload(n => n + 1);
     }
-    editor.current?.update(locked, label);
+    editor.current?.update(locked, label, t("Untitled task"));
   });
 
   useLayoutEffect(() => {
@@ -65,7 +65,7 @@ export function NoteWriting(props: Props) {
       }) as VisualEditor;
       if (!live) return instance.destroy();
       editor.current = instance;
-      instance.update(latest.current.locked, t("Visual editor"));
+      instance.update(latest.current.locked, t("Visual editor"), t("Untitled task"));
       setReady(true);
     }).catch(failed);
     return () => {

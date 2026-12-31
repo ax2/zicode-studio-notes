@@ -36,6 +36,7 @@ export default {
   "Visual": "写作",
   "Source code": "源码",
   "Visual editor": "可视化编辑器",
+  "Untitled task": "无标题任务",
   "Markdown source": "Markdown 源码",
   "Insert table": "插入表格",
   "Insert link": "插入链接",
