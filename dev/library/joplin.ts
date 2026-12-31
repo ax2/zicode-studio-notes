@@ -1,23 +1,15 @@
 import { t } from "@zicode/studio-sdk";
-import { textPrefix } from "../../src/note-text";
-import { stripMarkdown } from "../../src/notesLogic";
 import { importMessage } from "./messages";
 import { jexItems } from "./jex-archive";
 import { joplinDates } from "./joplin-dates";
 import { joplinTask } from "./joplin-task";
+import { taskBodySnippet } from "./joplin-task-preview";
 import { mapLinks } from "./links";
 import { readHtml } from "./markup";
 import { tableWarning } from "./markup-table";
 import { invalidLibrary, noNotes, noteBytes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceBook } from "./model";
 
 const joplinLink = /^:\/[\da-f]{32}$/i;
-
-function bodyPreview(content: string) {
-  // Keep readable link text, even when the label contains escaped brackets.
-  const start = textPrefix(content, 1024, "…")
-    .replace(/\[((?:\\.|[^\\[\]\r\n])*)\]\(:\/[\da-f]{32}\)/gi, "$1");
-  return textPrefix(stripMarkdown(start).replace(/\\([\\[\]*_\x60~&!>#.+|-])/g, "$1"), 120, "…");
-}
 
 function readItem(text: string, id: string) {
   // Only the final contiguous property block is metadata. A note may itself
@@ -98,7 +90,7 @@ export async function readJoplin(file: File): Promise<Library> {
           const task = joplinTask(title, get);
           tasks++;
           if (task.invalid) invalidTasks++;
-          previewText = [task.summary, previewText ?? bodyPreview(item.content)].filter(Boolean).join(" · ");
+          previewText = [task.summary, previewText ?? taskBodySnippet(item.content)].filter(Boolean).join(" · ");
           item.content = task.markdown + (item.content ? "\n\n" + item.content : "");
         }
         // A title-only task still produces a readable Markdown entry.

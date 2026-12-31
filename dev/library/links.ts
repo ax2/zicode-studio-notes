@@ -2,11 +2,23 @@ import { markdownProse } from "../../src/markdown-prose";
 import { wikiLabel } from "../../src/wiki-markdown";
 import { referenceLinks } from "./reference-links";
 
+type Resolver = (target: string, wiki: boolean) => string | undefined;
+
+export function mapLinks(content: string, resolve: Resolver) {
+  return rewriteLinks(content, resolve);
+}
+
+// The summary parser needs only the label. Drop destinations and titles
+// before clipping large inputs, without expanding references or wiki links.
+export function compactInlineLinks(content: string) {
+  return rewriteLinks(content, null);
+}
+
 // Only touch link destinations in ordinary Markdown, keeping escaped text,
 // inline code, indented examples and fenced blocks verbatim.
-export function mapLinks(content: string, resolve: (target: string, wiki: boolean) => string | undefined) {
+function rewriteLinks(content: string, resolve: Resolver | null) {
   const lines = content.split("\n");
-  const refs = referenceLinks(content);
+  const refs = resolve ? referenceLinks(content) : undefined;
   const { kinds, codeEnd, links } = markdownProse(lines);
   let skip: ReturnType<typeof codeEnd>;
   const resultLines = lines.map((line, row) => {
@@ -30,7 +42,11 @@ export function mapLinks(content: string, resolve: (target: string, wiki: boolea
       const link = explicit?.(token.index + (image ? 1 : 0));
       const ref = references?.get(token.index);
       let replacement: string;
-      if (refs && ref && !link) {
+      if (!resolve) {
+        if (!link) continue;
+        tokens.lastIndex = link.next;
+        replacement = line.slice(token.index, link.address) + "()";
+      } else if (refs && ref && !link) {
         tokens.lastIndex = ref.next;
         // Plain CommonMark treats a GFM checkbox as a shortcut link.
         if (/^\[[xX]\]$/.test(ref.label ?? "") && /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(line.slice(0, token.index))) continue;
