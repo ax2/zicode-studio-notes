@@ -169,10 +169,10 @@ it("refreshes the original workspace when an uncertain apply fails after leaving
 
 const sample = fixture.responses.list.rows[0];
 
-function pagedReview(pages: (typeof sample)[][]) {
+function pagedReview(pages: unknown[][]) {
   setLocale("en");
   const onApplied = vi.fn();
-  const invoke = vi.fn(async (_: string, { request }: { request: Record<string, unknown> }) => {
+  const invoke = vi.fn(async (_: string, { request }: { request: Record<string, unknown> }): Promise<unknown> => {
     if (request.kind === "apply") return fixture.responses.apply;
     if (request.kind === "detail") return fixture.responses.detail;
     let cursor = 0;
@@ -240,6 +240,71 @@ it.each([["local", "deleted"], ["remote", "deleted"], ["local", "exists"], ["rem
     expect((view.getByText("Review choices") as HTMLButtonElement).disabled).toBe(true);
     expect(invoke).toHaveBeenCalledTimes(2);
   });
+
+it.each([
+  ["notebook", { ...sample, notebookTitle: "Different notebook" }],
+  ["local title", { ...sample, local: { ...sample.local, title: "Other local title" } }],
+  ["cloud title", { ...sample, remote: { ...sample.remote, title: "Other cloud title" } }],
+  ["local size", { ...sample, local: { ...sample.local, byteLength: 0 } }],
+  ["cloud size", { ...sample, remote: { ...sample.remote, byteLength: 1 } }],
+  ["local digest", { ...sample, local: { ...sample.local, sha256: "c".repeat(64) } }],
+  ["cloud digest", { ...sample, remote: { ...sample.remote, sha256: "d".repeat(64) } }],
+] as const)("keeps choices but blocks confirmation when the detail disagrees on %s", async (_, row) => {
+  const { view, invoke, onApplied } = pagedReview([[row]]);
+  const picker = await view.findByRole("combobox") as HTMLSelectElement;
+  fireEvent.change(picker, { target: { value: "both" } });
+  fireEvent.click(view.getByText("Review choices"));
+  expect(view.getByText("Confirm and save locally")).toBeTruthy();
+  await act(async () => { fireEvent.click(view.getByText("Compare versions")); });
+  expect(view.queryByText("Confirm and save locally")).toBeNull();
+  expect(view.queryByText("Cloud synthetic body")).toBeNull();
+  expect(view.queryByText("Local synthetic body")).toBeNull();
+  expect(view.getByRole("alert").textContent).toContain("changed");
+  expect(picker.value).toBe("both");
+  expect(picker.matches(":disabled")).toBe(true);
+  expect(view.getByText("Review choices").matches(":disabled")).toBe(true);
+  expect(onApplied).not.toHaveBeenCalled();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["list", "detail"]);
+});
+
+it("checks an attachment against its own page and blocks a mismatched cloud digest", async () => {
+  const attachment = { ...sample, kind: "attachment" };
+  const { view, invoke } = pagedReview([[{ ...sample, id: "earlier" }], [attachment]]);
+  fireEvent.change(await view.findByRole("combobox"), { target: { value: "both" } });
+  fireEvent.click(view.getByText("Next page"));
+  await view.findByText("Previous page");
+  fireEvent.change(view.getByRole("combobox"), { target: { value: "remote" } });
+  const detail = fixture.responses.detail;
+  invoke.mockResolvedValueOnce({ ...detail, item: { ...detail.item, kind: "attachment",
+    remote: { ...detail.item.remote, sha256: "e".repeat(64) } } });
+  fireEvent.click(view.getByText("Compare versions"));
+  await view.findByRole("alert");
+  expect(view.getByText("Choices: 2 / 2")).toBeTruthy();
+  expect(view.queryByRole("region", { name: "Compare conflict versions" })).toBeNull();
+  expect(view.getByText("Review choices").matches(":disabled")).toBe(true);
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["list", "list", "detail"]);
+});
+
+it("allows richer details for an older summary and equivalent hex case", async () => {
+  const { view } = pagedReview([[{ ...sample,
+    local: { exists: true, deleted: false },
+    remote: { ...sample.remote, sha256: sample.remote.sha256.toUpperCase() },
+  }]]);
+  fireEvent.click(await view.findByText("Compare versions"));
+  await view.findByText("Cloud synthetic body");
+  expect(view.getByText("Local synthetic body")).toBeTruthy();
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+it("does not accept a detail that drops a previously listed digest", async () => {
+  const { view, invoke } = pagedReview([[sample]]);
+  const compare = await view.findByText("Compare versions");
+  const detail = fixture.responses.detail;
+  invoke.mockResolvedValueOnce({ ...detail, item: { ...detail.item, local: { ...detail.item.local, sha256: undefined } } });
+  fireEvent.click(compare);
+  await view.findByRole("alert");
+  expect(view.queryByText("Cloud synthetic body")).toBeNull();
+});
 
 it("groups long warning lists and returns to a same-page choice without rereading", async () => {
   const rows = Array.from({ length: 9 }, (_, index) => ({

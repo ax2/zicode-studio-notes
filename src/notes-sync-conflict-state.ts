@@ -61,9 +61,21 @@ export function parseConflictPage(value: unknown, expected: ConflictScope, curso
     || (nextCursor === null && cursor + rows.length !== total)) throw Error("notes_sync_review_invalid");
   return { runId: expected.runId, revision: expected.revision, total, nextCursor, rows };
 }
-export function parseConflictDetail(value: unknown, expected: ConflictScope, id: string): ConflictRow {
+// Details can supply metadata omitted by older lists, but must agree with
+// everything the user already saw when choosing a version.
+function matchesSummary(detail: ConflictSide, summary: ConflictSide) {
+  return detail.exists === summary.exists && detail.deleted === summary.deleted &&
+    (summary.title === undefined || detail.title === summary.title) &&
+    (summary.byteLength === undefined || detail.byteLength === summary.byteLength) &&
+    (summary.sha256 === undefined || detail.sha256?.toLowerCase() === summary.sha256.toLowerCase());
+}
+
+export function parseConflictDetail(value: unknown, expected: ConflictScope, summary: ConflictRow): ConflictRow {
   const row = scope(value, expected), item = conflict(row.item);
-  if (item.id !== id) throw Error("notes_sync_review_changed");
+  if (item.id !== summary.id || item.kind !== summary.kind || item.notebookTitle !== summary.notebookTitle ||
+    !matchesSummary(item.local, summary.local) || !matchesSummary(item.remote, summary.remote) ||
+    item.allowedChoices.length !== summary.allowedChoices.length ||
+    item.allowedChoices.some((choice, i) => choice !== summary.allowedChoices[i])) throw Error("notes_sync_review_changed");
   return item;
 }
 export function parseConflictApplied(value: unknown, expected: ConflictScope): ConflictApplied {

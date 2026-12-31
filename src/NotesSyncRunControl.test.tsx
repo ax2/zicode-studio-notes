@@ -458,6 +458,36 @@ async function openReview(read: () => Promise<unknown>) {
   return { view, invoke, picker, panel };
 }
 
+it("does not confirm a partial review when the task reports more conflicts than the list", async () => {
+  const { view, invoke, picker } = await openReview(async () => ({ ...conflictRun, conflictCount: 2 }));
+  expect(picker.matches(":disabled")).toBe(true);
+  expect(view.getByRole("alert")).toBeTruthy();
+  expect(view.getByText("Review choices").matches(":disabled")).toBe(true);
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "list"]);
+});
+
+it("locks a changed conflict count until it matches again and requires another review", async () => {
+  const read = vi.fn().mockResolvedValueOnce(conflictRun).mockResolvedValueOnce({ ...conflictRun, conflictCount: 2 })
+    .mockResolvedValueOnce(conflictRun);
+  const { view, invoke, picker } = await openReview(read);
+  fireEvent.click(view.getByText("Review choices"));
+  expect(view.getByText("Confirm and save locally")).toBeTruthy();
+  const refresh = view.getByText("Refresh sync status");
+  await act(async () => { fireEvent.click(refresh); });
+  expect(view.queryByText("Confirm and save locally")).toBeNull();
+  expect(picker.matches(":disabled")).toBe(true);
+  expect(picker.value).toBe("both");
+  expect(view.getByRole("alert")).toBeTruthy();
+  await act(async () => { fireEvent.click(refresh); });
+  expect(picker.matches(":disabled")).toBe(false);
+  expect(picker.value).toBe("both");
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.queryByText("Confirm and save locally")).toBeNull();
+  fireEvent.click(view.getByText("Review choices"));
+  expect(view.getByText("Confirm and save locally")).toBeTruthy();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "list", "status", "status"]);
+});
+
 it("locks stale choices after status failure until the same run is verified and reviewed again", async () => {
   const read = vi.fn().mockResolvedValueOnce(conflictRun).mockRejectedValueOnce(Error("private-error")).mockResolvedValue(conflictRun);
   const { view, invoke, picker } = await openReview(read);

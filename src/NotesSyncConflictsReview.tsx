@@ -50,11 +50,11 @@ function ConflictWarnings({ pages, selected, change }: {
 }
 
 export const conflictChoiceLabels: Record<ConflictChoice, string> = { local: "Keep local", remote: "Keep cloud", both: "Keep both" };
-export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = true, current, invoke, libraryId, onApplied, onClose }: {
-  scope: ConflictScope; enabled: boolean; statusAvailable?: boolean; current: () => boolean; invoke: ConflictInvoke; libraryId: string;
+export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = true, expectedTotal, current, invoke, libraryId, onApplied, onClose }: {
+  scope: ConflictScope; enabled: boolean; statusAvailable?: boolean; expectedTotal?: number; current: () => boolean; invoke: ConflictInvoke; libraryId: string;
   onApplied: (result: ConflictApplied) => void; onClose: () => void;
 }) {
-  const review = useNotesSyncConflicts(scope, enabled && statusAvailable, current, invoke, onApplied);
+  const review = useNotesSyncConflicts(scope, enabled && statusAvailable, current, invoke, onApplied, expectedTotal);
   const pickers = useRef<(HTMLSelectElement | null)[]>([]);
   const focusRow = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -70,6 +70,7 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
     <p className="ui-muted">{t("Compare each version and choose explicitly. Keep both saves the other version in a separate conflict notebook with its attachments, preserving the current notes.")}</p>
     <p className="ui-muted">{t("These versions were captured by this sync conflict. Reviewing and saving choices do not connect to the cloud; the next manual sync checks any newer cloud changes again.")}</p>
     {!enabled && <p role="alert">{t("Save or discard unsaved cloud sync settings before reviewing conflicts.")}</p>}
+    {review.countMismatch && <p role="alert">{t("The conflict count does not match the list. Refresh sync status before reviewing your choices.")}</p>}
     {review.failure && <p role="alert">{t(review.failure.message)}</p>}
     {review.busy && <p role="status">{t(review.applying ? "Saving conflict choices…" : "Loading...")}</p>}
     {review.applied ? <div role="status">
