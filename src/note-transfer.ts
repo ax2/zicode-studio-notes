@@ -1,5 +1,6 @@
 import { getLocale, t } from "@zicode/studio-sdk";
 import { editorFingerprint } from "./editor-save";
+import { importFailure } from "./import-tools-error";
 import { noteFrontmatter, safeFileName, type Note, type Notebook } from "./notesLogic";
 import { revealNotebook } from "./notebook-tree";
 import type { ImportStrategy, NotesGatewayLike, NotesState } from "./notesStore";
@@ -292,9 +293,7 @@ export function createNoteTransfers({
         }
         const file = await chooseFile(".md,.markdown");
         if (!file || !scope.isCurrent()) return;
-        const { readMarkdownFile } = await import("./read-markdown-file").catch(() => {
-          throw new Error(t("Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes."));
-        });
+        const { readMarkdownFile } = await import("./read-markdown-file").catch(importFailure);
         if (!scope.isCurrent()) return;
         const content = await readMarkdownFile(file);
         if (!(await saved(scope))) return;

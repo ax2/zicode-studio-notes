@@ -79,9 +79,10 @@ export function NotePreview({
   useLayoutEffect(() => {
     const article = articleRef.current;
     if (!article) return;
+    const titles = new Map<string, [string, string]>();
     // Refreshing the list can resolve links without replacing the reader's DOM.
     if (content !== renderedContent.current) {
-      const source = wikilinkMarkdown(content);
+      const source = wikilinkMarkdown(content, titles);
       const colors = noteTextColors(source);
       const html = renderNoteMarkdown(source, colors.protect);
       if (store.getState().isolated) renderIsolated(article, html);
@@ -96,7 +97,7 @@ export function NotePreview({
       setOutline(buildHeadingOutline(article, `note-h-${previewId}-`));
       renderedContent.current = content;
     }
-    markUnresolvedWikilinks(article, notes, notebookId, locale);
+    markUnresolvedWikilinks(article, notes, notebookId, locale, titles);
   }, [articleRef, content, locale, notebookId, notes, previewId, store]);
 
   useLayoutEffect(() => {

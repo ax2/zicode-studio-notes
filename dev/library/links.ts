@@ -28,10 +28,10 @@ export function mapLinks(content: string, resolve: (target: string, wiki: boolea
       let replacement: string;
       if (link) {
         tokens.lastIndex = link.next;
-        if (image || !link.target) continue;
-        const url = resolve(link.target, false);
+        if (image || !link.target || /[<>\r\n]/.test(link.target)) continue;
+        const url = resolve(link.target.replace(/\\([()])/g, "$1"), false);
         if (!url) continue;
-        replacement = link.label + "(" + url + ")";
+        replacement = link.label + "(" + url + line.slice(link.split, link.next);
       } else if (wiki && !image) {
         const [name, ...alias] = wiki.split("|");
         const url = resolve(name.trim(), true);

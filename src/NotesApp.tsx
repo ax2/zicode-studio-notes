@@ -14,6 +14,7 @@ import { standaloneBuild } from "./standalone-build";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
+import { importToolsUnavailable } from "./import-tools-error";
 import { readNoteSelection } from "./note-selection";
 import { handleLinkSuggestionKey, NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
 import { useNoteLinkTargets } from "./note-link-targets";
@@ -682,7 +683,7 @@ function deferredPanel(load: () => Promise<(props: { store: NotesStore }) => Rea
 
 const ImportReview = deferredPanel(
   () => import("./NotesImportPreview").then(module => module.NotesImportPreview),
-  "Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes.",
+  importToolsUnavailable,
 );
 const TrashView = deferredPanel(() => import("./TrashView").then(module => module.TrashView), "Could not load the trash view.");
 

@@ -91,7 +91,7 @@ it("keeps code inside a label opaque, including after closing a multiline span",
 });
 
 it("does not reinterpret the label of an empty or unsupported destination", () => {
-  const prefix = label + "() " + label + '(<目的地.md> "注释") ';
+  const prefix = label + "() " + label + '(<目的地.md> "注释" extra) ';
   const resolve = vi.fn(() => "local");
   expect(mapLinks(prefix + "[[正常]]", resolve)).toBe(prefix + "[正常](local)");
   expect(resolve.mock.calls).toEqual([["正常", true]]);

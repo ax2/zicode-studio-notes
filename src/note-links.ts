@@ -3,6 +3,8 @@ import { markdownProse } from "./markdown-prose";
 import type { NoteSummary } from "./notesLogic";
 import { wikiLabel, wikiTitleUrl } from "./wiki-markdown";
 
+const noteProtocol = "zicode-note://";
+type LinkTitles = Map<string, [url: string, title: string]>;
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const REFERENCE = new RegExp(`^(${ID})/(${ID})$`, "i");
 const originalLinkTitles = new WeakMap<HTMLAnchorElement, string | null>();
@@ -43,10 +45,10 @@ export function resolveNoteLink(
   target?: Pick<NoteSummary, "notebookId" | "id">;
   ambiguous?: boolean;
 } {
-  if (!href.startsWith("zicode-note://")) return {};
+  if (!href.startsWith(noteProtocol)) return {};
   let value: string;
   try {
-    value = decodeURIComponent(href.slice("zicode-note://".length));
+    value = decodeURIComponent(href.slice(noteProtocol.length));
   } catch {
     return {};
   }
@@ -63,7 +65,11 @@ export function resolveNoteLink(
     : { ambiguous: candidates.length > 1 };
 }
 
-export function wikilinkMarkdown(content: string): string {
+export function wikilinkMarkdown(content: string, titles?: LinkTitles): string {
+  // Give each titled ID link a distinct temporary address. Never expose its
+  // title to Markdown parsing or confuse repeated links to the same note.
+  let marker = noteProtocol + "\uE024";
+  while (titles && content.includes(marker)) marker += "\uE024";
   const lines = content.split("\n");
   const { kinds, codeEnd, links } = markdownProse(lines, true);
   let skip: ReturnType<typeof codeEnd>;
@@ -90,6 +96,14 @@ export function wikilinkMarkdown(content: string): string {
       if (link) {
         result += line.slice(start, token.index) + link.label;
         start = link.address;
+        const url = link.target;
+        if (titles && link.title !== undefined && line[token.index - 1] !== "!" &&
+            url.startsWith(noteProtocol) && REFERENCE.test(url.slice(noteProtocol.length))) {
+          const key = marker + titles.size;
+          titles.set(key, [url, link.title.replace(/\\([!-/:-@[-\x60{-~])/g, "$1")]);
+          result += "(" + key + ")";
+          start = link.next;
+        }
         tokens.lastIndex = link.next;
         continue;
       }
@@ -128,9 +142,17 @@ export function markUnresolvedWikilinks(
   notes: NoteSummary[] | null,
   notebookId?: string,
   locale = getLocale(),
+  titles?: LinkTitles,
 ): void {
   for (const anchor of root.querySelectorAll<HTMLAnchorElement>('a[href^="zicode-note://"]')) {
-    const result = resolveNoteLink(anchor.getAttribute("href") ?? "", notes, notebookId);
+    let href = anchor.getAttribute("href") ?? "";
+    const title = titles?.get(href);
+    if (title) {
+      href = title[0];
+      anchor.setAttribute("href", href);
+      anchor.title = title[1];
+    }
+    const result = resolveNoteLink(href, notes, notebookId);
     anchor.classList.toggle("notes-wikilink-unresolved", !result.target);
     if (result.target) {
       if (!originalLinkTitles.has(anchor)) continue;

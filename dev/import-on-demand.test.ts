@@ -5,7 +5,38 @@ const scope = ["programming", "standalone"] as const;
 
 afterEach(() => {
   vi.doUnmock("./library/import");
+  vi.doUnmock("./studio-markdown");
   vi.resetModules();
+});
+
+it("loads the standalone Markdown header reader only when importing, independently of the library tools", async () => {
+  const load = vi.fn(async () => vi.importActual("./studio-markdown"));
+  vi.doMock("./studio-markdown", load);
+  const { createGateway } = await import("./gateway");
+  const api = createGateway(false);
+  const book = (await api.list(...scope, {})).snapshot!.notebooks[0];
+  const { note } = await api.create(...scope, book.id, { title: "出行" });
+  await api.save(...scope, { ...note, content: "明日。" });
+  expect(load).not.toHaveBeenCalled();
+  const text = '---\ntitle: "行程"\n---\n去西站。';
+  const imported = await api.importMarkdown(...scope, book.id, "文件.md", text);
+  expect(imported.note).toMatchObject({ title: "行程", content: "去西站。" });
+  await api.importMarkdown(...scope, book.id, "车站.md", "西站");
+  expect(load).toHaveBeenCalledOnce();
+});
+
+it("leaves the library unchanged and usable if the standalone Markdown header reader fails to load", async () => {
+  vi.doMock("./studio-markdown", () => { throw new Error("unavailable chunk"); });
+  const { createGateway } = await import("./gateway");
+  const api = createGateway(false);
+  const list = async () => (await api.list(...scope, {})).snapshot!;
+  const before = await list();
+  const { notebookId, id } = before.notes[0];
+  await expect(api.importMarkdown(...scope, notebookId, "车次.md", "西站")).rejects.toThrow(/导出|export/i);
+  expect(await list()).toEqual(before);
+  const read = async () => (await api.get(...scope, notebookId, id)).note;
+  await api.save(...scope, { ...await read(), content: "接着写。" });
+  expect((await read()).content).toBe("接着写。");
 });
 
 it("loads the library importer once, only after the first library selection", async () => {
