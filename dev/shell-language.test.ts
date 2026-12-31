@@ -104,6 +104,7 @@ it("does not mount after disposal while settings are still loading", async () =>
   vi.stubGlobal("fetch", () => new Promise<Response>(resolve => { release = resolve; }));
   try {
     const main = await import("./main");
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
     main.dispose();
     release(new Response(null, { status: 404 }));
     await main.ready;

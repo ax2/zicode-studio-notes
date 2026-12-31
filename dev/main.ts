@@ -1,4 +1,3 @@
-import { loadStudioSettings, addStudioSettingsButton } from "../sdk/standalone-settings";
 import { setupNotesApp } from "../src/notes-view";
 import { createGateway } from "./gateway";
 import { setupShellLanguage } from "./shell-language";
@@ -14,7 +13,8 @@ export function dispose() {
 }
 import.meta.hot?.dispose(dispose);
 
-export const ready = loadStudioSettings().then(studio => {
+export const ready = import("../sdk/standalone-settings").then(async ({ loadStudioSettings, addStudioSettingsButton, standaloneModels }) => {
+  const studio = await loadStudioSettings();
   if (disposed) return;
   if (studio.theme) {
     document.documentElement.dataset.theme = studio.theme;
@@ -37,6 +37,7 @@ export const ready = loadStudioSettings().then(studio => {
   const { view: app } = setupNotesApp({
     clearNotice,
     gateway: createGateway(native),
+    models: standaloneModels(),
     isolated: true,
     getTarget: () => ({ sceneId: "programming", workspaceId: native ? "dev-native" : "dev-memory" }),
     notify(message) {
