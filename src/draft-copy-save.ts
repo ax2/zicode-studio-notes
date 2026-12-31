@@ -1,5 +1,6 @@
 import { t } from "@zicode/studio-sdk";
 import type { NoteDraft } from "./draft-repository";
+import { noteFieldIssue } from "./note-text";
 import { matchesWrittenNote } from "./note-reference";
 import { editorFingerprint } from "./editor-save";
 import type { NotesGatewayLike, NotesState } from "./notesStore";
@@ -26,6 +27,7 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
 }) {
   return async function saveCopy(draft: NoteDraft, destination?: string) {
     if (get().editorLocked || get().transferBusy || draft.saveAttemptNotebookId) return;
+    if (noteFieldIssue(draft.title, draft.icon, draft.content)) return;
     const scope = capture();
     const notebookId = destination ?? (get().snapshot.notebooks.some((book) => book.id === draft.note.notebookId)
       ? draft.note.notebookId
@@ -49,7 +51,7 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
       if (!retained || !scope.isCurrent()) return;
       attempted = true;
       const response = await gateway.create(scope.sceneId, scope.workspaceId, notebookId, {
-        title: draft.title || t("Untitled note"),
+        title: draft.title.trim() || t("Untitled note"),
         icon: draft.icon,
         content: draft.content,
         tags: [...draft.tags],

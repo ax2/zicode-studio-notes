@@ -48,6 +48,46 @@ async function fixture() {
   return { store: await open(), open, draft, records, repository, create, save, notes, gateway, allowSuccess: () => { loseResponse = false; } };
 }
 
+it.each(["ordinary", "incoming"])("does not mark a locally invalid %s draft as an uncertain write", async kind => {
+  const { store, draft, records, create, repository } = await fixture();
+  const title = "🌻".repeat(201);
+  if (kind === "incoming") await store.getState().receiveIncomingDraft({ title, content: "body" }, () => true);
+  else records.set(draft.id, { ...draft, title });
+  await store.getState().refreshDrafts();
+  const invalid = store.getState().recoveryDrafts.find(item => item.title === title)!;
+  repository.put.mockClear();
+  if (kind === "incoming") await store.getState().saveIncomingDraft(invalid.id, "copy-book");
+  else await store.getState().recoverDraft(invalid.id, true);
+  expect(create).not.toHaveBeenCalled();
+  expect(repository.put).not.toHaveBeenCalled();
+  expect(records.get(invalid.id)).toEqual(invalid);
+  expect(store.getState().editorCopyPaused).toBe(false);
+});
+
+it("shows the title limit before saving and accepts a corrected 200-codepoint draft", async () => {
+  const { store, create, records, allowSuccess } = await fixture();
+  allowSuccess();
+  await store.getState().receiveIncomingDraft({ title: "🌻".repeat(201), content: "body" }, () => true);
+  const view = render(<NoteDraftRecovery store={store} />);
+  await act(async () => {});
+  const editor = view.container.querySelector(".notes-incoming-draft")!;
+  const target = editor.querySelector("select")!;
+  const save = within(editor as HTMLElement).getByText(t("Save draft as new note")) as HTMLButtonElement;
+  fireEvent.change(target, { target: { value: "copy-book" } });
+  expect(save.disabled).toBe(true);
+  expect(editor.querySelector('[role="alert"]')?.textContent).toContain("200");
+  const title = "🌻".repeat(200);
+  fireEvent.change(editor.querySelector("input")!, { target: { value: "  " + title + "  " } });
+  await act(() => store.getState().refreshDrafts());
+  expect(target.value).toBe("copy-book");
+  expect(editor.querySelector('[role="alert"]')).toBeNull();
+  expect(save.disabled).toBe(false);
+  await act(async () => { fireEvent.click(save); });
+  expect(create).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0][3].title).toBe(title);
+  expect([...records.values()].some(item => item.incoming)).toBe(false);
+});
+
 it("never autosaves a failed save-as-new attempt back over the original", async () => {
   const { store, draft, records, create, save } = await fixture();
   await store.getState().recoverDraft(draft.id);
