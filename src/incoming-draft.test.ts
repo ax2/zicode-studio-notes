@@ -57,6 +57,48 @@ async function sharedDraft() {
   return { ...f, peer, id };
 }
 
+it("applies the external UTF-8 limit only on receipt and preserves the last valid local edit", async () => {
+  const { store, records, repository } = fixture();
+  const content = "文".repeat(43690) + "ab"; // exactly 128 KiB
+  const receive = (body: string) => store.getState().receiveIncomingDraft({ title: "Report", content: body }, () => true);
+  await expect(receive(content + "a")).rejects.toThrow("incoming_draft_unavailable");
+  expect(repository.put).not.toHaveBeenCalled();
+  await receive(content);
+  const { id } = store.getState().recoveryDrafts[0];
+  const local = "文".repeat(349525); // 1 MiB minus the trailing newline
+  store.getState().updateIncomingDraft(id, { content: local });
+  expect(store.getState().recoveryError).toBeNull();
+  store.getState().updateIncomingDraft(id, { content: local + "a" });
+  expect(store.getState().recoveryError).toBeTruthy();
+  await store.getState().refreshDrafts();
+  expect(records.get(id)?.content === local).toBe(true);
+});
+
+it("allows stepwise repair of an oversized local draft without marking a rejected save", async () => {
+  const { id, records, open, create } = await sharedDraft();
+  const content = "文".repeat(350000);
+  records.set(id, { ...records.get(id)!, title: "a".repeat(520), content });
+  const store = open();
+  await store.getState().refreshDrafts();
+  store.getState().updateIncomingDraft(id, { title: "a".repeat(515) });
+  expect(store.getState().recoveryDrafts[0].title).toHaveLength(515);
+  store.getState().updateIncomingDraft(id, { title: "Fixed" });
+  store.getState().updateIncomingDraft(id, { content: content.slice(1) });
+  await store.getState().refreshDrafts();
+  expect(records.get(id)?.content === content.slice(1)).toBe(true);
+  await store.getState().saveIncomingDraft(id, "book");
+  expect(create).not.toHaveBeenCalled();
+  expect(records.get(id)?.saveAttemptNotebookId).toBeUndefined();
+  const reopened = open();
+  await reopened.getState().refreshDrafts();
+  reopened.getState().updateIncomingDraft(id, { content: "Shorter" });
+  await reopened.getState().refreshDrafts();
+  await reopened.getState().saveIncomingDraft(id, "book");
+  expect(create).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0][3]).toMatchObject({ title: "Fixed", content: "Shorter" });
+  expect(records.size).toBe(0);
+});
+
 it("keeps both incoming edits when two windows write from the same revision", async () => {
   const { store, peer, id, open, records, create, notify } = await sharedDraft();
   store.getState().updateIncomingDraft(id, { content: "First edit" });

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { NoteDraft } from "./draft-repository";
 import type { NotesStore } from "./notesStore";
-import { IncomingDraftEditor } from "./IncomingDraftEditor";
+import { DraftCopyButton, IncomingDraftEditor } from "./IncomingDraftEditor";
 
 type DiscardTarget = { id: string; revision: string };
 
@@ -99,14 +99,8 @@ export function NoteDraftRecovery({ store }: { store: NotesStore }) {
                 {draft.attachmentMarkdown ? t("Insert attachment link") : t("Open recovered draft")}
               </button>}
               {!draft.attachmentMarkdown && !draft.incoming && (
-                <button
-                  type="button"
-                  className="ui-button ui-button--secondary"
-                  disabled={busy || pending || !!draft.saveAttemptNotebookId}
-                  onClick={() => void store.getState().recoverDraft(draft.id, true)}
-                >
-                  {t("Save draft as new note")}
-                </button>
+                <DraftCopyButton draft={draft} disabled={busy || pending}
+                  onSave={() => void store.getState().recoverDraft(draft.id, true)} />
               )}
               <button
                 type="button"

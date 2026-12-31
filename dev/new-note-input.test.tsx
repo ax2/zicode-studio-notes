@@ -52,6 +52,35 @@ async function setup(fail = false, workspaceId = "quick-new") {
   return { target, store, create, save, original, read, records, field, body, container, begin, finish, gate, repository };
 }
 
+it("edits and saves a long quick note retained after an offline failure", async () => {
+  const f = await setup();
+  const original = "文".repeat(45000);
+  f.create.mockRejectedValueOnce(new Error("offline"));
+  try {
+    f.begin();
+    fireEvent.change(f.body(), { target: { value: original } });
+    await f.finish();
+    await act(() => f.store.getState().pendingNote!.goBack());
+    const editor = f.container.querySelector(".notes-incoming-draft")!;
+    const title = editor.querySelector("input")!;
+    const body = editor.querySelector("textarea")!;
+    const book = editor.querySelector("select")!;
+    fireEvent.change(book, { target: { value: f.original.notebookId } });
+    fireEvent.change(title, { target: { value: "离线长文" } });
+    expect(title.value).toBe("离线长文");
+    fireEvent.change(body, { target: { value: original + "补记" } });
+    await act(() => f.store.getState().refreshDrafts());
+    const [draft] = [...f.records.values()];
+    expect(draft.content === original + "补记").toBe(true);
+    expect(book.value).toBe(f.original.notebookId);
+    await act(() => f.store.getState().saveIncomingDraft(draft.id, book.value));
+    expect(f.create).toHaveBeenCalledTimes(2);
+    expect(f.store.getState().selectedNote?.content === original + "补记").toBe(true);
+    expect(f.records.size).toBe(0);
+    expect((await f.read()).note).toEqual(f.original);
+  } finally { f.gate.resume(); f.store.getState().destroy(); }
+});
+
 it("routes early title and body edits to one new ID and restores the selection", async () => {
   const f = await setup();
   try {

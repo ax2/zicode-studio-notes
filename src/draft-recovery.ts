@@ -1,4 +1,5 @@
 import { t } from "@zicode/studio-sdk";
+import { exceedsByteLimit, maxNoteBytes } from "./note-text";
 import { wikilinkMarkdown } from "./note-links";
 import { renderNoteMarkdown } from "./note-markdown";
 import { type AttachmentEditor, appendAttachment } from "./attachment-uploads";
@@ -455,7 +456,7 @@ export function createNoteDraftRecovery({
       const scope = capture();
       if (disposed || !scope.workspaceId || !scope.isCurrent() || !isCurrent() ||
           typeof input.title !== "string" || typeof input.content !== "string" ||
-          new TextEncoder().encode(input.content).length > 128 * 1024) throw new Error("incoming_draft_unavailable");
+          exceedsByteLimit(input.content, 128 * 1024)) throw new Error("incoming_draft_unavailable");
       const draft = incoming(draftScope(scope), input);
       const { id } = draft;
       if (!scope.isCurrent() || !isCurrent()) throw new Error("incoming_draft_unavailable");
@@ -479,7 +480,11 @@ export function createNoteDraftRecovery({
       if (!previous || previous.scope !== draftScope(capture()) || get().recoveryBusy || get().editorLocked) return;
       const content = patch.content ?? previous.content;
       const title = patch.title ?? previous.title;
-      if (new TextEncoder().encode(content).length > 128 * 1024 || title.length > 512) {
+      // A failed local creation can retain more than the external handoff allows.
+      // Allow oversized fields to shrink in steps without blocking edits to the other field.
+      const growsPastLimit = content !== previous.content && exceedsByteLimit(content, maxNoteBytes - 1) &&
+        exceedsByteLimit(content, new TextEncoder().encode(previous.content).length);
+      if (growsPastLimit || title.length > Math.max(512, previous.title.length)) {
         set({ recoveryError: t("Draft is too large. Keep the previous content or download it.") });
         return;
       }

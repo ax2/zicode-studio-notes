@@ -3,6 +3,22 @@ import { useId, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { NoteDraft } from "./draft-repository";
 import type { NotesStore } from "./notesStore";
+import { noteFieldIssue } from "./note-text";
+
+export function DraftCopyButton({ draft, disabled, onSave }: {
+  draft: NoteDraft;
+  disabled: boolean;
+  onSave(): void;
+}) {
+  const issue = noteFieldIssue(draft.title, draft.icon, draft.content);
+  return <>
+    {issue && <p role="alert" className="notes-form-error">{issue.message}</p>}
+    <button type="button" className="ui-button ui-button--secondary"
+      disabled={disabled || !!draft.saveAttemptNotebookId || !!issue} onClick={onSave}>
+      {t("Save draft as new note")}
+    </button>
+  </>;
+}
 
 export function IncomingDraftEditor({ draft, store, busy, pending }: { draft: NoteDraft; store: NotesStore; busy: boolean; pending: boolean }) {
   const id = useId();
@@ -23,7 +39,7 @@ export function IncomingDraftEditor({ draft, store, busy, pending }: { draft: No
       {notebooks.map((book) => <option key={book.id} value={book.id}>{book.title}</option>)}
     </select>
     <DraftSaveAttempt key={draft.revision} draft={draft} store={store} busy={busy} pending={pending} />
-    <button type="button" className="ui-button ui-button--secondary" disabled={busy || pending || !validTarget || !!draft.saveAttemptNotebookId}
-      onClick={() => void store.getState().saveIncomingDraft(draft.id, notebookId)}>{t("Save draft as new note")}</button>
+    <DraftCopyButton draft={draft} disabled={busy || pending || !validTarget}
+      onSave={() => void store.getState().saveIncomingDraft(draft.id, notebookId)} />
   </div>;
 }
