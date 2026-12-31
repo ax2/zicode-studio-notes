@@ -1,4 +1,9 @@
 export default {
+  "Close the review and discard unsaved conflict choices?": "关闭比较并丢弃尚未保存的冲突选择？",
+  "Refresh settings and discard unsaved conflict choices?": "刷新设置并丢弃尚未保存的冲突选择？",
+  "Leave settings and discard unsaved conflict choices?": "离开设置并丢弃尚未保存的冲突选择？",
+  "Could not confirm. Your conflict choices are kept.": "无法确认，已保留冲突选择。",
+  "Save your conflict choices or close the review before changing the connection.": "请先保存冲突选择或关闭比较，再更改连接设置。",
   "Leave cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded.": "离开云同步设置？未保存的设置和新生成的恢复码将丢失。",
   "Could not confirm leaving. Your unsaved settings are kept.": "无法确认离开，已保留未保存的设置。",
   "Select a version to preview": "选择要预览的版本",
