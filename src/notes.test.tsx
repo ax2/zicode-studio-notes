@@ -2897,13 +2897,106 @@ describe("notes store", () => {
   });
 
   it("captures a chat exchange into a conversation note", async () => {
-    const create = vi.fn(async () => ({ note: { ...NOTE, id: "note-chat", title: "Question" } }));
+    const create: NotesGatewayLike["create"] = vi.fn(async (_, __, notebookId, input) => ({
+      note: { ...NOTE, ...input, notebookId, id: "note-chat", content: input.content!.replaceAll("\n", "\r\n") },
+    }));
     const store = storeWithGateway({ create });
     await store.getState().load();
     const note = await store.getState().captureChatExchange({ question: "Q?", answer: "A!" });
     expect(note.id).toBe("note-chat");
+    expect(store.getState().selectedNote).toBe(note);
     expect(create).toHaveBeenCalled();
     expect(store.getState().snapshot.tags).toContain("chat");
+  });
+
+  it.each(["tag", "transfer", "notebook form"])("keeps the current view during a chat save with a pending %s", async kind => {
+    const store = storeWithGateway({ create: async (_, __, notebookId, input) => ({
+      note: { ...NOTE, ...input, notebookId, id: "note-chat" },
+    }) });
+    await store.getState().load();
+    await store.getState().selectNote(SNAPSHOT.notes[0]);
+    const commit = vi.fn(() => true);
+    if (kind === "tag") store.setState({ pendingTag: { invalid: false, commit } });
+    if (kind === "transfer") store.setState({ transferBusy: true });
+    if (kind === "notebook form") await store.getState().startNewNotebook();
+    const mode = store.getState().mode;
+    expect((await store.getState().captureChatExchange({ answer: "Sample" })).id).toBe("note-chat");
+    expect(store.getState()).toMatchObject({ mode, selectedNote: NOTE, draftContent: NOTE.content });
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("does not create a conversation notebook when the initial list fails", async () => {
+    const createNotebook = vi.fn(), create = vi.fn();
+    const store = storeWithGateway({ list: async () => { throw Error("Offline"); }, createNotebook, create });
+    await expect(store.getState().captureChatExchange({ answer: "Sample" })).rejects.toThrow();
+    expect(createNotebook).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("coalesces chat refreshes behind an initial list and keeps the foreground result", async () => {
+    let finish!: (value: { snapshot: NotesSnapshot }) => void;
+    const list = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue({ snapshot: SNAPSHOT });
+    const store = storeWithGateway({ list, create: async (_, __, notebookId, input) => ({
+      note: { ...NOTE, ...input, notebookId, id: input.title },
+    }) });
+    const loading = store.getState().load();
+    await store.getState().captureChatExchange({ answer: "First" });
+    await store.getState().captureChatExchange({ answer: "Second" });
+    expect(store.getState()).toMatchObject({ loading: true, selectedNote: null });
+    expect(list).toHaveBeenCalledTimes(3);
+    finish({ snapshot: SNAPSHOT });
+    await loading;
+    await waitFor(() => expect(store.getState().loading).toBe(false));
+    expect(list).toHaveBeenCalledTimes(4);
+  });
+
+  it("drops a deferred chat refresh on workspace change", async () => {
+    const target = { workspaceId: "here" };
+    const gateway = gatewayStub({ create: async (_, __, notebookId, input) => ({
+      note: { ...NOTE, ...input, notebookId, id: "note-chat" },
+    }) });
+    const store = createNotesStore({ gateway, getTarget: () => target });
+    await store.getState().load();
+    store.setState({ transferBusy: true });
+    await store.getState().captureChatExchange({ answer: "Sample" });
+    target.workspaceId = "there";
+    await store.getState().setTarget();
+    expect(gateway.list).toHaveBeenCalledTimes(2);
+    expect(store.getState().selectedNote).toBeNull();
+  });
+
+  it("keeps a sync panel opened while saving a conversation", async () => {
+    let resume!: () => void;
+    const pending = new Promise<void>(resolve => { resume = resolve; });
+    const store = storeWithGateway({ create: async (_, __, notebookId, input) => {
+      await pending;
+      return { note: { ...NOTE, ...input, notebookId, id: "note-chat" } };
+    } });
+    await store.getState().load();
+    await store.getState().selectNote(SNAPSHOT.notes[0]);
+    const capture = store.getState().captureChatExchange({ answer: "Sample" });
+    await store.getState().openSyncSettings();
+    resume();
+    expect((await capture).id).toBe("note-chat");
+    expect(store.getState()).toMatchObject({ mode: "sync-settings", selectedNote: NOTE, draftContent: NOTE.content });
+  });
+
+  it.each(["notebook", "body", "id"])("does not announce a chat save with an invalid %s receipt", async field => {
+    const notify = vi.fn();
+    const gateway = gatewayStub({ create: async (_, __, notebookId, input) => ({
+      note: { ...NOTE, ...input, id: field === "id" ? " " : "note-chat",
+        notebookId: field === "notebook" ? "other" : notebookId,
+        content: field === "body" ? "cut short" : input.content! },
+    }) });
+    const store = createNotesStore({ gateway, notify });
+    await store.getState().load();
+    await store.getState().selectNote(SNAPSHOT.notes[0]);
+    await expect(store.getState().captureChatExchange({ answer: "Sample" })).rejects.toThrow(
+      t("The save result is uncertain. Check the destination notebook before retrying."),
+    );
+    expect(notify).not.toHaveBeenCalled();
+    expect(store.getState().selectedNote).toBe(NOTE);
   });
 
   it("downloads the current note as Markdown", async () => {
@@ -4443,6 +4536,28 @@ describe("sync changes to open notes", () => {
   });
 });
 describe("sync refresh editor race protection", () => {
+  it.each(["import", "sync"] as const)("does not cancel the %s reread when a conversation arrives", async source => {
+    let finish!: (result: { note: Note }) => void;
+    const get = vi.fn().mockResolvedValueOnce({ note: NOTE })
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const list = vi.fn(async () => ({ snapshot: SNAPSHOT }));
+    const store = storeWithGateway({ get, list, create: async (_, __, notebookId, input) => ({
+      note: { ...NOTE, ...input, notebookId, id: "note-chat" },
+    }) });
+    await store.getState().load();
+    await store.getState().selectNote(NOTE);
+    store.setState({ transferBusy: source === "import" });
+    const reading = store.getState().load({ refreshOpenNote: source === "import" ? "import" : true });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await store.getState().captureChatExchange({ answer: "Sample" });
+    expect(list).toHaveBeenCalledTimes(2);
+    finish({ note: { ...NOTE, content: "Updated", version: 2 } });
+    await reading;
+    store.setState({ transferBusy: false });
+    expect(store.getState()).toMatchObject({ selectedNote: { id: NOTE.id, version: 2 }, draftContent: "Updated" });
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
   it("preserves typing during the post-import reread", async () => {
     const report = { digest: "batch", preview: [], warnings: [], updates: { matched: 1, ambiguous: false } };
     let finish!: (result: { note: Note }) => void;

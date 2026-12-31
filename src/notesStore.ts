@@ -374,6 +374,7 @@ export function createNotesStore(options: NotesStoreOptions) {
   let stopShortcutWatch = () => {};
   let stopLayoutWatch = () => {};
   let stopEditorViewWatch = () => {};
+  let chat: ReturnType<typeof createChatNoteCapture> | undefined;
   const layoutScope = () => JSON.stringify([sceneId(), workspaceId()]);
   let shortcuts!: ReturnType<typeof createNoteShortcuts>;
   let recovery!: ReturnType<typeof createNoteDraftRecovery>;
@@ -411,6 +412,7 @@ export function createNotesStore(options: NotesStoreOptions) {
         }
       });
     }
+    if (!standaloneBuild) chat = createChatNoteCapture({ get, set, gateway, capture: operationScope.capture, notify });
     recovery = createNoteDraftRecovery({ get, set, capture: operationScope.capture, repository: options.draftRepository ?? createNoteDraftRepository(), guard, gateway, download: downloadFile, notify });
     const editorSave = createNoteEditorSave({ get, set, gateway, capture: operationScope.capture, notify, localize: localizeNotesHostError });
     shortcuts = createNoteShortcuts({ get, set, capture: operationScope.capture, gateway, repository: options.shortcutRepository ?? createShortcutRepository(), notify });
@@ -692,9 +694,7 @@ export function createNotesStore(options: NotesStoreOptions) {
       return gateway.attachmentUrl(sceneId(), workspaceId(), note, attachmentId);
     },
 
-    captureChatExchange: standaloneBuild
-      ? async () => { throw new Error(t("Requires Studio Desktop")); }
-      : createChatNoteCapture({ get, set, gateway, capture: operationScope.capture, notify }),
+    captureChatExchange: chat?.captureChatExchange ?? (async () => { throw new Error(t("Requires Studio Desktop")); }),
 
     async updateNotebook(notebookId, title, icon, parentId = null, isDraftCurrent) {
       const normalizedTitle = String(title).trim();
@@ -924,6 +924,7 @@ export function createNotesStore(options: NotesStoreOptions) {
       writeNotebookLayout(layoutScope(), Array.isArray(ordering.saved) ? [] : state.notebookOrder, state.expandedNotebookIds);
   });
   stopEditorViewWatch = store.subscribe((state, previous) => {
+    if (!standaloneBuild) chat?.refreshWhenIdle(state);
     // Returning to the same panel cannot revive a read started before leaving it.
     if (state.mode !== previous.mode || state.pendingNote?.id !== previous.pendingNote?.id) editorViewRevision += 1;
   });
