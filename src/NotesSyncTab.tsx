@@ -26,12 +26,16 @@ function readStatus(value: unknown): Status {
   if (!status || typeof status.state !== "string" || !Object.hasOwn(statusLabels, status.state) ||
     (status.credentialStorage !== "system" && status.credentialStorage !== "disabled") ||
     typeof status.syncAvailable !== "boolean" ||
+    (status.passwordConfigured !== undefined && typeof status.passwordConfigured !== "boolean") ||
+    (status.keyConfigured !== undefined && typeof status.keyConfigured !== "boolean") ||
+    (status.state === "credentialsMissing" && status.passwordConfigured && status.keyConfigured) ||
     (status.revision !== null && (typeof status.revision !== "string" || !status.revision.trim())) ||
     (status.state === "configured" && (!status.revision || status.credentialStorage !== "system" ||
-      (status.passwordConfigured !== undefined && status.passwordConfigured !== true) ||
-      (status.keyConfigured !== undefined && status.keyConfigured !== true)))) throw Error("Invalid sync settings");
+      status.passwordConfigured === false || status.keyConfigured === false))) throw Error("Invalid sync settings");
   const connection = readConnection(status.connection, status.state !== "configured");
-  return { ...status, connection } as Status;
+  // Keep only the public status fields, even if a host echoes its request.
+  const { revision, credentialStorage, state, syncAvailable, passwordConfigured, keyConfigured } = status;
+  return { revision, connection, credentialStorage, state, syncAvailable, passwordConfigured, keyConfigured };
 }
 
 function readSavedStatus(value: unknown, expected: Connection): Status | null {
@@ -100,10 +104,18 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     const code = String(value).replace(/^Error: /, "");
     setError(t(Object.hasOwn(errors, code) ? errors[code] : "Could not read or save cloud sync settings."));
   }, []);
-  const accept = useCallback((status: Status) => {
+  const accept = useCallback((status: Status, saving = false) => {
     setStatus({ workspaceId, status });
     setConnection(status.connection);
-    resetSecrets();
+    if (!saving || status.state === "configured") return resetSecrets();
+    // A saved connection revision alone does not confirm either credential.
+    // Keep local input when storage is unavailable, even if old flags are present.
+    setShowRecovery(false);
+    setReplacingCode(false);
+    if (status.state === "credentialsMissing") {
+      if (status.passwordConfigured) setPassword("");
+      if (status.keyConfigured) setRecovery("");
+    }
   }, [workspaceId, resetSecrets]);
 
   useLayoutEffect(() => {
@@ -160,8 +172,9 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
         // A completed write may already have changed the host. Do not reuse the
         // previous revision or clear the draft until the destination is verified.
         const saved = readSavedStatus(value, target?.connection ?? connection);
-        if (saved) accept(saved);
+        if (saved) accept(saved, kind === "save");
         else {
+          setShowRecovery(false);
           setUnverified(true);
           setError(t("Could not verify the saved sync destination. Refresh settings before continuing."));
         }
@@ -225,10 +238,16 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     confirmingDiscard.current = null;
   }, [scene]);
   const scopeCurrent = () => workspaceId === currentWorkspace() && (getSceneId?.() || "programming") === scene;
+  const partial = status?.credentialStorage === "system" && status.state === "credentialsMissing" &&
+    (status.passwordConfigured || status.keyConfigured);
+  let message = error ? "Cloud sync status is unavailable." : "Loading…";
+  if (status) message = statusLabels[status.state];
+  if (status?.syncAvailable && status.state === "configured") message = "Configuration and credentials are saved.";
+  if (partial) message = status.passwordConfigured ? "Recovery key is missing." : "Cloud password is missing.";
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
     <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>
     {!unverified && <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
-    <p role="status">{busy ? t("Loading…") : status ? t(status.syncAvailable && status.state === "configured" ? "Configuration and credentials are saved." : statusLabels[status.state] ?? "Could not read or save cloud sync settings.") : t(error ? "Cloud sync status is unavailable." : "Loading…")}</p>
+    <p role="status">{t(busy ? "Loading…" : message)}</p>
     {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
     {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>
@@ -258,7 +277,8 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
             onClick={() => void action("newRecoveryCode")}>{t("Confirm replacement")}</button>
         </>}
         <p className="ui-muted">{t("Keep your recovery code safely. Stored passwords and recovery codes are never shown again. Blank fields keep stored credentials only when the connection details are unchanged.")}</p>
-        {status?.credentialStorage === "system" && status.state !== "credentialsUnavailable" &&
+        {partial && <p>{t(status.passwordConfigured ? "Cloud password is stored." : "Recovery key is stored.")}</p>}
+        {!partial && status?.credentialStorage === "system" && status.state !== "credentialsUnavailable" &&
           typeof status.passwordConfigured === "boolean" && typeof status.keyConfigured === "boolean" && <p>{t(status.passwordConfigured ? "Cloud password is stored." : "Cloud password is missing.")} {t(status.keyConfigured ? "Recovery key is stored." : "Recovery key is missing.")}</p>}
         <button type="submit" className="ui-button ui-button--primary" disabled={unverified || replacingCode}>{t("Save cloud sync settings")}</button>
       </fieldset>
