@@ -1,4 +1,5 @@
 export default {
+  "The conflict count does not match the list. Refresh sync status before reviewing your choices.": "同步任务与列表的冲突数量不一致。请先刷新同步状态，再核对选择。",
   "Saving draft…": "正在保留草稿…",
   "Could not keep this draft locally. Your text is still here. Retry or copy it before leaving.": "未能保留到本地草稿。文字仍在编辑器中，请重试或先复制再离开。",
   "Could not verify the new note. Check the destination notebook before trying again.": "无法核实新笔记，请先检查目标笔记本再重试。",

@@ -188,7 +188,7 @@ export function NotesSyncRunControl({ workspaceId, revision, connection, ready, 
     {reviewScope && native && !proofIsCurrent && <>
       <button type="button" className="ui-button ui-button--secondary" disabled={!ready || !reviewAvailable} onClick={() => setOpenReview(reviewKey)}>{t("Resolve sync conflicts")}</button>
       {openReview === reviewKey && <NotesSyncConflictsReview key={reviewKey}
-        scope={reviewScope} enabled={ready} statusAvailable={reviewAvailable}
+        scope={reviewScope} enabled={ready} statusAvailable={reviewAvailable} expectedTotal={status?.conflictCount}
         current={current} invoke={native} libraryId={connection.vaultId}
         onClose={() => setOpenReview(null)} onApplied={setLocalProof} />}
     </>}

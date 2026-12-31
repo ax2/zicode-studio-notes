@@ -5,7 +5,7 @@ import { type ConflictApplied, type ConflictChoice, type ConflictInvoke, type Co
   conflictFailure, parseConflictApplied, parseConflictDetail, parseConflictPage } from "./notes-sync-conflict-state";
 
 export function useNotesSyncConflicts(identity: ConflictScope, enabled: boolean, current: () => boolean, invoke: ConflictInvoke,
-  onApplied: (result: ConflictApplied) => void) {
+  onApplied: (result: ConflictApplied) => void, expectedTotal?: number) {
   const { workspaceId, sceneId, runId, revision } = identity;
   const scope = useMemo(() => ({ workspaceId, sceneId, runId, revision }), [workspaceId, sceneId, runId, revision]);
   const [pages, setPages] = useState<ConflictPage[]>([]), [pageIndex, setPageIndex] = useState(0);
@@ -43,11 +43,12 @@ export function useNotesSyncConflicts(identity: ConflictScope, enabled: boolean,
     void request({ kind: "list", cursor: 0 }, value => parseConflictPage(value, scope, 0), value => setPages([value as ConflictPage]));
     return () => { generation.current++; inFlight.current = false; };
   }, [request, scope]);
-  useEffect(() => { if (!enabled) setConfirming(false); }, [enabled]);
+  const countMismatch = expectedTotal !== undefined && pages.length > 0 && expectedTotal !== pages[0].total;
+  useEffect(() => { if (!enabled || countMismatch) setConfirming(false); }, [enabled, countMismatch]);
   const rows = pages.flatMap(page => page.rows), page = pages[pageIndex];
   const total = pages[0]?.total ?? 0, allLoaded = Boolean(page && pages.at(-1)?.nextCursor === null && rows.length === total);
   const complete = total > 0 && allLoaded && rows.every(row => row.allowedChoices.includes(selected.get(row.id) as ConflictChoice));
-  const canUse = enabled && !busy && !failure?.blocked && !applied && current();
+  const canUse = enabled && !countMismatch && !busy && !failure?.blocked && !applied && current();
 
   function choose(row: ConflictRow, choice: string) {
     if (!canUse || !row.allowedChoices.includes(choice as ConflictChoice)) return;
@@ -72,13 +73,8 @@ export function useNotesSyncConflicts(identity: ConflictScope, enabled: boolean,
   async function compare(row: ConflictRow) {
     if (!canUse) return;
     setDetail(null); setDetailId(row.id);
-    await request({ kind: "detail", id: row.id }, value => {
-      const item = parseConflictDetail(value, scope, row.id);
-      if (item.local.exists !== row.local.exists || item.local.deleted !== row.local.deleted ||
-        item.remote.exists !== row.remote.exists || item.remote.deleted !== row.remote.deleted ||
-        item.kind !== row.kind || JSON.stringify(item.allowedChoices) !== JSON.stringify(row.allowedChoices)) throw Error("notes_sync_review_changed");
-      return item;
-    }, value => setDetail(value as ConflictRow));
+    await request({ kind: "detail", id: row.id }, value => parseConflictDetail(value, scope, row),
+      value => setDetail(value as ConflictRow));
   }
   async function retry() {
     if (!canUse) return;
@@ -96,7 +92,7 @@ export function useNotesSyncConflicts(identity: ConflictScope, enabled: boolean,
       const result = value as ConflictApplied; setApplied(result); done.current(result);
     });
   }
-  return { pages, page, pageIndex, total, rows, selected, detail, detailId, busy, failure, confirming, applied,
+  return { pages, page, pageIndex, total, rows, selected, detail, detailId, busy, failure, countMismatch, confirming: confirming && !countMismatch, applied,
     complete, canUse, applying, choose, next, goToPage, previous: () => goToPage(pageIndex - 1), compare, retry, apply,
     review: () => { if (canUse && complete) setConfirming(true); }, cancelConfirmation: () => setConfirming(false) };
 }
