@@ -4,7 +4,7 @@ import type { NoteSummary } from "./notesLogic";
 import { wikiLabel, wikiTitleUrl } from "./wiki-markdown";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const REFERENCE = new RegExp(`^(${ID})/(${ID})$`, "i");
+const REFERENCE = new RegExp(`^(${ID})/(${ID})(?:#(.*))?$`, "i");
 const originalLinkTitles = new WeakMap<HTMLAnchorElement, string | null>();
 
 export const linkTitleKey = (title: string) => title.trim().toLowerCase();
@@ -41,6 +41,7 @@ export function resolveNoteLink(
 ): {
   note?: NoteSummary;
   target?: Pick<NoteSummary, "notebookId" | "id">;
+  section?: string;
   ambiguous?: boolean;
 } {
   if (!href.startsWith("zicode-note://")) return {};
@@ -50,9 +51,15 @@ export function resolveNoteLink(
   } catch {
     return {};
   }
+  // An encoded # belongs to a wiki title. Only a literal separator after
+  // an ID pair denotes a section written by the library importer.
   const reference = REFERENCE.exec(value);
-  if (reference)
-    return { target: { notebookId: reference[1].toLowerCase(), id: reference[2].toLowerCase() } };
+  if (reference && (reference[3] === undefined || href.includes("#"))) {
+    const target = { notebookId: reference[1].toLowerCase(), id: reference[2].toLowerCase() };
+    const section = reference[3];
+    if (section === undefined) return { target };
+    return /^[\p{L}\p{N}-]+$/u.test(section) ? { target, section } : {};
+  }
   if (!notes) return {};
   const title = linkTitleKey(value);
   const matches = notes.filter((note) => linkTitleKey(note.title) === title);
@@ -109,7 +116,7 @@ function unresolvedLabel(notes: NoteSummary[] | null, ambiguous?: boolean) {
 
 // The banner can outlive a language switch. Keep only its translation key,
 // never the list of note titles or the link the user clicked.
-class NoteLinkError extends Error {
+export class NoteLinkError extends Error {
   constructor(private readonly label: string) { super(); }
 
   override get message() { return t(this.label); }
@@ -142,10 +149,10 @@ export function openNoteLink(
   href: string,
   notes: NoteSummary[] | null,
   notebookId: string,
-  open: (bookId: string, noteId: string) => Promise<void>,
+  open: (bookId: string, noteId: string, section?: string) => Promise<void>,
   notify: (error: Error) => void,
 ): void {
   const result = resolveNoteLink(href, notes, notebookId);
-  if (result.target) void open(result.target.notebookId, result.target.id);
+  if (result.target) void open(result.target.notebookId, result.target.id, result.section);
   else notify(new NoteLinkError(unresolvedLabel(notes, result.ambiguous)));
 }

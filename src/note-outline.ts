@@ -4,24 +4,33 @@ export interface OutlineEntry {
   text: string;
 }
 
+export function headingBase(text: string) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s+/g, "-").slice(0, 60).replace(/[\ud800-\udbff]$/, "") || "heading";
+}
+
 // A real heading such as “Setup-2” owns its spelling even if a second
 // “Setup” comes before it. Reserve all base names before allocating suffixes.
-export function buildHeadingOutline(root: ParentNode, prefix = "note-h-"): OutlineEntry[] {
-  const headings = Array.from(root.querySelectorAll("h1, h2, h3"), element => {
-    const text = (element.textContent ?? "").trim();
-    const name = text.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-");
-    const base = name.slice(0, 60) || "heading";
-    return { element, text, base };
-  });
-  const reserved = new Set(headings.map(heading => heading.base));
+export function headingIds(titles: string[]) {
+  const bases = titles.map(headingBase);
+  const reserved = new Set(bases);
   const counters = new Map<string, number>();
-  return headings.map(({ element, text, base }) => {
+  return bases.map(base => {
     let index = (counters.get(base) ?? 0) + 1;
     while (index > 1 && reserved.has(base + "-" + index)) index++;
     counters.set(base, index);
-    const id = prefix + (index === 1 ? base : base + "-" + index);
+    return index === 1 ? base : base + "-" + index;
+  });
+}
+
+export function buildHeadingOutline(root: ParentNode, prefix = "note-h-"): OutlineEntry[] {
+  const headings = Array.from(root.querySelectorAll("h1, h2, h3"));
+  const titles = headings.map(element => (element.textContent ?? "").trim());
+  const ids = headingIds(titles);
+  return headings.map((element, i) => {
+    const id = prefix + ids[i];
     element.id = id;
-    return { id, level: Number(element.tagName.slice(1)), text };
+    return { id, level: Number(element.tagName.slice(1)), text: titles[i] };
   });
 }
 

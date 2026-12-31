@@ -7,6 +7,7 @@ import { initCodeCopyDelegation } from "@zicode/studio-sdk";
 import { getLocale, t } from "@zicode/studio-sdk";
 import { markUnresolvedWikilinks, openNoteLink, wikilinkMarkdown } from "./note-links";
 import { NotePreviewOutline } from "./NotePreviewOutline";
+import { openNoteSection } from "./note-section-navigation";
 import { renderNoteMarkdown } from "./note-markdown";
 import { noteTextColors } from "./note-markdown-color";
 import { buildHeadingOutline, NOTE_PREVIEW_READING_LINE, type OutlineEntry } from "./note-outline";
@@ -130,7 +131,9 @@ export function NotePreview({
             anchor.getAttribute("href") ?? "",
             notes,
             notebookId,
-            store.getState().openNote,
+            (book, id, section) => section
+              ? openNoteSection(store, articleRef, book, id, section)
+              : store.getState().openNote(book, id),
             (error) => store.setState({ error }),
           );
         }}
