@@ -983,6 +983,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const isolated = store(state => state.isolated);
   const workflowBusy = store((state) => state.workflowBusy);
   const attachmentBusy = store((state) => state.attachmentTarget !== null);
+  const canAttachImages = !standaloneBuild && !isolated;
   const editorLocked = store((state) => state.editorLocked);
   const note = store((state) => state.selectedNote) as Note;
   const openSource = store((state) => state.openSource);
@@ -1348,10 +1349,10 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             <button
               type="button"
               className="notes-format-btn"
-              title={isolated ? `${t("Insert image")} (${t("Requires Studio Desktop")})` : t("Insert image")}
+              title={canAttachImages ? t("Insert image") : `${t("Insert image")} (${t("Requires Studio Desktop")})`}
               aria-label={t("Insert image")}
-              disabled={isolated || attachmentBusy}
-              onClick={async event => {
+              disabled={!canAttachImages || attachmentBusy}
+              onClick={!canAttachImages ? undefined : async event => {
                 if (composingRef.current) return;
                 const button = event.currentTarget;
                 const editor = contentRef.current;
@@ -1507,14 +1508,14 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             const { clipboardData, currentTarget: textarea } = event;
             const html = clipboardData.getData("text/html");
             const pasted = html ? noteHtmlToMarkdown(html) : null;
-            const image = Array.from(clipboardData.files ?? []).find((file) => /^image\/(png|jpeg|gif|webp)$/.test(file.type));
+            const image = canAttachImages && Array.from(clipboardData.files ?? []).find((file) => /^image\/(png|jpeg|gif|webp)$/.test(file.type));
             if (pasted?.markdown) {
               event.preventDefault();
               const { value, selectionStart: start, selectionEnd: end } = textarea;
               applyMarkdownEdit(pasted.markdown.includes("\n")
                 ? insertMarkdownBlock(value, start, end, { next: pasted.markdown, cursor: pasted.markdown.length })
                 : replaceSelection(value, start, end, pasted.markdown));
-            } else if (!isolated && image && !clipboardData.getData("text/plain").trim()) {
+            } else if (image && !clipboardData.getData("text/plain").trim()) {
               event.preventDefault();
               if (!attachmentBusy) void store.getState().attachFile(image);
               else setPasteNotice({ noteKey, message: t("Wait for the current attachment before pasting an image.") });
