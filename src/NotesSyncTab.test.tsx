@@ -33,6 +33,79 @@ it("saves explicit configuration and credentials without note, network or localS
   expect(storageWrite).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
 });
 
+it.each([
+  { reason: "missing key", receipt: { state: "credentialsMissing", keyConfigured: false }, password: "", code: recoveryCode },
+  { reason: "missing password", receipt: { state: "credentialsMissing", passwordConfigured: false }, password: "sample-password", code: "" },
+  { reason: "unknown flags", receipt: { state: "credentialsMissing", passwordConfigured: undefined, keyConfigured: undefined }, password: "sample-password", code: recoveryCode },
+  { reason: "storage unavailable", receipt: { state: "credentialsUnavailable" }, password: "sample-password", code: recoveryCode },
+])("preserves unconfirmed credentials after a partial save ($reason) and retries only on request", async ({ receipt, password, code }) => {
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  const leaveGuard = { current: null as null | (() => Promise<boolean>) };
+  const invoke = vi.fn().mockResolvedValueOnce(empty).mockResolvedValueOnce({ recoveryCode })
+    .mockResolvedValueOnce({ ...configured, ...receipt }).mockResolvedValueOnce({ ...configured, revision: "revision-b" });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} leaveGuard={leaveGuard} />);
+  await view.findByText("Cloud sync is not configured.");
+  fireEvent.change(view.getByLabelText("WebDAV address"), { target: { value: connection.endpoint } });
+  fireEvent.change(view.getByLabelText("WebDAV username"), { target: { value: connection.username } });
+  const cloud = view.getByLabelText("Cloud password") as HTMLInputElement;
+  const recovery = view.getByLabelText("Recovery code") as HTMLInputElement;
+  fireEvent.change(cloud, { target: { value: "sample-password" } });
+  fireEvent.click(view.getByText("Create recovery code"));
+  await view.findByDisplayValue(recoveryCode);
+  fireEvent.click(view.getByLabelText("Show recovery code"));
+  const save = view.getByText("Save cloud sync settings");
+  await act(async () => { fireEvent.click(save); });
+  expect([cloud.value, recovery.value]).toEqual([password, code]);
+  expect(recovery.type).toBe("password");
+  expect(view.queryByText(/credentials are saved/)).toBeNull();
+  expect(view.getByText("Cloud sync settings have unsaved changes.")).toBeTruthy();
+  expect(await leaveGuard.current!()).toBe(false);
+  await act(async () => { fireEvent.click(view.getByText("Refresh")); });
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect([cloud.value, recovery.value]).toEqual([password, code]);
+  expect(invoke).toHaveBeenCalledTimes(3);
+  fireEvent.click(save);
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  expect(invoke.mock.calls[3][1].request.settings).toEqual({
+    expectedRevision: configured.revision, connection, password: password || null, recoveryCode: code || null,
+  });
+  expect([cloud.value, recovery.value]).toEqual(["", ""]);
+  expect(leaveGuard.current).toBeNull();
+});
+
+it("keeps a partial credential draft only in its workspace and never displays host-supplied secrets", async () => {
+  setLocale("zh-CN");
+  const invoke = vi.fn().mockResolvedValueOnce({ ...empty, connection })
+    .mockResolvedValueOnce({ ...configured, state: "credentialsMissing", keyConfigured: false,
+      password: "host-password", recoveryCode: "host-code" })
+    .mockResolvedValueOnce(empty);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByDisplayValue(connection.endpoint);
+  fireEvent.change(view.getByLabelText("恢复码"), { target: { value: recoveryCode } });
+  fireEvent.click(view.getByText("保存同步配置"));
+  await view.findByText("缺少恢复密钥。");
+  expect(view.getByText("云端密码已保管。")).toBeTruthy();
+  expect(view.queryByDisplayValue(/host-/)).toBeNull();
+  expect(view.getByDisplayValue(recoveryCode)).toBeTruthy();
+  view.rerender(<NotesSyncTab getWorkspaceId={() => "workspace-b"} invoke={invoke} />);
+  await view.findByText("尚未配置笔记云同步。");
+  expect(view.queryByDisplayValue(recoveryCode)).toBeNull();
+  expect(view.queryByText("同步配置有尚未保存的修改。")).toBeNull();
+});
+
+it("accepts a fully configured legacy receipt without partial credential flags", async () => {
+  const invoke = vi.fn().mockResolvedValueOnce({ ...empty, connection })
+    .mockResolvedValueOnce({ ...configured, passwordConfigured: undefined, keyConfigured: undefined });
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  await view.findByDisplayValue(connection.endpoint);
+  fireEvent.change(view.getByLabelText("Recovery code"), { target: { value: recoveryCode } });
+  fireEvent.click(view.getByText("Save cloud sync settings"));
+  await view.findByText("Configuration and credentials are saved. Sync has not started.");
+  expect(view.queryByDisplayValue(recoveryCode)).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
 it("generates only on explicit request and keeps a new recovery code masked until revealed", async () => {
   const invoke = vi.fn(async (_command, args) => args.request.kind === "status" ? empty : { recoveryCode });
   const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
@@ -691,6 +764,7 @@ it("keeps the entered recovery code and blocks repeat writes when save returns a
 it.each([
   { revision: "   " }, { revision: null, state: "credentialsMissing" }, { state: "unconfigured" },
   { passwordConfigured: false }, { keyConfigured: false }, { credentialStorage: "disabled" },
+  { state: "credentialsMissing" }, { state: "credentialsMissing", keyConfigured: "false" },
 ])("does not accept an inconsistent save result %j", async overrides => {
   const invoke = vi.fn().mockResolvedValueOnce(configured).mockResolvedValueOnce({ ...configured, ...overrides });
   const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
