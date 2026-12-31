@@ -4443,6 +4443,59 @@ describe("sync changes to open notes", () => {
   });
 });
 describe("sync refresh editor race protection", () => {
+  it("preserves typing during the post-import reread", async () => {
+    const report = { digest: "batch", preview: [], warnings: [], updates: { matched: 1, ambiguous: false } };
+    let finish!: (result: { note: Note }) => void;
+    const get = vi.fn().mockResolvedValueOnce({ note: NOTE })
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const save = vi.fn();
+    const store = storeWithGateway({ get, save, importExternal: async () => report });
+    await store.getState().load();
+    await store.getState().selectNote(NOTE);
+    await store.getState().openAssociatedFile(new File(["new"], "Map.md"));
+    const importing = store.getState().commitExternalImport(undefined, "overwrite");
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(store.getState().transferBusy).toBe(true);
+    store.getState().setDraft({ content: "New typing" });
+    store.getState().cancelAutosave();
+    finish({ note: { ...NOTE, content: "Imported", version: 2 } });
+    await importing;
+    expect(store.getState()).toMatchObject({ dirty: true, draftContent: "New typing", transferBusy: false });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each(["finish", "switch", "destroy"])("defers repeated host changes during a transfer until %s", async action => {
+    const target = { sceneId: "programming", workspaceId: "transfer-sync" };
+    let finish!: () => void;
+    const get = vi.fn(async () => ({ note: NOTE }));
+    const gateway = gatewayStub({
+      get,
+      importExternal: () => new Promise(resolve => {
+        finish = () => resolve({ digest: "batch", preview: [], warnings: [] });
+      }),
+    });
+    const app = setupNotesApp({ gateway, getTarget: () => target })!;
+    try {
+      await app.openNote(NOTE.notebookId, NOTE.id);
+      const pending = app.openAssociatedFile(new File(["body"], "sample.md"));
+      const reads = vi.mocked(gateway.list).mock.calls.length;
+      notifyNotesSyncLocalChange(target.workspaceId);
+      notifyNotesSyncLocalChange(target.workspaceId);
+      expect(gateway.list).toHaveBeenCalledTimes(reads);
+      if (action === "switch") {
+        target.workspaceId = "another";
+        await app.setTarget();
+      }
+      if (action === "destroy") app.destroy();
+      finish();
+      await pending;
+      if (action === "finish") await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+      expect(get).toHaveBeenCalledTimes(action === "finish" ? 2 : 1);
+      expect(gateway.list).toHaveBeenCalledTimes(reads + (action === "destroy" ? 0 : 1));
+      expect(gateway.save).not.toHaveBeenCalled();
+    } finally { app.destroy(); }
+  });
+
   it("preserves an existing unsaved draft without fetching or saving the note", async () => {
     const getNote = vi.fn(async () => ({ note: { ...NOTE } }));
     const save = vi.fn(async () => ({ note: NOTE }));
@@ -4477,8 +4530,35 @@ describe("sync refresh editor race protection", () => {
   });
 });
 describe("sync refresh scope protection", () => {
+  it.each([
+    { notebookId: "book-2" },
+    { notebookId: "book-2", previousNotebookIds: ["another"] },
+    { notebookId: "book-2", previousNotebookIds: "book-1" },
+    { notebookId: "", previousNotebookIds: ["book-1"] },
+    { id: "other-note", previousNotebookIds: ["book-1"] },
+  ])("rejects an unverified refresh without replacing the open editor: %j", async identity => {
+    const unrelated = { ...NOTE, ...identity, title: "Other copy", content: "Unrelated", tags: ["other"] };
+    const get = vi.fn().mockResolvedValueOnce({ note: NOTE }).mockResolvedValueOnce({ note: unrelated })
+      .mockResolvedValueOnce({ note: { ...NOTE, content: "Verified update", version: 2 } });
+    const save = vi.fn();
+    const store = storeWithGateway({ get, save });
+    try {
+      await store.getState().load();
+      await store.getState().selectNote(SNAPSHOT.notes[0]);
+      await store.getState().load({ refreshOpenNote: true });
+      expect(store.getState().selectedNote).toBe(NOTE);
+      expect(store.getState()).toMatchObject({
+        selectedNotebookId: NOTE.notebookId, draftTitle: NOTE.title, draftContent: NOTE.content, draftTags: NOTE.tags, dirty: false,
+      });
+      expect(store.getState().error?.message).toBe(t("Could not identify this note safely. Open it from its current notebook."));
+      await store.getState().load({ refreshOpenNote: true });
+      expect(store.getState()).toMatchObject({ error: null, draftContent: "Verified update", selectedNote: { version: 2 } });
+      expect(save).not.toHaveBeenCalled();
+    } finally { store.getState().destroy(); }
+  });
+
   it("follows the current location of a clean moved note returned by the Host", async () => {
-    const moved = { ...NOTE, notebookId: "moved-book", content: "Saved in the new notebook" };
+    const moved = { ...NOTE, notebookId: "moved-book", previousNotebookIds: ["earlier", NOTE.notebookId], content: "Saved in the new notebook" };
     const getNote = vi.fn().mockResolvedValueOnce({ note: NOTE }).mockResolvedValueOnce({ note: moved });
     const store = storeWithGateway({ get: getNote });
     await store.getState().load();

@@ -169,8 +169,8 @@ export function createNoteTransfers({
       : await gateway.importExternal?.(scope.sceneId, scope.workspaceId, selection.source, selection.report.digest, targetNotebookId, ...duplicateStrategy);
     if (!response) return;
     if (!scope.isCurrent()) return;
-    const preserveEditor = get().dirty || editorFingerprint(get()) !== editor ||
-      !(response.note || response.notebooks?.length);
+    const editorChanged = get().dirty || editorFingerprint(get()) !== editor;
+    const preserveEditor = editorChanged || !(response.note || response.notebooks?.length);
     set({ externalImport: null });
     if (!preserveEditor) {
       const id = response.note?.notebookId ?? response.notebooks?.[0]?.id;
@@ -190,7 +190,7 @@ export function createNoteTransfers({
       if (opened) get().syncDraftFromNote();
     }
     await get().load({ preserveSelection: preserveEditor || !!(get().isolated && response.note),
-      refreshOpenNote: preserveEditor && !get().dirty && (strategy === "merge" || strategy === "overwrite"),
+      refreshOpenNote: preserveEditor && !editorChanged && (strategy === "merge" || strategy === "overwrite") ? "import" : false,
     });
     if (scope.isCurrent()) {
       notify(response.skippedNotes

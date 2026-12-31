@@ -1,5 +1,6 @@
 import { File as NodeFile } from "node:buffer";
 import { describe, expect, it } from "vitest";
+import { createNotesStore } from "../src/notesStore";
 import { createGateway } from "./gateway";
 import { importLibrary } from "./library/import";
 import type { Library } from "./library/model";
@@ -17,6 +18,35 @@ function fixture() {
 }
 
 describe("import by notebook and title", () => {
+  it.each(["merge", "overwrite"] as const)("refreshes the open note and version after a folder %s", async mode => {
+    const gateway = createGateway(false);
+    const book = (await gateway.list(...scope, {})).snapshot!.notebooks[0];
+    const { note } = await gateway.create(...scope, book.id, { title: "Map", content: "old", tags: ["night"] });
+    const file = Object.assign(new NodeFile(["new"], "Map.md"), { webkitRelativePath: book.title + "/Map.md" });
+    const store = createNotesStore({
+      gateway, isolated: true, getTarget: () => ({ sceneId: scope[0], workspaceId: scope[1] }),
+      chooseFolder: async () => [file as unknown as File],
+    });
+    try {
+      await store.getState().load();
+      await store.getState().selectNote(note);
+      await store.getState().selectFolderImport();
+      expect(store.getState().externalImport?.report.updates?.matched).toBe(1);
+      expect(store.getState().draftContent).toBe("old");
+      await store.getState().commitExternalImport(undefined, mode);
+      const { note: saved } = await gateway.get(...scope, book.id, note.id);
+      expect(saved.content).toBe(mode === "merge" ? "old\n\nnew" : "new");
+      expect(store.getState().draftContent).toBe(saved.content);
+      expect(store.getState().draftTags).toEqual(saved.tags);
+      expect(store.getState().selectedNote?.version).toBe(saved.version);
+      expect(store.getState().transferBusy).toBe(false);
+      store.getState().setDraft({ content: saved.content + " edited" });
+      await store.getState().saveEditor(true);
+      expect(store.getState().dirty).toBe(false);
+      expect((await gateway.get(...scope, book.id, note.id)).note.content).toBe(saved.content + " edited");
+    } finally { store.getState().destroy(); }
+  });
+
   it.each(["merge", "overwrite"] as const)("updates only the exact destination and relinks new notes for %s", async mode => {
     const state = fixture();
     state.notes[1].id = "old";
