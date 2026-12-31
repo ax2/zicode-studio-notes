@@ -77,12 +77,13 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   const [connection, setConnection] = useState<Connection>({ endpoint: "", username: "", vaultId: "" });
   const [password, setPassword] = useState(""), [recovery, setRecovery] = useState("");
   const [showRecovery, setShowRecovery] = useState(false), [busy, setBusy] = useState(false);
+  const [replacingCode, setReplacingCode] = useState(false);
   const [error, setError] = useState("");
   const receiptAlert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { if (unverified) receiptAlert.current?.focus(); }, [unverified]);
   const generation = useRef(0);
   const confirmingRefresh = useRef<number | null>(null);
-  const resetSecrets = useCallback(() => { setPassword(""); setRecovery(""); setShowRecovery(false); }, []);
+  const resetSecrets = useCallback(() => { setPassword(""); setRecovery(""); setShowRecovery(false); setReplacingCode(false); }, []);
   const fail = useCallback((value: unknown) => {
     const code = String(value).replace(/^Error: /, "");
     setError(t(Object.hasOwn(errors, code) ? errors[code] : "Could not read or save cloud sync settings."));
@@ -124,8 +125,17 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
 
   async function action(kind: "save" | "newRecoveryCode" | "restore", target?: RestoreTarget) {
     if (busy || !native || !status || status.credentialStorage === "disabled") return;
+    if (kind === "save" && replacingCode) return;
     if (kind === "restore" && (dirty || !target || !status.revision)) return;
     if (!workspaceId || workspaceId !== currentWorkspace()) { reload(); return; }
+    if (kind === "newRecoveryCode") {
+      if (status.state === "configured" || status.keyConfigured) return;
+      if (recovery && !replacingCode) {
+        setReplacingCode(true);
+        return;
+      }
+      setReplacingCode(false);
+    }
     const request = ++generation.current;
     setBusy(true); setError("");
     try {
@@ -145,6 +155,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
       } else {
         const code = (value as { recoveryCode?: unknown } | null)?.recoveryCode;
         if (typeof code !== "string" || !code.trim()) throw Error("Missing recovery code");
+        setShowRecovery(false);
         setRecovery(code);
       }
     } catch (error) {
@@ -161,6 +172,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   const dirty = baseline && (password || recovery || (["endpoint", "username", "vaultId"] as const).some(key => connection[key] !== baseline.connection[key]));
   async function refreshSettings() {
     if (busy || confirmingRefresh.current !== null) return;
+    setReplacingCode(false);
     if (!dirty || workspaceId !== currentWorkspace()) {
       reload();
       return;
@@ -193,7 +205,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
     {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
     {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>
-      <fieldset disabled={disabled}>
+      <fieldset disabled={disabled} onChange={() => setReplacingCode(false)}>
         {([ ["endpoint", "WebDAV address"], ["username", "WebDAV username"], ["vaultId", "Sync library ID"] ] as const).map(([key, label]) =>
           <label className="settings-row" key={key}>
             <span className="settings-label">{t(label)}</span>
@@ -205,11 +217,20 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
         <label className="settings-row"><span className="settings-label">{t("Recovery code")}</span>
           <input className="ui-input" type={showRecovery ? "text" : "password"} value={recovery} readOnly={unverified} autoComplete="off" translate="no" onChange={event => setRecovery(event.target.value)} /></label>
         <label><input type="checkbox" checked={showRecovery} onChange={event => setShowRecovery(event.target.checked)} /> {t("Show recovery code")}</label>
-        <button type="button" className="ui-button ui-button--secondary" disabled={unverified || status?.state === "configured" || status?.keyConfigured} onClick={() => void action("newRecoveryCode")}>{t("Create recovery code")}</button>
+        <button type="button" className="ui-button ui-button--secondary"
+          disabled={unverified || status?.state === "configured" || status?.keyConfigured}
+          onClick={() => replacingCode ? setReplacingCode(false) : void action("newRecoveryCode")}>
+          {t(replacingCode ? "Cancel" : "Create recovery code")}
+        </button>
+        {replacingCode && <>
+          <p role="alert">{t("A new code will replace the unsaved recovery code in this form. Keep a copy of the current code before continuing.")}</p>
+          <button type="button" className="ui-button ui-button--secondary"
+            onClick={() => void action("newRecoveryCode")}>{t("Confirm replacement")}</button>
+        </>}
         <p className="ui-muted">{t("Keep your recovery code safely. Stored passwords and recovery codes are never shown again. Blank fields keep stored credentials only when the connection details are unchanged.")}</p>
         {status?.credentialStorage === "system" && status.state !== "credentialsUnavailable" &&
           typeof status.passwordConfigured === "boolean" && typeof status.keyConfigured === "boolean" && <p>{t(status.passwordConfigured ? "Cloud password is stored." : "Cloud password is missing.")} {t(status.keyConfigured ? "Recovery key is stored." : "Recovery key is missing.")}</p>}
-        <button type="submit" className="ui-button ui-button--primary" disabled={unverified}>{t("Save cloud sync settings")}</button>
+        <button type="submit" className="ui-button ui-button--primary" disabled={unverified || replacingCode}>{t("Save cloud sync settings")}</button>
       </fieldset>
     </form>
     <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => void refreshSettings()}>{t("Refresh")}</button>
