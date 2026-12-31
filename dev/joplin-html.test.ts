@@ -44,6 +44,22 @@ function setup() {
   return { load, list, get };
 }
 
+it.each(["b", "em", "a", "h3"])("keeps JEX examples inside %s literal without masking the next real link", async tag => {
+  const { load, get } = setup();
+  const example = "[示例](:/" + id(3) + ")\n[缺失](:/" + id(8) + ")";
+  const attrs = tag === "a" ? ' href=":/' + id(3) + '"' : "";
+  const file = archive("<" + tag + attrs + "><code>" + example + "</code></" + tag + ">" +
+    '<p><a href=":/' + id(3) + '">实际路线</a></p>');
+  const review = await load(file);
+  expect(review.warnings.join(" ")).not.toMatch(/链接找不到目标|unresolved link/);
+  if (tag === "a") expect(review.warnings.join(" ")).toMatch(/链接无法转换|unsupported link/);
+  await load(file, review.digest);
+  const target = await get("候车室");
+  const { content } = await get("行前通知");
+  expect(content).toContain("\x60\x60\x60\n" + example + "\n\x60\x60\x60");
+  expect(content).toContain("[实际路线](zicode-note://" + target.notebookId + "/" + target.id + ")");
+});
+
 it("removes a literal Joplin target before clipping the example and leaves the stored code alone", async () => {
   const { load, get } = setup();
   const prefix = "文".repeat(109);

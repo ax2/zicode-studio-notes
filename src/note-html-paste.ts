@@ -1,4 +1,5 @@
 import { codeParts, markdownCode, proseParts } from "./markup-code";
+import { hasCodeBlock, heading, quoteParagraphs, wrapInline as wrapMarkup } from "./markup-format";
 import { listStart, orderedList } from "./markup-list";
 
 const omittedTags = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "SVG", "MATH", "VIDEO", "AUDIO", "NOSCRIPT", "CANVAS", "TITLE", "META", "LINK", "BASE", "BUTTON", "SELECT", "TEXTAREA"]);
@@ -54,15 +55,11 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
   template.innerHTML = html;
   let simplified = false;
   function wrapInline(text: string, open: string, close = open) {
-    // Emphasis or color around the fence would turn example links into live links.
-    if (/^\x60{3,}\n/m.test(text)) {
+    if (hasCodeBlock(text)) {
       simplified = true;
-      return text;
+      return wrapMarkup(text, open, close);
     }
-    return text.split("\n").map(line => {
-      const body = line.trim();
-      return body ? line.replace(body, () => open + body + close) : line;
-    }).join("\n");
+    return text.split("\n").map(line => wrapMarkup(line, open, close)).join("\n");
   }
   function hidden(node: Element) {
     const element = node as HTMLElement;
@@ -127,7 +124,7 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
       if (check) tasks.add(check);
       const body = children(item, depth).trim();
       const nested = item.querySelector("ol,ul");
-      const fenced = /^\x60{3,}\n/m.test(body);
+      const fenced = hasCodeBlock(body);
       const number = counter?.(item, !!check || !!nested || fenced || !body);
       if (!body) continue;
       // The preview is flat. Keep each child on its own line, even if
@@ -189,8 +186,14 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
       if (image) return `![${label}](${url})`;
       return wrapInline(label || escapeMarkdown(url), "[", `](${url})`);
     }
-    if (/^H[1-6]$/.test(tag)) return `\n\n${"#".repeat(Number(tag[1]))} ${body.trim()}\n\n`;
-    if (tag === "BLOCKQUOTE") return `\n\n${body.trim().split("\n").map((line) => `> ${line}`).join("\n")}\n\n`;
+    if (/^H[1-6]$/.test(tag) || tag === "BLOCKQUOTE") {
+      const text = body.trim();
+      const block = hasCodeBlock(text);
+      if (block) simplified = true;
+      if (tag !== "BLOCKQUOTE") return `\n\n${heading(text, Number(tag[1]))}\n\n`;
+      const quote = block ? quoteParagraphs(text) : text.split("\n").map(line => "> " + line).join("\n");
+      return `\n\n${quote}\n\n`;
+    }
     const wrapper = /^(B|STRONG)$/.test(tag) ? "**" : /^(EM|I)$/.test(tag) ? "*" : /^(DEL|S|STRIKE)$/.test(tag) ? "~~" : null;
     if (wrapper) return wrapInline(body, wrapper);
     if (basicBlocks.has(tag)) return `\n\n${body.trim()}\n\n`;
