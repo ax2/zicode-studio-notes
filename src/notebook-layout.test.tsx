@@ -1,17 +1,18 @@
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { t } from "@zicode/studio-sdk";
 import { NotesContent, NotesNav } from "./NotesApp";
 import { createNotesStore, type NotesGatewayLike } from "./notesStore";
 
 const handles: ReturnType<typeof createNotesStore>[] = [];
-afterEach(() => { cleanup(); for (const store of handles.splice(0)) store.getState().destroy(); localStorage.removeItem('zicode.notes-layout.v1:["programming","layout-v2"]'); });
+afterEach(() => { vi.unstubAllGlobals(); cleanup(); for (const store of handles.splice(0)) store.getState().destroy(); localStorage.removeItem('zicode.notes-layout.v1:["programming","layout-v2"]'); });
 const books = [{ id: "a", title: "A notebook with a very long complete title" }, { id: "b", title: "B notebook" }];
 const note = { id: "one", notebookId: "a", title: "Note title stretches to the edge", content: "Body", tags: [], version: 1 };
-async function fixture(overrides: Partial<NotesGatewayLike> = {}, invoke?: import("./notesStore").NotesStoreOptions["invoke"]) {
+async function fixture(overrides: Partial<NotesGatewayLike> = {}, invoke?: import("./notesStore").NotesStoreOptions["invoke"],
+  chooseFolder?: () => Promise<File[]>) {
   const del = vi.fn(async () => ({}));
   const store = createNotesStore({
-    invoke,
+    invoke, chooseFolder,
     getTarget: () => ({ sceneId: "programming", workspaceId: "layout-v2" }),
     gateway: {
       list: async () => ({ snapshot: { notebooks: books, notes: [note], tags: [] } }),
@@ -164,6 +165,121 @@ it("keeps notebook controls usable on the collapsed root and folder badges secon
   await waitFor(() => expect(a.classList.contains("active")).toBe(true));
   expect(a.querySelector(".notes-notebook-glyph")?.textContent).toBe("🌱");
   expect(a.querySelector(".notes-notebook-folder-badge")?.textContent).toBe("📂");
+});
+
+async function syncDraft(overrides: Partial<NotesGatewayLike> = {}, chooseFolder?: () => Promise<File[]>) {
+  const confirm = vi.fn().mockReturnValue(false);
+  vi.stubGlobal("confirm", confirm);
+  const create = vi.fn();
+  const { store } = await fixture({ create, ...overrides }, async () => ({
+    revision: null, connection: { endpoint: "", username: "", vaultId: "sample" },
+    credentialStorage: "system", state: "unconfigured", syncAvailable: false,
+  }), chooseFolder);
+  await store.getState().openSyncSettings();
+  const view = render(<><NotesNav store={store} /><NotesContent store={store} /></>);
+  await view.findByText(t("Cloud sync is not configured."));
+  const user = view.getByLabelText(t("WebDAV username")) as HTMLInputElement;
+  fireEvent.change(user, { target: { value: "fixture-draft" } });
+  return { store, view, confirm, create, user };
+}
+
+it("checks before leaving via sidebar filters, notebooks and panels, but not on sync re-entry", async () => {
+  const { view, store, user, confirm } = await syncDraft();
+  const state = store.getState();
+  await act(() => state.openSyncSettings());
+  expect(confirm).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: t("All notes") })); });
+  expect(confirm).toHaveBeenCalledOnce();
+  await act(async () => { fireEvent.click(view.getByText(books[1].title)); });
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(store.getState().expandedNotebookIds).toEqual(state.expandedNotebookIds);
+  for (const open of [state.openTrash, () => state.startNewNotebook("a"),
+    () => state.startCapture("b"), () => state.applyFilter({ sourceOnly: true })]) {
+    confirm.mockClear();
+    await act(open);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(store.getState().mode).toBe("sync-settings");
+    expect(store.getState().selectedNotebookId).toBe(state.selectedNotebookId);
+    expect(view.getByLabelText(t("WebDAV username"))).toBe(user);
+    expect(user.value).toBe("fixture-draft");
+  }
+  confirm.mockReturnValueOnce(true);
+  await act(async () => { fireEvent.click(view.getByText(books[1].title)); });
+  expect(store.getState().expandedNotebookIds.has("b")).toBe(!state.expandedNotebookIds.has("b"));
+  expect(store.getState()).toMatchObject({ mode: "library", selectedNotebookId: "b" });
+  expect(user.isConnected).toBe(false);
+});
+
+it("checks before showing the pending editor or creating a note in a notebook", async () => {
+  const { store, create, user, confirm } = await syncDraft();
+  await act(() => store.getState().newNote("b"));
+  expect(create).not.toHaveBeenCalled();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(store.getState().pendingNote).toBeNull();
+  expect(user.isConnected).toBe(true);
+  expect(user.value).toBe("fixture-draft");
+});
+
+it("keeps changes made while a selected note is loading and opens only on confirmation", async () => {
+  let finish!: () => void;
+  const get = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ note }); }))
+    .mockResolvedValue({ note });
+  const { store, user, confirm } = await syncDraft({ get });
+  fireEvent.change(user, { target: { value: "" } });
+  const open = () => store.getState().openNote("a", "one");
+  let pending!: Promise<void>;
+  await act(async () => { pending = open(); });
+  fireEvent.change(user, { target: { value: "later-edit" } });
+  await act(async () => { finish(); await pending; });
+  expect(store.getState().mode).toBe("sync-settings");
+  expect(user.isConnected).toBe(true);
+  expect(user.value).toBe("later-edit");
+  confirm.mockReturnValueOnce(true);
+  await act(open);
+  expect(store.getState()).toMatchObject({ mode: "library", selectedNote: { id: "one" } });
+});
+
+it.each(["file", "folder"])("checks the live sync draft before replacing it with a %s preview", async kind => {
+  const preview = vi.fn(async () => ({ digest: "sample", preview: [], warnings: [] }));
+  const file = Object.assign(new File(["body"], "sample.md"), { webkitRelativePath: "folder/sample.md" });
+  const { store, user, confirm } = await syncDraft({ importExternal: preview, importFolder: preview }, async () => [file]);
+  const open = () => kind === "file" ? store.getState().openAssociatedFile(file) : store.getState().selectFolderImport();
+  await act(open);
+  expect(store.getState().externalImport).toBeNull();
+  expect(user.isConnected).toBe(true);
+  expect(user.value).toBe("fixture-draft");
+  confirm.mockReturnValueOnce(true);
+  await act(open);
+  expect(store.getState().externalImport?.name).toBe(kind === "file" ? file.name : "folder");
+  expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it("ignores a late sidebar confirmation after another edit", async () => {
+  const { store, user, confirm } = await syncDraft();
+  let finish!: (answer: boolean) => void;
+  confirm.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  let pending!: Promise<void>;
+  await act(async () => { pending = store.getState().startNewNotebook("a"); });
+  expect(confirm).toHaveBeenCalledOnce();
+  fireEvent.change(user, { target: { value: "later-edit" } });
+  await act(async () => { finish(true); await pending; });
+  expect(store.getState().mode).toBe("sync-settings");
+  expect(user.isConnected).toBe(true);
+  expect(user.value).toBe("later-edit");
+});
+
+it("keeps the sync form when opening a recovery draft is cancelled", async () => {
+  const { store, user, confirm } = await syncDraft();
+  const draft = {
+    id: "draft", revision: "v1", scope: JSON.stringify(["programming", "layout-v2"]),
+    updatedAt: "2026-12-01", note, title: note.title, icon: "", content: "Recovered", tags: [],
+  };
+  act(() => store.setState({ recoveryDrafts: [draft] }));
+  await act(() => store.getState().recoverDraft(draft.id));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(user.isConnected).toBe(true);
+  expect(store.getState().dirty).toBe(false);
+  expect(store.getState().recoveryDrafts).toContain(draft);
 });
 
 it("opens saved sync settings inside Notes without starting sync or changing credentials", async () => {

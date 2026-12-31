@@ -48,6 +48,19 @@ async function fixture() {
   return { store: await open(), open, draft, records, repository, create, save, notes, gateway, allowSuccess: () => { loseResponse = false; } };
 }
 
+it("saves an explicit recovery copy without replacing a protected sync form", async () => {
+  const { store, draft, records, notes, allowSuccess } = await fixture();
+  allowSuccess();
+  await store.getState().openSyncSettings();
+  const check = vi.fn(async () => false);
+  store.getState().syncLeaveGuard.current = check;
+  await store.getState().recoverDraft(draft.id, true);
+  expect(notes.map(item => item.content)).toEqual([draft.content]);
+  expect(records.size).toBe(0);
+  expect(store.getState().mode).toBe("sync-settings");
+  expect(check).not.toHaveBeenCalled();
+});
+
 it.each(["ordinary", "incoming"])("does not mark a locally invalid %s draft as an uncertain write", async kind => {
   const { store, draft, records, create, repository } = await fixture();
   const title = "🌻".repeat(201);

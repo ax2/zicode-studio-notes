@@ -396,6 +396,8 @@ export function createNoteDraftRecovery({
       }
       const ticket = await guard.prepare();
       if (!ticket) return;
+      const check = get().syncLeaveGuard.current;
+      if (check && (!(await check()) || !get().recoveryDrafts.some(item => item.id === id && item.revision === draft.revision))) return;
       const unlock = guard.lock(ticket);
       if (!unlock) return;
       set({ recoveryBusy: true, error: null });

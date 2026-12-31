@@ -59,7 +59,7 @@ export function createDraftCopySaver({ get, set, capture, gateway, prepare, forg
       if (!scope.isCurrent()) return;
       if (!matchesWrittenNote(response?.note, notebookId, draft.content) || response.note.id === draft.note.id)
         throw new Error("Unverified recovery copy");
-      if ((!before.dirty || matches) && fingerprint === editorFingerprint(get())) {
+      if (!get().syncLeaveGuard.current && (!before.dirty || matches) && fingerprint === editorFingerprint(get())) {
         if (matches) {
           await retireEditor(before);
           if (!scope.isCurrent()) return;

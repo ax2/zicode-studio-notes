@@ -275,7 +275,7 @@ export interface NotesState extends NoteRecoveryState, NoteShortcutState {
   loadBacklinks(note: Note): Promise<void>;
   openNote(notebookId: string, noteId: string): Promise<void>;
   openWidgetShortcut(kind: "new" | "pinned" | "recent", location?: TrayNoteLocation): Promise<void>;
-  selectNotebook(id: string): Promise<void>;
+  selectNotebook(id: string, expand?: boolean): Promise<void>;
   resolveRecentNotes(): Promise<void>;
   resolvePinnedNotes(): Promise<void>;
   togglePinned(noteId: string, notebookId?: string): void;
@@ -616,6 +616,9 @@ export function createNotesStore(options: NotesStoreOptions) {
           set({ error: ambiguousNoteError() });
           return;
         }
+        // A sync draft may have appeared while the note was being read.
+        const check = get().syncLeaveGuard.current;
+        if (check && (!(await check()) || !sameView() || get().editorLocked)) return;
         set({
           selectedNote: note,
           selectedNotebookId: note.notebookId,
