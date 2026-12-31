@@ -41,11 +41,11 @@ function inlineCode(line: string) {
 
 // Route both preview and attachment recovery through the same interpretation.
 // Restore only literal backticks and escaped marker characters, never raw HTML.
-export function renderNoteMarkdown(source: string, prepare?: (line: string) => string) {
+export function renderNoteMarkdown(source: string, prepare?: (line: string) => string): string {
   if (!source.includes("\x60\x60")) return renderMarkdown(source, prepare);
-  const html = renderMarkdown(source.replaceAll(codeEscape, codeEscape + codeEscape), line => {
+  const html = renderMarkdown(source.replaceAll(codeEscape, codeEscape + codeEscape), (line: string) => {
     const normalized = inlineCode(line);
     return prepare ? prepare(normalized) : normalized;
   });
-  return html.replace(/\uE022([\uE022\uE023])/g, (_, char) => char === codeEscape ? codeEscape : "\x60");
+  return html.replace(/\uE022([\uE022\uE023])/g, (_: string, char: string) => char === codeEscape ? codeEscape : "\x60");
 }
