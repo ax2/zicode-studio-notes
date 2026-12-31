@@ -123,7 +123,7 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
     for (const item of element.children) {
       if (item.tagName !== "LI" || hidden(item)) continue;
       const start = listStart(item, hidden, 80 - depth);
-      const check = start?.checkbox?.hasAttribute("form") ? undefined : start?.checkbox;
+      const check = start?.checkbox;
       if (check) tasks.add(check);
       const body = children(item, depth).trim();
       const nested = item.querySelector("ol,ul");

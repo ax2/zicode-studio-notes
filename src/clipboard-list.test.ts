@@ -26,6 +26,16 @@ it("keeps nested tasks separate from a parent and preserves links", () => {
   expect(simplified).toBe(true);
 });
 
+it.each([
+  "<p><br></p>", "<span> </span><br>", "<style>omit</style>",
+  '<label><input type="checkbox" form="outside"></label>', '<input type="checkbox" checked>',
+])("does not transfer an empty parent marker to its first child after %s", prefix => {
+  const html = `<ol start="4"><li>${prefix}<ul><li><input type="checkbox">北站</li><li>南站</li></ul></li><li>出站</li></ol>`;
+  const { lines, states } = paste(html);
+  expect(lines).toEqual(["北站", "南站", "5. 出站"]);
+  expect(states).toEqual([false, undefined]);
+});
+
 it("keeps a parent's own pending state when both descendants are done", () => {
   const { states, lines } = paste("<ul><li><p>" + todo + "Plan</p><div><ul><li>" + checked +
     "Print</li><li><label>" + checked + "Book</label></li></ul></div></li></ul>");
