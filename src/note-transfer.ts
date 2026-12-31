@@ -2,7 +2,6 @@ import { getLocale, t } from "@zicode/studio-sdk";
 import { editorFingerprint } from "./editor-save";
 import { noteFrontmatter, safeFileName, type Note, type Notebook } from "./notesLogic";
 import { revealNotebook } from "./notebook-tree";
-import { readMarkdownFile } from "./read-markdown-file";
 import type { ImportStrategy, NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
@@ -113,6 +112,14 @@ export function createNoteTransfers({
       notify(t(all ? "All notebooks backup imported" : "Notes backup imported"));
   }
 
+  // Transfers already hold transferBusy. Check the live form when the next view is ready.
+  async function showTransferView(scope: NotesOperationScope, patch: Pick<NotesState, "externalImport"> | { mode: "new-notebook" }) {
+    if (!scope.isCurrent()) return;
+    const check = get().syncLeaveGuard.current;
+    if (check && (!(await check()) || !scope.isCurrent())) return;
+    set(patch);
+  }
+
   async function previewExternal(scope: NotesOperationScope, file: File) {
     if (!gateway.importExternal || !scope.isCurrent()) return;
     set({ externalImport: null });
@@ -120,10 +127,8 @@ export function createNoteTransfers({
       throw new Error(t("Import file must be between 1 byte and 70 MiB"));
     const locale = getLocale();
     const report = await gateway.importExternal(scope.sceneId, scope.workspaceId, file);
-    if (scope.isCurrent()) {
-      const initialTarget = report.updates && report.targetNotebooks ? get().selectedNotebookId ?? undefined : undefined;
-      set({ externalImport: { source: file, name: file.name, locale, report, initialTarget } });
-    }
+    const initialTarget = report.updates && report.targetNotebooks ? get().selectedNotebookId ?? undefined : undefined;
+    await showTransferView(scope, { externalImport: { source: file, name: file.name, locale, report, initialTarget } });
   }
 
   async function selectFolder(scope: NotesOperationScope) {
@@ -143,7 +148,7 @@ export function createNoteTransfers({
     const name = files[0].webkitRelativePath.split("/")[0];
     const locale = getLocale();
     const report = await gateway.importFolder(scope.sceneId, scope.workspaceId, files);
-    if (scope.isCurrent()) set({ externalImport: { source: files, name, locale, report } });
+    await showTransferView(scope, { externalImport: { source: files, name, locale, report } });
   }
 
   async function commitExternal(scope: NotesOperationScope, targetNotebookId?: string, strategy?: ImportStrategy) {
@@ -282,11 +287,15 @@ export function createNoteTransfers({
       run(async (scope) => {
         const notebookId = get().selectedNotebookId;
         if (!notebookId) {
-          set({ mode: "new-notebook" });
+          await showTransferView(scope, { mode: "new-notebook" });
           return;
         }
         const file = await chooseFile(".md,.markdown");
         if (!file || !scope.isCurrent()) return;
+        const { readMarkdownFile } = await import("./read-markdown-file").catch(() => {
+          throw new Error(t("Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes."));
+        });
+        if (!scope.isCurrent()) return;
         const content = await readMarkdownFile(file);
         if (!(await saved(scope))) return;
         const editor = editorFingerprint(get());

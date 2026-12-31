@@ -343,8 +343,7 @@ function NotebookBranch({
         }${dragTargetId === notebook.id ? " drop-target" : ""}`}
         onClick={(event) => {
           event.preventDefault();
-          store.getState().toggleNotebookExpanded(notebook.id, !expanded);
-          store.getState().selectNotebook(notebook.id);
+          void store.getState().selectNotebook(notebook.id, !expanded);
         }}
       >
         <span className="notes-notebook-icon" aria-hidden="true">

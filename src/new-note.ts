@@ -43,6 +43,8 @@ export function createNewNoteAction({ get, set, capture, guard, gateway, localiz
 }) {
   let untouched: Note | undefined;
   return async function newNote(destination?: string) {
+    // The pending editor replaces the settings form before the create request.
+    if (get().syncLeaveGuard.current && !(await get().canDeactivate())) return;
     const previous = get();
     if (previous.pendingNote || previous.pendingTag?.invalid || previous.editorLocked ||
         previous.transferBusy || previous.externalImport) return;

@@ -74,8 +74,8 @@ export function createEditorNavigation({
     }
   }
   async function openPanel(mode: "new-notebook" | "trash" | "sync-settings", parentId: string | null = null) {
-    const ticket = await guard.prepare();
-    if (ticket?.unchanged()) set({ mode, newNotebookParentId: parentId });
+    if (mode === "sync-settings" && get().mode === mode) return;
+    if (await get().canDeactivate()) set({ mode, newNotebookParentId: parentId });
   }
   return {
     openTrash: () => get().dirty && isMissingNoteError(get().editorConflict)
@@ -124,8 +124,7 @@ export function createEditorNavigation({
       tag?: string | null;
       sourceOnly?: boolean;
     } = {}) {
-      const ticket = await guard.prepare();
-      if (!ticket?.unchanged()) return;
+      if (!(await get().canDeactivate())) return;
       set({
         selectedNotebookId: null,
         selectedTag: tag,
@@ -138,14 +137,14 @@ export function createEditorNavigation({
       });
       await get().load({ preserveSelection: false });
     },
-    async selectNotebook(id: string) {
-      if (!(await guard.prepare())) return;
+    async selectNotebook(id: string, expand?: boolean) {
+      if (!(await get().canDeactivate())) return;
+      if (expand !== undefined) get().toggleNotebookExpanded(id, expand);
       set({ selectedNotebookId: id, selectedTag: null, sourceOnly: false, mode: "library" });
     },
     async startCapture(destinationNotebookId?: string) {
-      const ticket = await guard.prepare();
-      if (!ticket?.unchanged()) return;
-      const { selectedNotebookId, snapshot } = ticket.state;
+      if (!(await get().canDeactivate())) return;
+      const { selectedNotebookId, snapshot } = get();
       const notebookId = destinationNotebookId ?? selectedNotebookId ?? snapshot.notebooks[0]?.id;
       set({
         mode: notebookId ? "capture" : "new-notebook",

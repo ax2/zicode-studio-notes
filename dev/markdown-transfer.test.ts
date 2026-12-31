@@ -44,6 +44,23 @@ it("downloads and copies quoted string tags without changing the title, source o
   } finally { store.getState().destroy(); }
 });
 
+it("keeps the current note if the on-demand Markdown reader cannot load", async () => {
+  const { store, chooseFile, gateway, original } = await setup();
+  const write = vi.spyOn(gateway, "importMarkdown");
+  vi.doMock("../src/read-markdown-file", () => { throw Error("missing chunk"); });
+  try {
+    chooseFile.mockResolvedValue(file("sample.md", body));
+    await store.getState().importMarkdown();
+    expect(store.getState().error?.message).toMatch(/导出|export/i);
+    expect(store.getState().selectedNote?.id).toBe(original.id);
+    expect(write).not.toHaveBeenCalled();
+    expect(store.getState().transferBusy).toBe(false);
+  } finally {
+    vi.doUnmock("../src/read-markdown-file");
+    store.getState().destroy();
+  }
+});
+
 it("round-trips a renamed Markdown download into a separate note without stacking headers", async () => {
   const { store, downloadFile, chooseFile, gateway, original } = await setup();
   try {
