@@ -170,7 +170,7 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
   const proofIsCurrent = Boolean(localProof && localProof.runId === status?.runId && localProof.revision === revision && current());
   return <section className="settings-section" aria-label={t("Manual notes sync")}>
     {status && !status.running && currentState !== "idle" && <h3 className="settings-section-title">{t("Last sync result")}</h3>}
-    <p role="status">{error ? t("Sync status is unavailable.") : currentState ? t(currentState === "conflicts" && status?.conflictsAvailable ? "Conflicting changes are kept. Review each version to choose what to save." : notesSyncMessage(currentState)) : t("Loading...")}</p>
+    <p role="status">{error ? t("Sync status is unavailable.") : currentState ? t(currentState === "conflicts" && status?.conflictsAvailable ? "Conflicting changes are kept. Review each version to choose what to save." : notesSyncMessage(currentState)) : t("Loading…")}</p>
     {status && currentState === "rateLimited" && (retrySeconds !== undefined
       ? <p>{retrySeconds > 0
         ? t("Wait before retrying: {seconds} s.").replace("{seconds}", String(retrySeconds))

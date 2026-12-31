@@ -13,8 +13,8 @@ function responseFor(kind: unknown) {
 
 const { workspaceId, sceneId, revision, runId } = fixture.requests.list;
 afterEach(cleanup);
-function setup(stale = false) {
-  setLocale("en");
+function setup(stale = false, locale = "en") {
+  setLocale(locale);
   const onApplied = vi.fn();
   const invoke = vi.fn(async (_: string, args: {request: Record<string, unknown>}) => {
     const value = responseFor(args.request.kind);
@@ -35,6 +35,14 @@ it("compares both full versions and requires explicit local confirmation without
   await waitFor(() => expect(onApplied).toHaveBeenCalledWith(fixture.responses.apply));
   expect(invoke.mock.calls).toEqual((["list","detail","apply"] as const).map(kind => ["notes_sync_conflicts", {request:fixture.requests[kind]}]));
 });
+it("shows a disabled Chinese prompt until a conflict choice is made", async () => {
+  const { view, invoke } = setup(false, "zh-CN");
+  const prompt = await view.findByRole("option", { name: "请选择处理方式" }) as HTMLOptionElement;
+  expect(prompt.selected).toBe(true);
+  expect(prompt.disabled).toBe(true);
+  expect(invoke).toHaveBeenCalledOnce();
+});
+
 it("rejects a review captured for another configuration", async () => {
   const {view,invoke,onApplied} = setup(true);
   await view.findByRole("alert");
