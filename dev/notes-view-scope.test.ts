@@ -251,6 +251,34 @@ async function openSyncForm(generate?: () => Promise<{ recoveryCode: string }>) 
   return { app, target, view, back, invoke };
 }
 
+it("keeps the cloud form and its discard guard when the host saves a conversation", async () => {
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  const { app, view, invoke } = await openSyncForm();
+  const password = view.getByLabelText("Cloud password") as HTMLInputElement;
+  fireEvent.change(password, { target: { value: "sample-password" } });
+  await act(async () => {
+    const note = await app.captureChatExchange({ question: "Sample", answer: "Local answer" });
+    expect(note).toMatchObject({ content: expect.stringContaining("Local answer") });
+  });
+  expect(view.queryByLabelText("Cloud password")).toBe(password);
+  expect(password.value).toBe("sample-password");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(await app.canDeactivate()).toBe(false);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status"]);
+});
+
+it("keeps recovery code generation attached when a conversation arrives", async () => {
+  let finish!: (code: { recoveryCode: string }) => void;
+  const { app, view } = await openSyncForm(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(view.getByRole("button", { name: "Create recovery code" }));
+  await act(async () => { await app.captureChatExchange({ answer: "Local answer" }); });
+  expect(await app.canDeactivate()).toBe(false);
+  await act(async () => { finish({ recoveryCode: "sample-code" }); });
+  expect((view.getByLabelText("Recovery code") as HTMLInputElement).value).toBe("sample-code");
+});
+
 it("keeps a sync password on Back until discard is confirmed and reopens clean", async () => {
   const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
   vi.stubGlobal("confirm", confirm);
