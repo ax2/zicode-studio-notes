@@ -30,7 +30,7 @@ export default defineConfig(({ command, mode }) => ({
   define: command === "build" ? { __STUDIO_NOTES_STANDALONE__: true } : {},
   plugins: [checkStandaloneEntry, studioSettingsPlugin("notes"), ...(mode === "native" ? [nativeBridge()] : [])],
   // Keep the first cold page on one React instance, even without HMR.
-  optimizeDeps: { include: ["react/jsx-dev-runtime", "react/jsx-runtime"] },
+  optimizeDeps: { include: ["react/jsx-dev-runtime", "react/jsx-runtime", "mdast-util-from-markdown"] },
   resolve: { alias: { "@zicode/studio-sdk": fileURLToPath(new URL("./sdk/dev.ts", import.meta.url)) } },
   server: { host: "127.0.0.1", port: mode === "native" ? 5183 : 5193, strictPort: true, cors: false, fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.cache/**", "**/*.sqlite3*"] } },
   build: { target: "es2022", sourcemap: true },
