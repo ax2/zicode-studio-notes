@@ -27,7 +27,8 @@ export const ready = loadStudioSettings().then(studio => {
   document.body.dataset.activePlugin = "com.zicode.notes";
   const status = document.createElement("output");
   status.setAttribute("role", "status");
-  document.querySelector("#shell")!.appendChild(status);
+  const shell = document.querySelector("#shell")!;
+  shell.appendChild(status);
   let timer = 0;
   function clearNotice() {
     // A previous success must not stay visible beside a new import error.
@@ -49,8 +50,16 @@ export const ready = loadStudioSettings().then(studio => {
   });
   app.renderNavigation(document.querySelector("#directory")!);
   app.renderContent(document.querySelector("#app")!);
-  const removeSettings = addStudioSettingsButton(document.querySelector("#shell")!);
+  // The SDK reads the document language when creating its button. Remount
+  // only that control, without reloading shared settings or the editor.
+  let removeSettings = addStudioSettingsButton(shell);
+  function refreshSettingsButton() {
+    removeSettings();
+    removeSettings = addStudioSettingsButton(shell);
+  }
+  window.addEventListener("zicode:locale-changed", refreshSettingsButton);
   unmount = () => {
+    window.removeEventListener("zicode:locale-changed", refreshSettingsButton);
     removeSettings();
     stopLayout();
     stopLanguage();

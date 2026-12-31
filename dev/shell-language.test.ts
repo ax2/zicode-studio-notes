@@ -1,10 +1,12 @@
-import { act, fireEvent, waitFor } from "@testing-library/react";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { getLocale, setLocale } from "@zicode/studio-sdk";
 import { expect, it, vi } from "vitest";
 import * as notes from "../src/notes-view";
 import shell from "../index.html?raw";
 
 it("mounts the standalone editor without desktop sync and keeps both panes on language changes", async () => {
+  const read = vi.fn(async () => new Response('{"status":"unavailable"}'));
+  vi.stubGlobal("fetch", read);
   const listen = vi.spyOn(window, "addEventListener");
   const setup = vi.spyOn(notes, "setupNotesApp");
   const original = { url: location.href, state: history.state, lang: document.documentElement.lang, locale: getLocale() };
@@ -13,6 +15,9 @@ it("mounts the standalone editor without desktop sync and keeps both panes on la
   const dark = Object.assign(new EventTarget(), { matches: false });
   vi.stubGlobal("matchMedia", (query: string) => query.includes("max-width") ? narrow : dark);
   document.body.innerHTML = new DOMParser().parseFromString(shell, "text/html").body.innerHTML;
+  const header = document.querySelector<HTMLElement>("#shell")!;
+  const settings = () => within(header).queryAllByRole("button", { name: /^Studio (设置|settings)$/ })
+    .map(button => button.textContent);
   const sidebar = document.querySelector<HTMLElement>("#directory")!;
   const toggle = document.querySelector<HTMLButtonElement>("#toggle-directory")!;
   const theme = document.querySelector<HTMLButtonElement>("#toggle-theme")!;
@@ -24,6 +29,7 @@ it("mounts the standalone editor without desktop sync and keeps both panes on la
       dispose = main.dispose;
       await main.ready;
     });
+    expect(settings()).toEqual(["Studio 设置"]);
     const app = setup.mock.results[0].value.view as notes.NotesViewHandle;
     await waitFor(() => expect(document.querySelector(".notes-notebook-title")).toBeTruthy());
     await act(() => app.newNote());
@@ -51,10 +57,12 @@ it("mounts the standalone editor without desktop sync and keeps both panes on la
     expect(document.activeElement).toBe(toggle);
     fireEvent.click(theme);
     expect(document.documentElement.style.colorScheme).toBe("dark");
-    for (const locale of ["en", "zh-CN"]) {
+    for (const locale of ["en", "zh-CN", "en", "zh-CN"]) {
       const zh = locale === "zh-CN";
       expect(fireEvent.click(link)).toBe(false);
       expect(document.documentElement.lang).toBe(locale);
+      expect(settings()).toEqual([zh ? "Studio 设置" : "Studio settings"]);
+      expect(read).toHaveBeenCalledOnce();
       expect(toggle.title).toBe(zh ? "显示目录" : "Show sidebar");
       expect(theme.title).toBe(zh ? "切换到浅色" : "Switch to light mode");
       expect(document.querySelector("#mode")?.textContent).toContain(zh ? "样例" : "Sample");
@@ -91,6 +99,8 @@ it("mounts the standalone editor without desktop sync and keeps both panes on la
     document.body.replaceChildren();
     delete document.body.dataset.activePlugin;
   }
+  window.dispatchEvent(new Event("zicode:locale-changed"));
+  expect(settings()).toEqual([]);
   expect(document.documentElement.style.colorScheme).toBe("");
   narrow.matches = true;
   narrow.dispatchEvent(new Event("change"));
