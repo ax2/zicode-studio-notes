@@ -72,6 +72,17 @@ it.each([
   expect(invoke.mock.calls.map(([, args]) => args.request.kind)).toEqual(["status", "history", "history"]);
 });
 
+it("shows a Chinese prompt before a history version is selected", async () => {
+  setLocale("zh-CN");
+  const invoke = vi.fn().mockResolvedValueOnce(status).mockResolvedValueOnce([archived]);
+  const view = render(<NotesSyncTab getWorkspaceId={() => "one"} invoke={invoke} />);
+  expect(view.getByRole("status").textContent).toBe("加载中…");
+  fireEvent.click(await view.findByText("同步配置历史"));
+  const prompt = await view.findByRole("option", { name: "选择要预览的版本" }) as HTMLOptionElement;
+  expect(prompt.selected).toBe(true);
+  expect(view.queryByText("确认在本机恢复")).toBeNull();
+});
+
 it("does not expose an unsafe current address or offer to restore it", async () => {
   setLocale("zh-CN");
   const invoke = vi.fn().mockResolvedValue({ ...status, connection: { ...current, endpoint: "https://fixture.invalid/#secret" } });

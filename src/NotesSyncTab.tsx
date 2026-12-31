@@ -203,11 +203,17 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke }: {
   }
 
   const scene = getSceneId?.() || "programming";
+  useLayoutEffect(() => {
+    // Keep the workspace draft, but require a fresh reveal or confirmation.
+    setShowRecovery(false);
+    setReplacingCode(false);
+    confirmingRefresh.current = null;
+  }, [scene]);
   const scopeCurrent = () => workspaceId === currentWorkspace() && (getSceneId?.() || "programming") === scene;
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
     <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>
     {!unverified && <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
-    <p role="status">{busy ? t("Loading...") : status ? t(status.syncAvailable && status.state === "configured" ? "Configuration and credentials are saved." : statusLabels[status.state] ?? "Could not read or save cloud sync settings.") : t(error ? "Cloud sync status is unavailable." : "Loading...")}</p>
+    <p role="status">{busy ? t("Loading…") : status ? t(status.syncAvailable && status.state === "configured" ? "Configuration and credentials are saved." : statusLabels[status.state] ?? "Could not read or save cloud sync settings.") : t(error ? "Cloud sync status is unavailable." : "Loading…")}</p>
     {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
     {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>

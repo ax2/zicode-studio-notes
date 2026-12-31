@@ -72,7 +72,7 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
     {!enabled && <p role="alert">{t("Save or discard unsaved cloud sync settings before reviewing conflicts.")}</p>}
     {review.countMismatch && <p role="alert">{t("The conflict count does not match the list. Refresh sync status before reviewing your choices.")}</p>}
     {review.failure && <p role="alert">{t(review.failure.message)}</p>}
-    {review.busy && <p role="status">{t(review.applying ? "Saving conflict choices…" : "Loading...")}</p>}
+    {review.busy && <p role="status">{t(review.applying ? "Saving conflict choices…" : "Loading…")}</p>}
     {review.applied ? <div role="status">
       <p>{t("Conflict choices are saved on this device and are waiting to upload. Use Sync now to upload them.")}</p>
       <p>{t("Conflict copies: {notes} notes in {notebooks} notebooks.").replace("{notes}", String(review.applied.copiedNotes)).replace("{notebooks}", String(review.applied.copiedNotebooks))}</p>

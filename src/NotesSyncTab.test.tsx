@@ -178,6 +178,45 @@ it("keeps the draft and reveal state on cancel, then reloads only after confirma
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("keeps the draft but hides the code and disarms replacement on scene change", async () => {
+  const invoke = vi.fn().mockResolvedValue(empty);
+  const panel = (scene: string) => <NotesSyncTab getWorkspaceId={workspace} getSceneId={() => scene} invoke={invoke} />;
+  const view = render(panel("programming"));
+  await view.findByText("Cloud sync is not configured.");
+  const code = view.getByLabelText("Recovery code") as HTMLInputElement;
+  fireEvent.change(code, { target: { value: recoveryCode } });
+  fireEvent.click(view.getByLabelText("Show recovery code"));
+  fireEvent.click(view.getByText("Create recovery code"));
+  expect(view.getByText("Confirm replacement")).toBeTruthy();
+  view.rerender(panel("programming"));
+  expect(code.type).toBe("text");
+  expect(view.getByText("Confirm replacement")).toBeTruthy();
+  view.rerender(panel("writing"));
+  expect(code.value).toBe(recoveryCode);
+  expect(code.type).toBe("password");
+  expect(view.queryByText("Confirm replacement")).toBeNull();
+  expect((view.getByLabelText("Show recovery code") as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(view.getByText("Create recovery code"));
+  expect(view.getByText("Confirm replacement")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledOnce();
+});
+
+it("ignores a late discard confirmation even after switching back to the original scene", async () => {
+  let finish!: (value: boolean) => void;
+  vi.stubGlobal("confirm", () => new Promise<boolean>(resolve => { finish = resolve; }));
+  const invoke = vi.fn().mockResolvedValue(empty);
+  const panel = (scene: string) => <NotesSyncTab getWorkspaceId={workspace} getSceneId={() => scene} invoke={invoke} />;
+  const view = render(panel("programming"));
+  await view.findByText("Cloud sync is not configured.");
+  fireEvent.change(view.getByLabelText("Cloud password"), { target: { value: "draft-password" } });
+  fireEvent.click(view.getByText("Refresh"));
+  view.rerender(panel("writing"));
+  view.rerender(panel("programming"));
+  await act(async () => { finish(true); });
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(view.getByDisplayValue("draft-password")).toBeTruthy();
+});
+
 it("ignores a pending refresh confirmation after loading another workspace", async () => {
   let finishConfirmation!: (confirmed: boolean) => void;
   const confirm = vi.fn(() => new Promise<boolean>(resolve => { finishConfirmation = resolve; }));

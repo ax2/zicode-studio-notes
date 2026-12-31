@@ -650,7 +650,7 @@ function NotesSyncPanel({ store }: { store: NotesStore }) {
           <p>{t("Attachments, web capture and chat also require Studio Desktop.")}</p>
         </div>
       )}
-      <Suspense fallback={<p role="status">{t("Loading...")}</p>}>
+      <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
         <NotesSyncTab invoke={isolated ? sampleSyncStatus : store.getState().syncInvoke}
           getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />
       </Suspense>
