@@ -623,9 +623,14 @@ export function NotesContent({ store }: { store: NotesStore }) {
   return <>{recoveryError && <p className="notes-error-banner" role="alert">{recoveryError}</p>}<NotesContentBody store={store} /></>;
 }
 
-const NotesSyncTab = lazy(() => import("./NotesSyncTab").then(module => ({ default: module.NotesSyncTab })));
+function SyncUnavailable() {
+  return <p role="alert">{t("Could not load cloud sync settings. Go back and try again when online.")}</p>;
+}
 
 function NotesSyncPanel({ store }: { store: NotesStore }) {
+  // Keep Back available during loading. A rejected lazy import must not poison later visits.
+  const [NotesSyncTab] = useState(() => lazy(() => import("./NotesSyncTab")
+    .then(module => ({ default: module.NotesSyncTab }), () => ({ default: SyncUnavailable }))));
   const isolated = store(state => state.isolated);
   async function back() {
     const state = store.getState();

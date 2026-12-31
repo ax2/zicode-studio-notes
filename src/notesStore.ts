@@ -863,7 +863,9 @@ export function createNotesStore(options: NotesStoreOptions) {
       set({ dragTargetId });
     },
 
-    attachFile: createAttachmentUpload({ get, set, gateway, capture: operationScope.capture, chooseFile, fileToBase64, retain: recovery.retainAttachment, notify, localize: localizeNotesHostError }),
+    attachFile: standaloneBuild || options.isolated
+      ? async () => { notify(t("Requires Studio Desktop")); }
+      : createAttachmentUpload({ get, set, gateway, capture: operationScope.capture, chooseFile, fileToBase64, retain: recovery.retainAttachment, notify, localize: localizeNotesHostError }),
 
     ...createNoteTransfers({ get, set, gateway, capture: operationScope.capture, notify,
       confirmRestore: options.confirmRestore, localize: localizeNotesHostError, chooseFile, chooseFolder, downloadFile }),

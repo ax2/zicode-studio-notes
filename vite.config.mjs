@@ -16,6 +16,10 @@ const checkStandaloneEntry = {
     if (entries.length !== 1 || entries[0].imports.length) this.error("Expected a single Notes startup script");
     const entry = entries[0];
     if (Buffer.byteLength(entry.code) >= 500_000) this.error("Notes startup script must stay below 500 kB");
+    // Recovery can still append a saved link without shipping the desktop uploader.
+    if (Object.entries(entry.modules).some(([id, mod]) =>
+      id.endsWith("/attachment-uploads.ts") && mod.renderedExports.includes("createAttachmentUpload")))
+      this.error("Unexpected desktop attachment upload in Notes startup script");
     const unexpected = entry.moduleIds.filter(id =>
       /\/(CaptureForm|ModelToolPicker|chat-note-capture|desktop-draft-repository|desktop-shortcut-repository|tray-pinned-notes|notes-sync-refresh|NotesSyncTab|NotesImportPreview|TrashView|import-tools|visualEngine)\.tsx?$/.test(id));
     if (unexpected.length) this.error("Unexpected Notes startup modules: " + unexpected.join(", "));

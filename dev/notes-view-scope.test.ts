@@ -1,4 +1,4 @@
-import { setLocale } from "@zicode/studio-sdk";
+import { setLocale, t } from "@zicode/studio-sdk";
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setupNotesApp as setupEmbedded } from "../src";
@@ -17,13 +17,16 @@ afterEach(() => {
   else document.body.dataset.activePlugin = activePlugin;
 });
 
-async function mount(isolated: boolean) {
+async function mount(isolated: boolean, invoke?: import("../src/notesStore").NotesStoreOptions["invoke"]) {
   const nav = document.createElement("aside"), content = document.createElement("main");
   document.body.append(nav, content);
   const workspaceId = "view-" + apps.length;
   const gateway = createGateway(false);
   const onUseInChat = vi.fn(), unlisten = vi.fn();
-  const options = { gateway, isolated, getTarget: () => ({ sceneId: "programming", workspaceId }) };
+  const options = {
+    gateway, isolated, invoke, getTarget: () => ({ sceneId: "programming", workspaceId }),
+    draftRepository: { list: async () => ({ drafts: [], unreadable: 0 }), put: vi.fn(), remove: vi.fn() },
+  };
   const app = isolated
     ? setupNotesApp(options).view
     : setupEmbedded({ ...options, onUseInChat, listenToSyncChanges: async () => unlisten })!;
@@ -38,6 +41,66 @@ async function mount(isolated: boolean) {
   fireEvent.change(editor, { target: { value: "Draft in " + workspaceId } });
   return { nav, content, editor, app, onUseInChat, unlisten, gateway };
 }
+
+it.each([true, false])("returns to the original note and retries an offline sync panel (isolated %s)", async isolated => {
+  setLocale(isolated ? "zh-CN" : "en");
+  const invoke = vi.fn(async () => ({
+    revision: null, connection: { endpoint: "", username: "", vaultId: "" },
+    credentialStorage: "system", state: "unconfigured", syncAvailable: false,
+  }));
+  const { app, content, editor } = await mount(isolated, invoke);
+  invoke.mockClear();
+  const original = editor.value;
+  expect(original).toContain("Draft in");
+  const view = within(content);
+  vi.doMock("../src/NotesSyncTab", () => { throw Error("private-chunk-url"); });
+  try {
+    await act(() => app.openSyncSettings());
+    const alert = await view.findByRole("alert");
+    expect(alert.textContent).toContain(isolated ? "无法加载云同步设置" : "Could not load cloud sync settings");
+    expect(invoke).not.toHaveBeenCalled();
+    expect(content.textContent).not.toContain("private-chunk-url");
+    fireEvent.click(view.getByRole("button", { name: isolated ? "返回" : "Back" }));
+    expect(content.querySelector<HTMLTextAreaElement>(".notes-content-input")?.value).toBe(original);
+  } finally {
+    vi.doUnmock("../src/NotesSyncTab");
+  }
+
+  await act(() => app.openSyncSettings());
+  expect(await view.findByRole("region", { name: t("Notes cloud sync") })).toBeTruthy();
+  expect(view.queryByRole("alert")).toBeNull();
+  expect((await view.findByLabelText(t("WebDAV address"))).matches(":disabled")).toBe(isolated);
+  expect(invoke.mock.calls).toEqual(isolated ? [] : [
+    ["notes_sync_settings", { request: { kind: "status", workspaceId: "view-0" } }],
+  ]);
+});
+
+it("ignores a sync module that finishes loading after Back", async () => {
+  const invoke = vi.fn();
+  const { app, content, editor } = await mount(false, invoke);
+  const original = editor.value;
+  invoke.mockClear();
+  let resume!: () => void;
+  const hold = new Promise<void>(resolve => { resume = resolve; });
+  const load = vi.fn(async () => {
+    await hold;
+    return vi.importActual("../src/NotesSyncTab");
+  });
+  vi.doMock("../src/NotesSyncTab", load);
+  try {
+    await act(() => app.openSyncSettings());
+    const view = within(content);
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    fireEvent.click(view.getByRole("button", { name: t("Back") }));
+    await act(async () => { resume(); await load.mock.results[0].value; });
+    expect(content.querySelector<HTMLTextAreaElement>(".notes-content-input")?.value).toBe(original);
+    expect(view.queryByRole("region", { name: t("Notes cloud sync") })).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  } finally {
+    resume();
+    vi.doUnmock("../src/NotesSyncTab");
+  }
+});
 
 function press(target: EventTarget, key: string, init: KeyboardEventInit = {}) {
   const event = new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true, ...init });
