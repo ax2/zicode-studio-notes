@@ -15,6 +15,7 @@ import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
 import { readNoteSelection } from "./note-selection";
+import { noteLinkInput } from "./note-link-input";
 import { handleLinkSuggestionKey, NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
 import { useNoteLinkTargets } from "./note-link-targets";
 import { PendingNoteEditor } from "./PendingNoteEditor";
@@ -1133,12 +1134,12 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
 
   const detectLink = (textarea: HTMLTextAreaElement) => {
     const { value, selectionStart, selectionEnd } = textarea;
-    const match = selectionStart === selectionEnd && value.slice(0, selectionStart).match(/\[\[([^\]\n]*)$/);
+    const match = selectionStart === selectionEnd && noteLinkInput(value, selectionStart);
     if (!match) { dismissLink(); return; }
     linkAnchor.current = {
-      noteKey: referenceKey(note), value, start: selectionStart - match[0].length, cursor: selectionStart,
+      noteKey: referenceKey(note), value, start: match.start, cursor: selectionStart,
     };
-    setLinkQuery(match[1]);
+    setLinkQuery(match.query);
     setLinkOpen(true);
     setActiveLinkIndex(0);
   };

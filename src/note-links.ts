@@ -1,7 +1,7 @@
 import { getLocale, t } from "@zicode/studio-sdk";
 import { markdownProse } from "./markdown-prose";
 import type { NoteSummary } from "./notesLogic";
-import { wikiLabel, wikiTitleUrl } from "./wiki-markdown";
+import { wikiLabel, wikiTitleUrl, wikiTokens } from "./wiki-markdown";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const REFERENCE = new RegExp(`^(${ID})/(${ID})$`, "i");
@@ -72,8 +72,7 @@ export function wikilinkMarkdown(content: string): string {
     // punctuation there so a code sample can't become an active link.
     if (kinds[row] === "quote") return line.replace(/[\\[\]*_&|~%:\x60]/g, "\\$&");
     if (kinds[row] !== "prose" || (skip && row < skip.row)) return line;
-    // Keep a lone [ in a title, but never consume another link opener.
-    const tokens = /\\.|\x60+|\[\[((?:[^[\]\r\n]|\[(?!\[))+)\]\]/g;
+    const tokens = wikiTokens();
     if (skip?.row === row) tokens.lastIndex = skip.end;
     let result = "", start = 0;
     for (let token = tokens.exec(line); token; token = tokens.exec(line)) {

@@ -76,6 +76,55 @@ it.each(["Enter", "Tab", "click"])("finishes a link before the next input on %s"
   }
 });
 
+it.each([
+  ["\x60\x60\x60text\n", "\n\x60\x60\x60"],
+  ["- ~~~\n  ", "\n  ~~~"],
+  ["> 1. ~~~\n>    ", "\n>    ~~~"],
+  ["    ", ""],
+  ["\t", ""],
+  ["转义 \\", ""],
+  ["请看 \x60", "\x60 示例"],
+  ["请看 \x60\x60 一行\n", "\n下一行\x60\x60。"],
+])("keeps literal wiki input out of the suggestion list at %j", async (prefix, suffix) => {
+  const { store, view, editor } = await openEditor();
+  try {
+    const before = prefix + "[[Ref";
+    const value = before + suffix;
+    fireEvent.change(editor, { target: { value, selectionStart: before.length, selectionEnd: before.length } });
+    expect(view.queryByRole("listbox")).toBeNull();
+    expect(editor.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(fireEvent.keyDown(editor, { key: "ArrowDown" })).toBe(true);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
+    expect(editor.value).toBe(value);
+    fireEvent.keyDown(editor, { key: "Tab" });
+    expect(editor.value).toBe(before + "  " + suffix);
+  } finally {
+    store.getState().destroy();
+  }
+});
+
+it("checks the final IME value in code and resumes completion after the fence", async () => {
+  const { store, view, editor } = await openEditor();
+  try {
+    const example = "~~~\n[[Ref";
+    fireEvent.compositionStart(editor);
+    fireEvent.change(editor, { target: { value: example } });
+    fireEvent.keyDown(editor, { key: "Enter", isComposing: true });
+    fireEvent.compositionEnd(editor);
+    expect(view.queryByRole("listbox")).toBeNull();
+    const prefix = example + "\n~~~\nSee ";
+    fireEvent.compositionStart(editor);
+    fireEvent.change(editor, { target: { value: prefix + "[[Ref" } });
+    expect(view.queryByRole("listbox")).toBeNull();
+    fireEvent.compositionEnd(editor);
+    expect(view.getByRole("option", { name: "Reference target" })).toBeTruthy();
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(editor.value).toBe(prefix + "[[Reference target]]");
+  } finally {
+    store.getState().destroy();
+  }
+});
+
 it("keeps a new selection and scroll position made before the next paint", async () => {
   const { store, editor, suggestion } = await openEditor();
   vi.useFakeTimers();
