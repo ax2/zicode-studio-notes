@@ -1,3 +1,4 @@
+import { t } from "@zicode/studio-sdk";
 import { codeParts, markdownCode, proseParts } from "./markup-code";
 import { listStart, orderedList } from "./markup-list";
 
@@ -141,7 +142,9 @@ export function noteHtmlToMarkdown(html: string): { markdown: string; simplified
       }
       const prefix = check ? "- [" + (check.hasAttribute("checked") ? "x" : " ") + "] " + (number ?? "") : number ?? "- ";
       if (/^\x60{3,}\n/.test(body)) {
-        if (number || check) lines.push(prefix.trimEnd());
+        // A bare checkbox is plain text in Markdown. Keep the fence on its own line.
+        if (number) lines.push(prefix.trimEnd());
+        else if (check) lines.push(prefix + t("Code block"));
         lines.push(body);
       } else lines.push(prefix + (nested || fenced ? body : body.replace(/\n+/g, " ")));
     }

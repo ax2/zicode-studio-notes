@@ -1,3 +1,4 @@
+import { getLocale, setLocale } from "@zicode/studio-sdk";
 import { expect, it } from "vitest";
 import { noteHtmlToMarkdown } from "./note-html-paste";
 import { renderNoteMarkdown } from "./note-markdown";
@@ -115,6 +116,40 @@ it("keeps fenced examples isolated from the list marker and live tasks", () => {
   expect(result.states).toEqual([false, true]);
   expect(result.page.querySelector("code")?.textContent).toBe("- [x] demo\n[example](https://example.invalid/)");
   expect(result.page.querySelector("a")).toBeNull();
+});
+
+it.each([
+  ["zh-CN", "代码块"],
+  ["en", "Code block"],
+] as const)("keeps both states for unlabeled code tasks in %s", (locale, label) => {
+  const previous = getLocale();
+  try {
+    setLocale(locale);
+    const result = paste("<ul><li>" + checked + "<pre><code># one<br><br>  - [ ] demo</code></pre></li>" +
+      "<li><label>" + todo + "</label><code>\x60\x60\x60<br>[test](https://example.invalid)</code>After</li>" +
+      "<li>" + checked + "Run</li></ul>");
+    expect(result.lines).toEqual([label, label, "After", "Run"]);
+    expect(result.states).toEqual([true, false, true]);
+    expect(result.markdown).toContain("- [x] " + label + "\n\x60\x60\x60\n");
+    expect(result.markdown).toContain("- [ ] " + label + "\n\x60\x60\x60\x60\n");
+    expect(result.page.querySelector("a, h1")).toBeNull();
+    expect(Array.from(result.page.querySelectorAll("pre code"), code => code.textContent)).toEqual([
+      "# one\n\n  - [ ] demo", "\x60\x60\x60\n[test](https://example.invalid)",
+    ]);
+  } finally {
+    setLocale(previous);
+  }
+});
+
+it("uses existing step numbers and task text, without labeling plain or skipped code", () => {
+  const block = "<pre>run</pre>";
+  const result = paste("<ol start='7'><li>" + todo + block + "</li><li>Next</li></ol>" +
+    "<ul><li>" + checked + "Named" + block + "</li><li>" + block + "</li>" +
+    "<li><input hidden checked type=checkbox>" + block + "</li></ul>" +
+    "<form><ul><li>" + checked + block + "</li></ul></form>");
+  expect(result.lines).toEqual(["7.", "8. Next", "Named"]);
+  expect(result.page.querySelectorAll("pre code")).toHaveLength(5);
+  expect(Array.from(result.page.querySelectorAll("input"), task => task.checked)).toEqual([false, true]);
 });
 
 it("does not attach an explicit number to a fence or activate its contents", () => {
