@@ -401,10 +401,32 @@ it("reports disabled system credentials and cannot save or generate even with a 
   const invoke = vi.fn(async () => ({ ...empty, credentialStorage: "disabled", state: "credentialStorageDisabled" }));
   const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
   await view.findByText("System credentials are disabled in this isolated profile.");
+  expect(view.getByRole("region", { name: "Notes cloud sync" })).toBeTruthy();
+  expect(view.getByRole("heading", { name: "Notes cloud sync" })).toBeTruthy();
+  expect(view.getByText("Sync settings are read-only here. You can still edit notes locally.")).toBeTruthy();
+  expect(view.queryByText(/not connected yet|Use Sync now/)).toBeNull();
   expect(view.container.querySelector("fieldset")?.disabled).toBe(true);
   fireEvent.submit(view.container.querySelector("form") as HTMLFormElement);
   fireEvent.click(view.getByRole("button", { name: "Create recovery code" }));
   expect(invoke).toHaveBeenCalledOnce();
+});
+
+it("waits for the host status before explaining sync and restores the isolated notice on refresh", async () => {
+  let resolve!: (value: unknown) => void;
+  const first = new Promise(done => { resolve = done; });
+  const invoke = vi.fn(async (command: string): Promise<unknown> => command === "notes_sync_task"
+    ? { runId: null, state: "idle", running: false, conflictCount: 0, retryAfterSeconds: null }
+    : { ...empty, credentialStorage: "disabled", state: "credentialStorageDisabled" }
+  ).mockReturnValueOnce(first);
+  const view = render(<NotesSyncTab getWorkspaceId={workspace} invoke={invoke} />);
+  expect(view.queryByText(/not connected yet|Use Sync now|read-only here/)).toBeNull();
+  await act(async () => { resolve({ ...empty, syncAvailable: true }); });
+  await view.findByText(/Use Sync now/);
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  await view.findByText(/read-only here/);
+  expect(view.queryByText(/not connected yet|Use Sync now/)).toBeNull();
+  expect(view.container.querySelector("fieldset")?.disabled).toBe(true);
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it("shows actual unavailable or incomplete readiness without inventing runtime sync states", async () => {

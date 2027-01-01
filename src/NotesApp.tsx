@@ -655,7 +655,7 @@ function NotesSyncPanel({ store }: { store: NotesStore }) {
         </div>
       )}
       <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
-        <NotesSyncTab isolated={isolated} invoke={store.getState().syncInvoke}
+        <NotesSyncTab showTitle={false} isolated={isolated} invoke={store.getState().syncInvoke}
           leaveGuard={store.getState().syncLeaveGuard}
           getWorkspaceId={store.getState().getWorkspaceId} getSceneId={store.getState().getSceneId} />
       </Suspense>
