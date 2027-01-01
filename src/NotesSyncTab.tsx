@@ -77,7 +77,8 @@ async function sampleSyncStatus(command: string, { request }: { request: Record<
     state: "credentialStorageDisabled", syncAvailable: false };
 }
 
-export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, isolated }: {
+export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, isolated, showTitle = true }: {
+  showTitle?: boolean;
   isolated?: boolean;
   leaveGuard?: { current: (() => Promise<boolean>) | null };
   getWorkspaceId?: () => string | undefined; getSceneId?: () => string; invoke?: Invoke;
@@ -279,10 +280,12 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   if (status) message = statusLabels[status.state];
   if (status?.syncAvailable && status.state === "configured") message = "Configuration and credentials are saved.";
   if (partial) message = status.passwordConfigured ? "Recovery key is missing." : "Cloud password is missing.";
+  const credentialsDisabled = status?.credentialStorage === "disabled" || status?.state === "credentialStorageDisabled";
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
-    <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>
-    {!unverified && <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
+    {showTitle && <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>}
+    {status && !credentialsDisabled && <p className="ui-muted">{t(status.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
     {!error?.restore && <p role="status">{t(settingsBusy ? "Loading…" : message)}</p>}
+    {credentialsDisabled && <p className="ui-muted">{t("Sync settings are read-only here. You can still edit notes locally.")}</p>}
     {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
     {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{t(error.message)}</p>}
     {review && <p className="ui-muted">{t("Save your conflict choices or close the review before changing the connection.")}</p>}

@@ -60,6 +60,7 @@ export default {
   "Import existing files under Data management.": "在「数据管理」中导入已有文件。",
   "Create a note or import files from Data management.": "新建一篇笔记，或在「数据管理」中导入文件。",
   "Local sample only": "仅使用本地样例",
+  "Sync settings are read-only here. You can still edit notes locally.": "同步设置为只读。你仍可在本机编辑笔记。",
   "This sample cannot access workspace credentials. Configure WebDAV in Studio Desktop.": "样例环境无法访问工作区凭据。请在 Studio 桌面端配置 WebDAV 云同步。",
   "Attachments, web capture and chat also require Studio Desktop.": "添加附件、采集网页和发送至对话也需要桌面端支持。",
   "Import notes": "导入笔记",

@@ -475,6 +475,10 @@ it.each([true, false])("isolates sync settings across container changes and remo
     const view = within(container);
     if (isolated) await view.findByText("System credentials are disabled in this isolated profile.");
     else await view.findByDisplayValue(workspaceId);
+    const title = view.getByRole("heading", { name: "Notes cloud sync" });
+    expect(title.tagName).toBe("H1");
+    expect(view.getByRole("region", { name: "Notes cloud sync" })).toBeTruthy();
+    if (isolated) expect(view.queryByText(/not connected yet|Use Sync now/)).toBeNull();
     return app;
   }
   const app = await open(first, "workspace-a");
