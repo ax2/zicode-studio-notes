@@ -234,7 +234,7 @@ export function CaptureForm({
             ) : (
               <>
                 {models ? <button type="button" className="ui-button ui-button--secondary ui-button--sm" disabled={summarizing}
-                  onClick={()=>models.openSettings()}>{document.documentElement.lang.startsWith("zh")?"模型设置":"Model settings"}</button> : <ModelToolPicker
+                  onClick={() => models.openSettings()}>{t("Model settings")}</button> : <ModelToolPicker
                   sceneId={store.getState().getSceneId()}
                   value={summaryModel}
                   onChange={store.getState().setSummaryModel}

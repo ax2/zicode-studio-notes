@@ -18,17 +18,18 @@ export function NoteWriting(props: Props) {
   const root = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   const current = useRef(props.markdown);
-  const [generation, reload] = useState(0);
+  const [source, replaceSource] = useState(() => ({ editor: props.editor, markdown: props.markdown }));
   const [writing, setWriting] = useState<typeof import("./WritingTools")>();
   const label = t("Visual editor");
   const { editor, locked, markdown } = props;
 
   useLayoutEffect(() => {
     latest.current = props;
-    if (current.current !== markdown) {
+    if (current.current !== markdown || source.editor !== editor) {
       // A restored draft or an attachment can replace the source externally.
       current.current = markdown;
-      reload(n => n + 1);
+      // A restore can return to the initial text after edits inside the engine.
+      replaceSource({ editor, markdown });
     }
     editor.current?.update(locked, label, t("Untitled task"));
   });
@@ -38,7 +39,7 @@ export function NoteWriting(props: Props) {
     if (!root.current) return;
     root.current.append(host);
     let live = true;
-    const initial = current.current;
+    const { editor, markdown: initial } = source;
     setWriting(undefined);
     const failed = () => { if (live) latest.current.failed(); };
     void import("./WritingTools").then(async engine => {
@@ -69,7 +70,7 @@ export function NoteWriting(props: Props) {
       editor.current = null;
       void instance?.destroy();
     };
-  }, [editor, generation]);
+  }, [source]);
 
   return <div className="notes-writing">
     {writing ? <writing.WritingToolbar editor={editor} locked={locked} /> : <p role="status">{t("Loading editor…")}</p>}

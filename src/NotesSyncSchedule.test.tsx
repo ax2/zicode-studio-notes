@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "@zicode/studio-sdk";
 import { NotesSyncTab } from "./NotesSyncTab";
+import { NotesSyncSchedule } from "./NotesSyncSchedule";
 
 const connection = { endpoint: "https://fixture.invalid/dav/", username: "sample", vaultId: "local-notes" };
 const configured = { revision: "rev", connection, credentialStorage: "system", state: "configured",
@@ -87,6 +88,29 @@ it.each(["save", "restore"])("cannot pause or turn off while a connection %s is 
     await waitFor(() => expect(button(writeButtons.paused).disabled).toBe(false));
   }
   expect(button("Refresh").disabled).toBe(false);
+});
+
+it("uses the latest scope check without restarting a pending read and retries only on request", async () => {
+  const policy = { generation: "first", mode: "enabled", intervalMinutes: 30, revision: "rev", scene: "programming" };
+  let resolve!: (value: unknown) => void;
+  const pending = new Promise(done => { resolve = done; });
+  const invoke = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(policy);
+  const onScopeChange = vi.fn(), onWritingChange = vi.fn();
+  const panel = (current: () => boolean) => <NotesSyncSchedule
+    workspaceId="workspace-a" sceneId={policy.scene} revision={policy.revision} ready settingsBusy={false}
+    {...{ current, invoke, onScopeChange, onWritingChange }} />;
+  const view = render(panel(() => true));
+  let valid = true;
+  view.rerender(panel(() => valid));
+  valid = false;
+  await act(async () => { resolve(policy); });
+  expect(view.getByRole("alert").textContent).toContain("Periodic sync status is unavailable.");
+  expect(invoke).toHaveBeenCalledOnce();
+  valid = true;
+  fireEvent.click(view.getByText("Retry"));
+  await view.findByText("Periodic sync is on.");
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(onWritingChange).not.toHaveBeenCalled();
 });
 
 it("leaves while only reading and releases a pending guard on teardown", async () => {

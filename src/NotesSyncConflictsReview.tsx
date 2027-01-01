@@ -4,14 +4,16 @@ import { ConflictVersion, conflictTitle, NotesSyncConflictVersions } from "./Not
 import type { ConflictApplied, ConflictChoice, ConflictPage, ConflictInvoke, ConflictScope } from "./notes-sync-conflict-state";
 import { useNotesSyncConflicts } from "./useNotesSyncConflicts";
 
+function focusHeading(node: HTMLHeadingElement | null) {
+  node?.focus();
+}
+
 function ConflictWarnings({ pages, selected, change }: {
   pages: ConflictPage[];
   selected: ReadonlyMap<string, ConflictChoice>;
   change: (pageIndex: number, rowIndex: number) => void;
 }) {
   const [offset, setOffset] = useState(0);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => { headingRef.current?.focus(); }, [offset]);
   const limit = 8;
   const warnings = pages.flatMap((page, pageIndex) => page.rows.flatMap((row, rowIndex) => {
     const choice = selected.get(row.id);
@@ -28,7 +30,7 @@ function ConflictWarnings({ pages, selected, change }: {
 
   const heading = t("Deleted or missing versions selected: {count}").replace("{count}", String(warnings.length));
   return <section className="notes-sync-warnings" aria-label={heading}>
-    <h4 tabIndex={-1} ref={headingRef}>{heading}</h4>
+    <h4 key={offset} tabIndex={-1} ref={focusHeading}>{heading}</h4>
     <ol start={offset + 1}>
       {warnings.slice(offset, offset + limit).map(item => <li key={item.id}>
         <strong translate="no">{item.title}</strong>
@@ -77,10 +79,11 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
   }
 
   const pickers = useRef<(HTMLSelectElement | null)[]>([]);
-  const focusRow = useRef<number | null>(null);
+  const focusRow = useRef<{ pageIndex: number; rowIndex: number } | null>(null);
   useLayoutEffect(() => {
-    if (focusRow.current !== null && !review.confirming) {
-      pickers.current[focusRow.current]?.focus();
+    const target = focusRow.current;
+    if (target && target.pageIndex === review.pageIndex && !review.confirming) {
+      pickers.current[target.rowIndex]?.focus();
       focusRow.current = null;
     }
   }, [review.confirming, review.pageIndex]);
@@ -129,7 +132,7 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
         <p>{t("Sync library ID")}: <span translate="no">{libraryId}</span></p>
         <ul>{(["local", "remote", "both"] as const).map(choice => <li key={choice}>{t(conflictChoiceLabels[choice])}: {selectedCounts[choice]}</li>)}</ul>
         <ConflictWarnings pages={review.pages} selected={review.selected} change={(pageIndex, rowIndex) => {
-          focusRow.current = rowIndex;
+          focusRow.current = { pageIndex, rowIndex };
           review.goToPage(pageIndex);
         }} />
         <p>{t("All choices will be saved together locally. Nothing is uploaded until you start another manual sync.")}</p>

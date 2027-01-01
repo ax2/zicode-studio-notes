@@ -37,7 +37,7 @@ it("compares both full versions and requires explicit local confirmation without
 });
 it("shows a disabled Chinese prompt until a conflict choice is made", async () => {
   const { view, invoke } = setup(false, "zh-CN");
-  const prompt = await view.findByRole("option", { name: "请选择处理方式" }) as HTMLOptionElement;
+  const prompt = await view.findByRole("option", { name: "选择一个选项" }) as HTMLOptionElement;
   expect(prompt.selected).toBe(true);
   expect(prompt.disabled).toBe(true);
   expect(invoke).toHaveBeenCalledOnce();
@@ -329,9 +329,11 @@ it("groups long warning lists and returns to a same-page choice without rereadin
   expect(warnings.getAllByText("Local version is deleted.")).toHaveLength(8);
   expect(warnings.queryByText("Book 8")).toBeNull();
   fireEvent.click(warnings.getByText("Next warnings"));
+  expect(document.activeElement).toBe(warnings.getByRole("heading"));
   expect(warnings.getByText("Cloud version is missing.")).toBeTruthy();
   expect(warnings.getByText("Book 8")).toBeTruthy();
   fireEvent.click(warnings.getByText("Previous warnings"));
+  expect(document.activeElement).toBe(warnings.getByRole("heading"));
   expect(warnings.getByText("Book 0")).toBeTruthy();
   fireEvent.click(warnings.getByRole("button", { name: /Change choice.*Book 5/ }));
   expect(document.activeElement).toBe(pickers[5]);

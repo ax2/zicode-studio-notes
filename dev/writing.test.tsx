@@ -29,6 +29,26 @@ it("mounts the same engine without writing, handles external replacements and re
   expect(editor.current).toBeNull();
 }, 15000);
 
+it("keeps the engine for a local echo but restores the original source after a local edit", async () => {
+  const editor = createRef<VisualEditor>();
+  const change = vi.fn();
+  const note = (markdown: string) => <NoteWriting {...{ editor, change, markdown }}
+    locked={false} failed={vi.fn()} startComposition={vi.fn()} endComposition={vi.fn()} simplified={vi.fn()} />;
+  const ui = render(note("Trip"));
+  await waitFor(() => expect(editor.current).toBeTruthy(), { timeout: 10000 });
+  const first = editor.current;
+  editor.current!.format("heading");
+  const edited = change.mock.lastCall?.[0];
+  expect(edited).toContain("## Trip");
+  ui.rerender(note(edited));
+  expect(editor.current).toBe(first);
+  ui.rerender(note("Trip"));
+  await waitFor(() => expect(ui.getByRole("textbox").textContent).toBe("Trip"));
+  expect(editor.current).not.toBe(first);
+  expect(ui.container.querySelector(".ProseMirror h2")).toBeNull();
+  expect(change).toHaveBeenCalledTimes(1);
+}, 15000);
+
 it("preserves wiki targets while reformatting their paragraph", async () => {
   const editor = createRef<VisualEditor>();
   const change = vi.fn(), failed = vi.fn();
