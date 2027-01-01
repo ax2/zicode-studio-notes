@@ -1,23 +1,17 @@
 import { t } from "@zicode/studio-sdk";
-import { textPrefix } from "../../src/note-text";
-import { stripMarkdown } from "../../src/notesLogic";
 import { importMessage } from "./messages";
 import { jexItems } from "./jex-archive";
 import { joplinDates } from "./joplin-dates";
 import { joplinTask } from "./joplin-task";
+import { taskBodySnippet } from "./joplin-task-preview";
 import { mapLinks } from "./links";
+import { sectionLinks } from "./section-links";
 import { readHtml } from "./markup";
 import { tableWarning } from "./markup-table";
 import { invalidLibrary, noNotes, noteBytes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceBook } from "./model";
 
-const joplinLink = /^:\/[\da-f]{32}$/i;
-
-function bodyPreview(content: string) {
-  // Keep readable link text, even when the label contains escaped brackets.
-  const start = textPrefix(content, 1024, "…")
-    .replace(/\[((?:\\.|[^\\[\]\r\n])*)\]\(:\/[\da-f]{32}\)/gi, "$1");
-  return textPrefix(stripMarkdown(start).replace(/\\([\\[\]*_\x60~&!>#.+|-])/g, "$1"), 120, "…");
-}
+const joplinLink = /^:\/[\da-f]{32}(?:#[\p{L}\p{N}\p{M}._%~ -]+)?$/iu;
+const linkId = (target: string) => target.slice(2, 34).toLowerCase();
 
 function readItem(text: string, id: string) {
   // Only the final contiguous property block is metadata. A note may itself
@@ -98,7 +92,7 @@ export async function readJoplin(file: File): Promise<Library> {
           const task = joplinTask(title, get);
           tasks++;
           if (task.invalid) invalidTasks++;
-          previewText = [task.summary, previewText ?? bodyPreview(item.content)].filter(Boolean).join(" · ");
+          previewText = [task.summary, previewText ?? taskBodySnippet(item.content)].filter(Boolean).join(" · ");
           item.content = task.markdown + (item.content ? "\n\n" + item.content : "");
         }
         // A title-only task still produces a readable Markdown entry.
@@ -145,10 +139,6 @@ export async function readJoplin(file: File): Promise<Library> {
       if (name) names.add(name);
       else unsupported++;
     }
-    mapLinks(content, (target, wiki) => {
-      if (!wiki && joplinLink.test(target) && !notes.has(target.slice(2).toLowerCase())) missingLinks++;
-      return undefined;
-    });
     const { createdAt, updatedAt, invalid } = joplinDates(get);
     if (invalid) invalidDates++;
     books.get(bookKey)!.notes.push({
@@ -170,10 +160,21 @@ export async function readJoplin(file: File): Promise<Library> {
   if (locked) warnings.push(warning(importMessage("Skipped {count} locked or encrypted item(s)."), locked));
   if (unsupported) warnings.push(warning(importMessage("Skipped {count} unsupported or deleted item(s)."), unsupported));
   if (orphaned) warnings.push(warning(importMessage("{count} item(s) have no matching parent and will be placed at the top level."), orphaned));
+  const notebooks = [...books.values()];
+  const section = sectionLinks(notebooks);
+  for (const { content } of notes.values()) {
+    mapLinks(content, (target, wiki) => {
+      if (!wiki && joplinLink.test(target)) {
+        const key = linkId(target);
+        if (!notes.has(key) || !section(key, target, value => value)) missingLinks++;
+      }
+      return undefined;
+    });
+  }
   if (missingLinks) warnings.push(warning(importMessage("{count} unresolved link(s) will remain as written."), missingLinks));
   return {
-    books: [...books.values()], warnings,
+    books: notebooks, warnings,
     relink: (note, destination) => mapLinks(note.content, (target, wiki) =>
-      !wiki && joplinLink.test(target) ? destination(target.slice(2).toLowerCase()) : undefined),
+      !wiki && joplinLink.test(target) ? section(linkId(target), target, destination) : undefined),
   };
 }

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getLocale, t } from "@zicode/studio-sdk";
 import { notebookPath } from "./notebook-tree";
 import type { ExternalNotesPreview, NotesState, NotesStore } from "./notesStore";
@@ -165,9 +165,7 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
   const busy = store(state => state.transferBusy);
   const error = store(state => state.error);
   const isolated = store(state => state.isolated);
-  const group = useId();
   const [target, setTarget] = useState(selection.initialTarget ?? "");
-  const [mode, setMode] = useState<"append" | "merge" | "overwrite">("append");
   const retry = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     // The confirmation button disappears on failure. Keep the recovery actions
@@ -177,13 +175,7 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
   const summary = useMemo(() => summarize(report.preview), [report.preview]);
   const destination = report.targetNotebooks?.find(book => book.id === target);
   const missing = !!target && !destination;
-  const risk = destination?.risk;
-  const updating = mode !== "append" && !!report.updates;
-  const matches = target ? risk?.sameTitle ?? 0 : report.updates?.matched ?? 0;
-  const ambiguous = updating && (target ? matches > 1 : report.updates?.ambiguous);
-  const hasRisk = !target && (summary.conflicts > 0 || report.duplicateReviewIncomplete);
-  const allowSkip = hasRisk && !report.duplicateReviewIncomplete && !report.ambiguousLinks;
-  const { commitExternalImport, cancelExternalImport, refreshExternalImport } = store.getState();
+  const { refreshExternalImport } = store.getState();
   useLayoutEffect(() => {
     // Standalone warnings and media placeholders are part of the reviewed content.
     // Refresh the preview only. The user still has to confirm the new report.
@@ -222,6 +214,45 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
           </select>
         </label>
       )}
+      {/* Keep the selector and its focus, but never carry a write choice
+          across a different destination, reviewed revision or host capability. */}
+      <ImportDecision
+        key={JSON.stringify([target, report.digest, !!report.updates, missing])}
+        store={store}
+        report={report}
+        summary={summary}
+        target={target}
+        destination={destination}
+        retry={retry}
+      />
+    </section>
+  );
+}
+
+function ImportDecision({ store, report, summary, target, destination, retry }: {
+  store: NotesStore;
+  report: ExternalNotesPreview;
+  summary: ReturnType<typeof summarize>;
+  target: string;
+  destination?: NonNullable<ExternalNotesPreview["targetNotebooks"]>[number];
+  retry: RefObject<HTMLButtonElement | null>;
+}) {
+  const busy = store(state => state.transferBusy);
+  const error = store(state => state.error);
+  const isolated = store(state => state.isolated);
+  const { commitExternalImport, cancelExternalImport, refreshExternalImport } = store.getState();
+  const description = useId();
+  const group = useId();
+  const [mode, setMode] = useState<"append" | "merge" | "overwrite">("append");
+  const missing = !!target && !destination;
+  const risk = destination?.risk;
+  const updating = mode !== "append" && !!report.updates;
+  const matches = target ? risk?.sameTitle ?? 0 : report.updates?.matched ?? 0;
+  const ambiguous = updating && (target ? matches > 1 : report.updates?.ambiguous);
+  const hasRisk = !target && (summary.conflicts > 0 || report.duplicateReviewIncomplete);
+  const allowSkip = hasRisk && !report.duplicateReviewIncomplete && !report.ambiguousLinks;
+  return (
+    <>
       {report.updates ? <fieldset className="notes-import-modes" disabled={busy}>
         <legend>{t("Import mode")}</legend>
         {(["append", "merge", "overwrite"] as const).map(value => (
@@ -231,11 +262,16 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
           </label>
         ))}
       </fieldset> : <p>{t("This host does not support merging or overwriting notes.")}</p>}
-      {!target && <ReviewList key={report.digest} summary={summary} isolated={isolated} />}
+      {!target && <ReviewList summary={summary} isolated={isolated} />}
       <footer>
         {missing ? <p className="notes-form-error" role="alert">{t("The import destination is no longer available")}</p>
         : ambiguous ? <p role="alert" className="notes-form-error">{t("Multiple destinations match. Append copies or resolve duplicate titles first.")}</p>
-        : updating ? <p role="status" className={mode === "overwrite" && matches ? "notes-review-warnings" : undefined}>
+        : updating ? <p id={description} role="status" className={mode === "overwrite" && matches ? "notes-review-warnings" : undefined}>
+          {(destination || report.sample) && <>
+            <strong>{t("Destination notebook")} {destination
+              ? <bdi translate="no">{destination.title}</bdi>
+              : t("Create a new notebook")}</strong><br />
+          </>}
           {t(mode === "merge"
             ? "Append text and combine tags in {count} same-title note(s). Add {new} new note(s)."
             : "Replace text and tags in {count} same-title note(s). Add {new} new note(s).")
@@ -259,6 +295,7 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
             {!updating && allowSkip && <button type="button" className="ui-button ui-button--secondary" disabled={busy}
               onClick={() => void commitExternalImport(undefined, "skip")}>{t("Skip conflicting notes")}</button>}
             <button type="button" className="ui-button ui-button--primary"
+              aria-describedby={updating && !ambiguous && !missing ? description : undefined}
               disabled={busy || missing || ambiguous} onClick={() => void commitExternalImport(target || undefined, updating ? mode : undefined)}>
               {t(updating ? mode === "merge" ? "Confirm merge" : "Confirm overwrite" : risk ? "Add as a copy" : hasRisk ? "Import new copies" : "Import the selected notes")}
             </button>
@@ -267,6 +304,6 @@ function Review({ store, selection }: { store: NotesStore; selection: NonNullabl
             onClick={cancelExternalImport}>{t("Cancel")}</button>
         </div>
       </footer>
-    </section>
+    </>
   );
 }

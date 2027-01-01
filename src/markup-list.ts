@@ -23,22 +23,34 @@ export function orderedList(list: Element, hidden: Hidden) {
   };
 }
 
-// Use the source structure, not the rendered text. A parent's label can
-// look just like a numbered child. Never inspect a form field's value.
-export function listStart(item: Element, hidden: Hidden, remaining = Infinity) {
-  let parent = item;
-  while (remaining-- > 0) {
-    const first = Array.from(parent.childNodes).find(node => {
-      if (node.nodeType === 1) return !hidden(node as Element);
-      return (node.nodeType === 3 || node.nodeType === 4) && node.nodeValue?.trim();
-    });
-    if (first?.nodeType !== 1) return;
-    const child = first as Element;
-    const name = child.localName.toLowerCase();
-    if (name === "ul" || name === "ol") return { nested: true };
-    if (name === "input" && child.getAttribute("type")?.toLowerCase() === "checkbox" && !item.closest("form"))
-      return { checkbox: child };
-    if (!["label", "p", "span", "div"].includes(name)) return;
-    parent = child;
+// Look for the first visible label or sublist. An input alone is not a
+// label: its state must never be applied to the first item of a child list.
+export function listStart(item: Element, hidden: Hidden, remaining = 64) {
+  let input: Element | undefined;
+  function firstContent(parent: Element, depth: number): "label" | "list" | undefined {
+    for (const node of parent.childNodes) {
+      if (node.nodeType === 3 || node.nodeType === 4) {
+        if (node.nodeValue?.trim()) return "label";
+        continue;
+      }
+      if (node.nodeType !== 1) continue;
+      const child = node as Element;
+      if (hidden(child)) continue;
+      const name = child.localName.toLowerCase();
+      if (name === "ol" || name === "ul") return "list";
+      if (name === "input") {
+        input ??= child;
+        continue;
+      }
+      if (["br", "style", "script", "template", "noscript"].includes(name)) continue;
+      if (depth <= 1 || !["label", "p", "span", "div"].includes(name)) return "label";
+      const content = firstContent(child, depth - 1);
+      if (content) return content;
+    }
   }
+
+  if (remaining <= 0) return;
+  if (firstContent(item, remaining) === "list") return { nested: true };
+  if (input?.getAttribute("type")?.toLowerCase() === "checkbox" &&
+    !input.hasAttribute("form") && !item.closest("form")) return { checkbox: input };
 }

@@ -321,7 +321,9 @@ it("groups long warning lists and returns to a same-page choice without rereadin
   }));
   const { view, invoke } = pagedReview([rows]);
   const pickers = await view.findAllByRole("combobox");
-  pickers.forEach((picker, index) => fireEvent.change(picker, { target: { value: index === 8 ? "remote" : "local" } }));
+  pickers.forEach((picker, index) => {
+    fireEvent.change(picker, { target: { value: index === 8 ? "remote" : "local" } });
+  });
   fireEvent.click(view.getByText("Review choices"));
   const warnings = within(view.getByRole("region", { name: "Deleted or missing versions selected: 9" }));
   expect(warnings.getAllByText("Local version is deleted.")).toHaveLength(8);

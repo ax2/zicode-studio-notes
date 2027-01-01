@@ -68,7 +68,9 @@ it("keeps all paths in the batch picker and moves by the selected notebook id", 
     expect(document.activeElement).toBe(move());
     expect((await gateway.get(...scope, first, note.id)).note).toEqual(note);
     fireEvent.click(move());
-    const picker = within(view.container.querySelector<HTMLElement>(".notes-batch-move")!);
+    const group = view.getByRole("group", { name: t("Move to notebook") });
+    expect(group).toBeInstanceOf(HTMLFieldSetElement);
+    const picker = within(group);
     for (const name of [suzhouPath, suzhouPath + " (3)", suzhouPath + " (2)", hangzhouPath]) {
       expect(picker.getByRole("button", { name }).title).toBe(name);
     }

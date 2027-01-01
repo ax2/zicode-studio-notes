@@ -1,4 +1,3 @@
-import { loadStudioSettings, addStudioSettingsButton } from "../sdk/standalone-settings";
 import { setupNotesApp } from "../src/notes-view";
 import { createGateway } from "./gateway";
 import { setupShellLanguage } from "./shell-language";
@@ -14,7 +13,8 @@ export function dispose() {
 }
 import.meta.hot?.dispose(dispose);
 
-export const ready = loadStudioSettings().then(studio => {
+export const ready = import("../sdk/standalone-settings").then(async ({ loadStudioSettings, addStudioSettingsButton, standaloneModels }) => {
+  const studio = await loadStudioSettings();
   if (disposed) return;
   if (studio.theme) {
     document.documentElement.dataset.theme = studio.theme;
@@ -27,7 +27,8 @@ export const ready = loadStudioSettings().then(studio => {
   document.body.dataset.activePlugin = "com.zicode.notes";
   const status = document.createElement("output");
   status.setAttribute("role", "status");
-  document.querySelector("#shell")!.appendChild(status);
+  const shell = document.querySelector("#shell")!;
+  shell.appendChild(status);
   let timer = 0;
   function clearNotice() {
     // A previous success must not stay visible beside a new import error.
@@ -37,6 +38,7 @@ export const ready = loadStudioSettings().then(studio => {
   const { view: app } = setupNotesApp({
     clearNotice,
     gateway: createGateway(native),
+    models: standaloneModels(),
     isolated: true,
     getTarget: () => ({ sceneId: "programming", workspaceId: native ? "dev-native" : "dev-memory" }),
     notify(message) {
@@ -49,8 +51,16 @@ export const ready = loadStudioSettings().then(studio => {
   });
   app.renderNavigation(document.querySelector("#directory")!);
   app.renderContent(document.querySelector("#app")!);
-  const removeSettings = addStudioSettingsButton(document.querySelector("#shell")!);
+  // The SDK reads the document language when creating its button. Remount
+  // only that control, without reloading shared settings or the editor.
+  let removeSettings = addStudioSettingsButton(shell);
+  function refreshSettingsButton() {
+    removeSettings();
+    removeSettings = addStudioSettingsButton(shell);
+  }
+  window.addEventListener("zicode:locale-changed", refreshSettingsButton);
   unmount = () => {
+    window.removeEventListener("zicode:locale-changed", refreshSettingsButton);
     removeSettings();
     stopLayout();
     stopLanguage();

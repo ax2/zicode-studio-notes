@@ -1,9 +1,9 @@
 import { t } from "@zicode/studio-sdk";
 import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { linkTitleKey, type NoteLinkChoice } from "./note-links";
-import { textPrefix } from "./note-text";
+import { linkSnippet } from "./note-link-snippet";
 import { notebookPath } from "./notebook-tree";
-import { DEFAULT_NOTE_ICON, type NoteSummary, stripMarkdown } from "./notesLogic";
+import { DEFAULT_NOTE_ICON, type NoteSummary } from "./notesLogic";
 import type { NotesStore } from "./notesStore";
 import { referenceKey } from "./shortcut-repository";
 
@@ -49,7 +49,7 @@ export function useNoteLinkSuggestions(
     const { matches, counts, byId } = results;
     return matches.slice(start, start + pageSize).map(note => {
       const duplicate = (counts.get(linkTitleKey(note.title)) ?? 0) > 1;
-      const snippet = duplicate && textPrefix(stripMarkdown(note.snippet ?? ""), 48, "…");
+      const snippet = duplicate && linkSnippet(note.snippet);
       const detail = duplicate ? [notebookPath(note.notebookId, byId), snippet].filter(Boolean).join(" · ") : "";
       return { note, detail, duplicate };
     });
@@ -124,8 +124,7 @@ export function NoteLinkSuggestions({ id, suggestions, choose }: {
         {choices.map((choice, offset) => {
           const { note, detail } = choice;
           const index = start + offset;
-          const identical = detail && choices.some(other =>
-            other.note !== note && other.note.title === note.title && other.detail === detail);
+          // Use the same position as aria-posinset, even for matches on other pages.
           return (
             <button
               key={referenceKey(note)}
@@ -143,7 +142,7 @@ export function NoteLinkSuggestions({ id, suggestions, choose }: {
               <span className="notes-link-suggestion-icon" aria-hidden="true">{note.icon || DEFAULT_NOTE_ICON}</span>
               <span translate="no">
                 {note.title}
-                {detail && <small>{detail}{identical && " · #" + (index + 1)}</small>}
+                {detail && <small>{detail}{total > 1 && " · #" + (index + 1)}</small>}
               </span>
             </button>
           );

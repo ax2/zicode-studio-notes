@@ -2,6 +2,7 @@ import { useCallback, useImperativeHandle, useLayoutEffect, useReducer, useRef, 
 import { t } from "@zicode/studio-sdk";
 import { matchesDestination, readConnection, type Connection } from "./notes-sync-connection";
 import { NotesSyncRunControl } from "./NotesSyncRunControl";
+import type { ReviewProgress } from "./NotesSyncConflictsReview";
 import { NotesSyncSchedule } from "./NotesSyncSchedule";
 import { NotesSyncHistory, type RestoreTarget } from "./NotesSyncHistory";
 
@@ -12,6 +13,12 @@ type Status = {
   state: string; syncAvailable: boolean;
 };
 type Invoke = (command: string, args: { request: Record<string, unknown> }) => Promise<unknown>;
+
+const discardChoices = {
+  closeReview: "Close the review and discard unsaved conflict choices?",
+  refresh: "Refresh settings and discard unsaved conflict choices?",
+  leave: "Leave settings and discard unsaved conflict choices?",
+};
 
 const statusLabels: Record<string, string> = {
   unconfigured: "Cloud sync is not configured.",
@@ -92,17 +99,28 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   const status = unverified ? null : baseline;
   const [connection, setConnection] = useState<Connection>({ endpoint: "", username: "", vaultId: "" });
   const [password, setPassword] = useState(""), [recovery, setRecovery] = useState("");
-  const [showRecovery, setShowRecovery] = useState(false), [busy, setBusy] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const busy = settingsBusy || scheduleBusy;
   const [replacingCode, setReplacingCode] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; restore?: boolean } | null>(null);
   const receiptAlert = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => { if (unverified) receiptAlert.current?.focus(); }, [unverified]);
+  useLayoutEffect(() => { if (unverified || error?.restore) receiptAlert.current?.focus(); }, [unverified, error]);
   const generation = useRef(0);
   const confirmingDiscard = useRef<symbol | null>(null);
+  const [review, setReview] = useState<ReviewProgress>(null);
+  const [discardFailed, setDiscardFailed] = useState(false);
+  const reportReview = useCallback((progress: ReviewProgress) => {
+    confirmingDiscard.current = null;
+    setDiscardFailed(false);
+    setReview(progress);
+  }, []);
   const resetSecrets = useCallback(() => { setPassword(""); setRecovery(""); setShowRecovery(false); setReplacingCode(false); }, []);
-  const fail = useCallback((value: unknown) => {
+  const fail = useCallback((value: unknown, restore = false) => {
     const code = String(value).replace(/^Error: /, "");
-    setError(t(Object.hasOwn(errors, code) ? errors[code] : "Could not read or save cloud sync settings."));
+    const fallback = restore ? "Could not restore the selected settings on this device." : "Could not read or save cloud sync settings.";
+    setError({ message: Object.hasOwn(errors, code) ? errors[code] : fallback, restore });
   }, []);
   const accept = useCallback((status: Status, saving = false) => {
     setStatus({ workspaceId, status });
@@ -118,19 +136,24 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     }
   }, [workspaceId, resetSecrets]);
 
+  const reportScheduleWrite = useCallback((writing: boolean) => {
+    if (writing) confirmingDiscard.current = null;
+    setScheduleBusy(writing);
+  }, []);
+
   useLayoutEffect(() => {
     const request = ++generation.current;
     resetSecrets();
     setStatus(null);
     setUnverified(false);
     setConnection({ endpoint: "", username: "", vaultId: "" });
-    setError("");
+    setError(null);
     if (!native || !workspaceId) {
-      setBusy(false);
+      setSettingsBusy(false);
       fail("notes_sync_workspace_unavailable");
       return;
     }
-    setBusy(true);
+    setSettingsBusy(true);
     void (async () => {
       try {
         const value = await native("notes_sync_settings", { request: { kind: "status", workspaceId } });
@@ -140,7 +163,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
       } finally {
         if (generation.current === request) {
           if (workspaceId !== currentWorkspace()) reload();
-          else setBusy(false);
+          else setSettingsBusy(false);
         }
       }
     })();
@@ -148,7 +171,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   }, [workspaceId, native, refresh, currentWorkspace, resetSecrets, fail, accept]);
 
   async function action(kind: "save" | "newRecoveryCode" | "restore", target?: RestoreTarget) {
-    if (busy || !native || !status || status.credentialStorage === "disabled") return;
+    if (busy || review || !native || !status || status.credentialStorage === "disabled") return;
     if (kind === "save" && replacingCode) return;
     if (kind === "restore" && (dirty || !target || !status.revision)) return;
     if (!workspaceId || workspaceId !== currentWorkspace()) { reload(); return; }
@@ -162,7 +185,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
       setReplacingCode(false);
     }
     const request = ++generation.current;
-    setBusy(true); setError("");
+    setSettingsBusy(true); setError(null);
     try {
       const settings = { expectedRevision: status.revision, connection: { ...connection }, password: password || null, recoveryCode: recovery || null };
       const value = await native("notes_sync_settings", { request: { kind, workspaceId, ...(kind === "save" ? { settings } : {}), ...(target ? { revision: target.revision, expectedRevision: status.revision } : {}) } });
@@ -176,7 +199,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
         else {
           setShowRecovery(false);
           setUnverified(true);
-          setError(t("Could not verify the saved sync destination. Refresh settings before continuing."));
+          setError({ message: "Could not verify the saved sync destination. Refresh settings before continuing." });
         }
       } else {
         const code = (value as { recoveryCode?: unknown } | null)?.recoveryCode;
@@ -185,38 +208,47 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
         setRecovery(code);
       }
     } catch (error) {
-      if (generation.current === request && workspaceId === currentWorkspace()) fail(error);
+      if (generation.current === request && workspaceId === currentWorkspace()) fail(error, kind === "restore");
     } finally {
       if (generation.current === request) {
         if (workspaceId !== currentWorkspace()) reload();
-        else setBusy(false);
+        else setSettingsBusy(false);
       }
     }
   }
 
   const disabled = busy || !baseline || baseline.credentialStorage === "disabled";
   const dirty = baseline && (password || recovery || (["endpoint", "username", "vaultId"] as const).some(key => connection[key] !== baseline.connection[key]));
-  async function confirmDiscard(reason: "leave" | "refresh") {
-    if (busy || confirmingDiscard.current !== null) return false;
+  async function confirmDiscard(reason: keyof typeof discardChoices) {
+    if (busy || review === "applying" || confirmingDiscard.current !== null) return false;
     if (reason === "refresh") setReplacingCode(false);
     if (workspaceId !== currentWorkspace()) return reason === "refresh";
-    if (!dirty) return true;
+    if (!dirty && !review) return true;
 
     // A late answer must not discard edits or finish a newer prompt.
     const request = Symbol();
     confirmingDiscard.current = request;
     try {
-      const discard = await window.confirm(reason === "leave"
-        ? t("Leave cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded.")
-        : t("Refresh cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded."));
+      const message = review ? discardChoices[reason] : reason === "leave"
+        ? "Leave cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded."
+        : "Refresh cloud sync settings? Unsaved settings and any newly generated recovery code will be discarded.";
+      const discard = await window.confirm(t(message));
       if (confirmingDiscard.current !== request) return false;
+      if (review) {
+        setDiscardFailed(false);
+        return scopeCurrent() && discard === true;
+      }
       return workspaceId !== currentWorkspace() ? reason === "refresh" : discard === true;
     } catch {
       if (confirmingDiscard.current !== request) return false;
+      if (review) {
+        setDiscardFailed(true);
+        return false;
+      }
       if (workspaceId !== currentWorkspace()) return reason === "refresh";
-      setError(reason === "leave"
-        ? t("Could not confirm leaving. Your unsaved settings are kept.")
-        : t("Could not confirm the refresh. Your unsaved settings are kept."));
+      setError({ message: reason === "leave"
+        ? "Could not confirm leaving. Your unsaved settings are kept."
+        : "Could not confirm the refresh. Your unsaved settings are kept." });
       return false;
     } finally {
       if (confirmingDiscard.current === request) confirmingDiscard.current = null;
@@ -228,7 +260,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   }
 
   // A clean form, including the initial status read, can close synchronously.
-  useImperativeHandle(dirty || (busy && baseline) ? leaveGuard : null, () => () => confirmDiscard("leave"));
+  useImperativeHandle(dirty || review || (busy && baseline) ? leaveGuard : null, () => () => confirmDiscard("leave"));
 
   const scene = getSceneId?.() || "programming";
   useLayoutEffect(() => {
@@ -247,11 +279,12 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   return <section className="settings-section notes-sync-tab" aria-label={t("Notes cloud sync")}>
     <h2 className="settings-section-title">{t("Notes cloud sync")}</h2>
     {!unverified && <p className="ui-muted">{t(status?.syncAvailable ? "Saving settings never starts sync. Use Sync now to review the destination and sync saved notes." : "Saving these settings does not connect to WebDAV or upload notes. The sync task is not connected yet.")}</p>}
-    <p role="status">{t(busy ? "Loading…" : message)}</p>
+    {!error?.restore && <p role="status">{t(settingsBusy ? "Loading…" : message)}</p>}
     {dirty && !unverified && <p className="ui-muted">{t("Cloud sync settings have unsaved changes.")}</p>}
-    {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{error}</p>}
+    {error && <p role="alert" tabIndex={-1} ref={receiptAlert}>{t(error.message)}</p>}
+    {review && <p className="ui-muted">{t("Save your conflict choices or close the review before changing the connection.")}</p>}
     <form onSubmit={event => { event.preventDefault(); void action("save"); }}>
-      <fieldset disabled={disabled} onChange={() => {
+      <fieldset disabled={disabled || Boolean(review)} onChange={() => {
         confirmingDiscard.current = null;
         setReplacingCode(false);
       }}>
@@ -283,16 +316,18 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
         <button type="submit" className="ui-button ui-button--primary" disabled={unverified || replacingCode}>{t("Save cloud sync settings")}</button>
       </fieldset>
     </form>
-    <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => void refreshSettings()}>{t("Refresh")}</button>
+    <button type="button" className="ui-button ui-button--secondary" disabled={busy || review === "applying"} onClick={() => void refreshSettings()}>{t("Refresh")}</button>
     {status?.revision && workspaceId && native && <NotesSyncHistory key={status.revision} workspace={workspaceId}
-      current={status.connection} invoke={native} disabled={disabled || Boolean(dirty)}
-      restore={target => void action("restore", target)} />}
+      current={status.connection} invoke={native} disabled={disabled || Boolean(dirty || review)}
+      restore={target => action("restore", target)} />}
     {status?.syncAvailable && <NotesSyncRunControl workspaceId={workspaceId} sceneId={scene} revision={status.revision} connection={status.connection}
+      reviewGuard={{ report: reportReview, confirmClose: () => confirmDiscard("closeReview"), failed: discardFailed }}
       ready={status.state === "configured" && !disabled && !dirty} getWorkspaceId={currentWorkspace} getSceneId={getSceneId} onRefreshSettings={refreshScope} invoke={native} />}
     {status?.syncAvailable && status.revision && workspaceId && native && <NotesSyncSchedule
       key={JSON.stringify([workspaceId, scene, status.revision])}
       workspaceId={workspaceId} sceneId={scene} revision={status.revision}
       ready={status.state === "configured" && !disabled && !dirty} invoke={native}
+      settingsBusy={settingsBusy} onWritingChange={reportScheduleWrite}
       current={scopeCurrent} onScopeChange={refreshScope} />}
   </section>;
 }

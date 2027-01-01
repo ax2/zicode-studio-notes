@@ -32,6 +32,12 @@ export const noteBytes = maxNoteBytes;
 export const snapshotBytes = 4 * noteBytes;
 export const maxItems = 4096;
 
+// Folder path components and decoded fragments must not contain C0 controls.
+export function hasControl(value: string) {
+  for (let i = 0; i < value.length; i++) if (value.charCodeAt(i) < 32) return true;
+  return false;
+}
+
 export function invalidLibrary(): never {
   throw new Error(t("The library is damaged or has an invalid notebook structure."));
 }

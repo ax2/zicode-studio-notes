@@ -198,6 +198,28 @@ describe("notes logic", () => {
       vi.useRealTimers();
     }
   });
+  it("confirms the current alias and excerpt before requesting a summary, never falling back", async () => {
+    const effective = {provider:"fixture",modelId:"sample",alias:"Writer",name:"Writer",fingerprint:"v1",supportsImages:false};
+    const request = vi.fn(async () => ({model:effective,text:"short",inherited:true,usage:{}}));
+    const summarize = vi.fn();
+    const store = createNotesStore({
+      gateway:gatewayStub({summarize}),
+      getTarget:()=>({sceneId:"programming",workspaceId:"isolated"}),
+      models:{openSettings:vi.fn(),select:vi.fn(),request,
+        load:async()=>({revision:"r",effective,selection:null,models:[effective]})}
+    });
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal("confirm",confirm);
+    expect(await store.getState().summarizeText("quoted")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    expect(await store.getState().summarizeText("quoted")).toBe("short");
+    expect(confirm.mock.calls[1][0]).toContain("Writer");
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({confirmed:true,revision:"r",fingerprint:"v1",prompt:expect.stringContaining("quoted")}));
+    await expect(store.getState().summarizeText("a".repeat(4001))).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(summarize).not.toHaveBeenCalled();
+    store.getState().destroy();
+  });
   it("does not send article text without a model choice for the current scene", async () => {
     const summarize = vi.fn();
     const store = storeWithGateway({ summarize });

@@ -1,6 +1,7 @@
 import { textPrefix } from "../../src/note-text";
 import { importMessage } from "./messages";
 import { codeParts, markdownCode, proseParts } from "../../src/markup-code";
+import { heading, quoteParagraphs, wrapInline } from "../../src/markup-format";
 import { hidden, listItem, orderedList } from "./markup-list";
 import { MarkupTable } from "./markup-table";
 import { tooLarge } from "./model";
@@ -32,35 +33,6 @@ function literal(value: string, inTable = false) {
     .replace(/^(\s*\d*)\.(?=\s|$)/, "$1\\.");
   // MarkupTable escapes pipes when it knows the cell boundaries.
   return inTable ? text.replaceAll("<br>", "\\<br>") : text.replaceAll("|", "\\|");
-}
-
-// Keep word separators outside the Markdown delimiters, including nested spans.
-function wrapInline(value: string, open: string, close = open) {
-  const text = value.trim();
-  return text ? value.replace(text, () => open + text + close) : value;
-}
-
-// The reader handles inline Markdown inside a quote. Keep generated block
-// syntax at the top level so code stays copyable and tables stay navigable.
-function quoteParagraphs(text: string) {
-  const lines = text.split("\n");
-  let fence = "", previous = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (fence) {
-      if (line === fence) fence = "";
-      continue;
-    }
-    if (/^\x60{3,}$/.test(line)) {
-      fence = line;
-      continue;
-    }
-    if (!line || /^(?:\||#{1,6} |[-+] |\d+\. )/.test(line)) continue;
-    if (previous >= 0 && previous === i - 2 && !lines[i - 1]) lines[i - 1] = ">";
-    lines[i] = "> " + line;
-    previous = i;
-  }
-  return lines.join("\n");
 }
 
 // Fold paragraph spacing only where siblings meet. Their interior may
@@ -167,11 +139,14 @@ export function convertMarkup(root: DocumentFragment | Element, localNoteLink?: 
     if (name === "a") {
       const raw = element.getAttribute("href")?.trim() ?? "";
       const href = localNoteLink?.test(raw) ? raw : link(raw);
-      if (href) return wrapInline(body, "[", "](" + (tableDepth ? href.replaceAll("|", "%7C") : href) + ")");
+      if (href) {
+        const linked = wrapInline(body, "[", "](" + (tableDepth ? href.replaceAll("|", "%7C") : href) + ")");
+        if (linked !== body) return linked;
+      }
       if (element.hasAttribute("href")) unsupportedLinks++;
       return body;
     }
-    if (/^h[1-6]$/.test(name)) return "\n\n" + "#".repeat(Number(name[1])) + " " + text + "\n\n";
+    if (/^h[1-6]$/.test(name)) return "\n\n" + heading(text, Number(name[1])) + "\n\n";
     if (name === "b" || name === "strong") return wrapInline(body, "**");
     if (name === "i" || name === "em") return wrapInline(body, "*");
     if (name === "blockquote" && !tableDepth) return "\n\n" + quoteParagraphs(text) + "\n\n";

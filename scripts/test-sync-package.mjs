@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join, resolve } from "node:path";
 
 const { files } = JSON.parse(readFileSync("dist/studio-notes.json", "utf8"));
-const suites = ["Tab", "History", "RunControl", "ConflictsReview"].map(name => "src/NotesSync" + name + ".test.tsx");
+const suites = ["Tab", "History", "RunControl", "ConflictsReview", "Leave"].map(name => "src/NotesSync" + name + ".test.tsx");
 for (const file of [...suites, "notes-app.css", "zh-CN.js"]) {
   if (!files[file]) throw Error("Missing sync source package file: " + file);
 }

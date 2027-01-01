@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { findActiveOutlineId, type OutlineEntry } from "./note-outline";
 import { fitOutlineList, moveOutlineFocus, revealOutlineItem } from "./outline-list";
@@ -26,29 +26,40 @@ export function NotePreviewOutline({
     onToggle();
   }
 
-  function jump(id: string) {
-    const heading = headings.current.get(id);
-    const list = outlineListRef.current;
-    if (!heading || !list) return;
-    const host = list.closest<HTMLElement>(".plugin-main-view");
+  const rememberHeading = useCallback((heading: HTMLElement) => {
+    const id = heading.id;
+    const host = heading.closest<HTMLElement>(".plugin-main-view");
     if (host) {
       const margin = Number.parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
       const top = host.scrollTop + heading.getBoundingClientRect().top - host.getBoundingClientRect().top;
       const offset = Math.max(0, Math.min(top - margin, host.scrollHeight - host.clientHeight));
       destination.current = { id, offset, distance: Math.abs(host.scrollTop - offset) };
     }
-    if (getComputedStyle(list).position === "absolute") dismiss();
     setActiveOutlineId(id);
+  }, []);
+
+  function jump(id: string) {
+    const heading = headings.current.get(id);
+    const list = outlineListRef.current;
+    if (!heading || !list) return;
+    rememberHeading(heading);
+    if (getComputedStyle(list).position === "absolute") dismiss();
     heading.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     destination.current = null;
     const list = outlineListRef.current;
     const article = articleRef.current;
     if (!list || !article) return;
     const targets = new Map(Array.from(article.querySelectorAll<HTMLElement>("h1, h2, h3"), node => [node.id, node]));
     headings.current = targets;
+    // Links focus the heading in the article. Keep its outline entry active
+    // even if the last few sections cannot reach the reading line.
+    const onFocus = ({ target }: FocusEvent) => {
+      if (target instanceof HTMLElement && targets.get(target.id) === target) rememberHeading(target);
+    };
+    article.addEventListener("focusin", onFocus);
     let frame = 0;
     const updateActive = () => {
       frame = 0;
@@ -89,11 +100,12 @@ export function NotePreviewOutline({
     return () => {
       observer?.disconnect();
       document.removeEventListener("scroll", onPaneScroll, true);
+      article.removeEventListener("focusin", onFocus);
       targets.clear();
       window.removeEventListener("resize", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [articleRef, entries]);
+  }, [articleRef, entries, rememberHeading]);
 
   useLayoutEffect(() => {
     const list = outlineListRef.current;

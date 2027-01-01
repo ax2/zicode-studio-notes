@@ -142,14 +142,5 @@ export function createEditorNavigation({
       if (expand !== undefined) get().toggleNotebookExpanded(id, expand);
       set({ selectedNotebookId: id, selectedTag: null, sourceOnly: false, mode: "library" });
     },
-    async startCapture(destinationNotebookId?: string) {
-      if (!(await get().canDeactivate())) return;
-      const { selectedNotebookId, snapshot } = get();
-      const notebookId = destinationNotebookId ?? selectedNotebookId ?? snapshot.notebooks[0]?.id;
-      set({
-        mode: notebookId ? "capture" : "new-notebook",
-        selectedNotebookId: notebookId ?? null,
-      });
-    },
   };
 }

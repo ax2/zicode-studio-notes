@@ -1,3 +1,9 @@
+// A title can contain a single bracket or backtick. Consume complete links
+// before scanning the rest of the line, including a later, unfinished opener.
+export function wikiTokens() {
+  return /\\.|\x60+|\[\[((?:[^[\]\r\n]|\[(?!\[))+)\]\]|\[/g;
+}
+
 // Wiki titles and aliases are literal text, even when converted to ordinary
 // Markdown links for the reader, a completion or a folder import.
 export function wikiLabel(value: string) {

@@ -1,5 +1,5 @@
 import { notifyNotesSyncLocalChange, watchNotesSyncLocalChanges } from "@zicode/studio-sdk";
-import { NotesSyncConflictsReview } from "./NotesSyncConflictsReview";
+import { NotesSyncConflictsReview, type ConflictReviewGuard } from "./NotesSyncConflictsReview";
 import type { ConflictApplied } from "./notes-sync-conflict-state";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
@@ -28,7 +28,8 @@ function useRetrySeconds(deadline: number | undefined) {
   return deadlineMs === undefined ? undefined : Math.max(0, Math.ceil((deadlineMs - now) / 1000));
 }
 
-export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision, connection, ready, getWorkspaceId, getSceneId, onRefreshSettings, invoke }: {
+export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision, connection, ready, getWorkspaceId, getSceneId, onRefreshSettings, invoke, reviewGuard }: {
+  reviewGuard?: ConflictReviewGuard;
   workspaceId?: string; sceneId?: string; revision: string | null; connection: SavedSyncConnection; ready: boolean;
   getWorkspaceId?: () => string | undefined; getSceneId?: () => string;
   onRefreshSettings?: () => void | Promise<void>; invoke?: Invoke;
@@ -204,7 +205,7 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
           setConfirmation(null);
           setOpenReview(reviewKey);
         }}>{t("Resolve sync conflicts")}</button>
-      {reviewing && <NotesSyncConflictsReview key={reviewKey}
+      {reviewing && <NotesSyncConflictsReview key={reviewKey} guard={reviewGuard}
         scope={reviewScope} enabled={ready} statusAvailable={reviewAvailable} expectedTotal={status?.conflictCount}
         current={current} invoke={native} libraryId={connection.vaultId}
         onClose={() => setOpenReview(null)} onApplied={result => {
