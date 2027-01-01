@@ -1,4 +1,4 @@
-import { t } from "@zicode/studio-sdk";
+import { getLocale, setLocale, t } from "@zicode/studio-sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createNotesStore } from "../src/notesStore";
 import { createGateway } from "./gateway";
@@ -30,6 +30,38 @@ async function open(isolated: boolean) {
   const note = store.getState().selectedNote!;
   return { state: store.getState, notify, gateway, note };
 }
+
+it.each([
+  ["zh-CN", "en", "模型设置", "将以下内容发送给模型生成摘要？", "网页内容过长，请选取较短的正文后再生成摘要。"],
+  ["en", "zh-CN", "Model settings", "Send this content to the model for a summary?", "This page is too long. Select a shorter excerpt before requesting a summary."],
+])("uses the %s Studio locale for capture consent even when the shell differs", async (locale, shell, settings, warning, tooLong) => {
+  const original = getLocale(), lang = document.documentElement.lang;
+  const effective = { provider: "fixture", modelId: "sample", alias: "Writer", name: "Writer", fingerprint: "a", supportsImages: false };
+  const request = vi.fn();
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  const store = createNotesStore({
+    gateway: createGateway(false), getTarget: () => ({ sceneId, workspaceId }),
+    models: { openSettings: vi.fn(), select: vi.fn(), request,
+      load: async () => ({ revision: "r", effective, selection: null, models: [effective] }) },
+  });
+  try {
+    setLocale(locale);
+    document.documentElement.lang = shell;
+    expect(t("Model settings")).toBe(settings);
+    await expect(store.getState().summarizeText("Sample excerpt")).resolves.toBeNull();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(warning + "\nWriter · fixture / sample\n\n"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Sample excerpt"));
+    await expect(store.getState().summarizeText("a".repeat(4001))).rejects.toThrow(tooLong);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    store.getState().destroy();
+    setLocale(original);
+    document.documentElement.lang = lang;
+  }
+});
 
 it("rejects a stale capture request without leaving an isolated draft or forcing a save", async () => {
   const { state, note, notify, gateway } = await open(true);

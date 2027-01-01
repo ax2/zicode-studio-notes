@@ -103,18 +103,18 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
     readStatus,
   ), [busy, current, readStatus, workspaceId]);
   // Once the destination changes, returning to the old values cannot revive consent.
+  const matchesConfirmation = confirmation !== null && confirmation.workspaceId === workspaceId && confirmation.sceneId === sceneId
+    && confirmation.revision === revision && confirmation.endpoint === connection.endpoint
+    && confirmation.username === connection.username && confirmation.vaultId === connection.vaultId;
   useLayoutEffect(() => {
-    setConfirmation(null);
-  }, [ready, workspaceId, sceneId, revision, connection.endpoint, connection.username, connection.vaultId]);
+    if (!ready || !matchesConfirmation) setConfirmation(null);
+  }, [ready, matchesConfirmation]);
   useEffect(() => {
     if (!status?.running || busy || error) return;
     const timer = setTimeout(() => { void readStatus(); }, 750);
     return () => clearTimeout(timer);
   }, [status, busy, error, readStatus]);
 
-  const matchesConfirmation = () => confirmation && confirmation.workspaceId === workspaceId && confirmation.sceneId === sceneId
-    && confirmation.revision === revision && confirmation.endpoint === connection.endpoint
-    && confirmation.username === connection.username && confirmation.vaultId === connection.vaultId;
   const staleRetry = status?.state === "rateLimited" && status.retryRevision !== undefined && status.retryRevision !== revision;
   const currentState = staleRetry ? "idle" : status?.state;
   const retrySeconds = useRetrySeconds(currentState === "rateLimited" ? status?.retryAtUnixSeconds : undefined);
@@ -130,7 +130,7 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
       setConfirmation(null); setError(t("Workspace or scene changed. Refresh cloud sync settings.")); return;
     }
     if (busy === "start" || busy === "cancel") return;
-    if (kind === "start" && (!startAllowed || !matchesConfirmation())) return;
+    if (kind === "start" && (!startAllowed || !matchesConfirmation)) return;
     if (kind === "cancel" && !cancelAllowed) return;
     const epoch = generation.current, version = ++requestVersion.current;
     const isCurrent = () => generation.current === epoch && version === requestVersion.current && current();
@@ -213,7 +213,7 @@ export function NotesSyncRunControl({ workspaceId, sceneId: panelScene, revision
           setLocalProof(result);
         }} />}
     </>}
-    {confirmation && ready && matchesConfirmation() && !status?.running && !retryBlocked && <div className="ui-panel">
+    {ready && matchesConfirmation && !status?.running && !retryBlocked && <div className="ui-panel">
       <p>{t("Sync saved notes with this WebDAV destination?")}</p>
       <dl><dt>{t("WebDAV address")}</dt><dd translate="no">{connection.endpoint}</dd>
         <dt>{t("WebDAV username")}</dt><dd translate="no">{connection.username}</dd>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 
 type Mode = "off" | "paused" | "enabled";
@@ -33,7 +33,7 @@ export function NotesSyncSchedule({
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const generation = useRef(0);
-  const [attempt, setAttempt] = useState(0);
+  const checkScope = useRef(current);
   // A read may be abandoned. Only a write holds the settings leave guard,
   // and only for the lifetime of this workspace, scene and revision.
   useLayoutEffect(() => {
@@ -42,9 +42,11 @@ export function NotesSyncSchedule({
     return () => onWritingChange(false);
   }, [pending, onWritingChange]);
   useLayoutEffect(() => {
+    // A host rerender can replace the getter during a pending read or write.
+    checkScope.current = current;
     if (!current()) onScopeChange();
   });
-  useEffect(() => {
+  const readSchedule = useCallback(() => {
     const request = ++generation.current;
     setPending("read");
     setError("");
@@ -54,7 +56,7 @@ export function NotesSyncSchedule({
       try {
         const value = await invoke("notes_sync_settings", { request: { kind: "scheduleStatus", workspaceId, sceneId } });
         if (request !== generation.current) return;
-        if (!current()) throw Error();
+        if (!checkScope.current()) throw Error();
         // Only an explicit null means no policy has been granted.
         const saved = value === null ? null : readPolicy(value, sceneId, revision);
         setPolicy(saved);
@@ -65,8 +67,11 @@ export function NotesSyncSchedule({
         if (request === generation.current) setPending(null);
       }
     })();
+  }, [workspaceId, sceneId, revision, invoke]);
+  useEffect(() => {
+    readSchedule();
     return () => { generation.current++; };
-  }, [workspaceId, sceneId, revision, invoke, attempt]);
+  }, [readSchedule]);
   useEffect(() => { if (!ready) setConfirm(false); }, [ready]);
 
   async function change(mode: Mode) {
@@ -81,7 +86,7 @@ export function NotesSyncSchedule({
       const value = await invoke("notes_sync_settings", { request: { kind: "setSchedule", workspaceId, sceneId, change } });
       if (request !== generation.current) return;
       const saved = readPolicy(value, sceneId, revision);
-      if (!current() || saved.mode !== mode || saved.intervalMinutes !== change.intervalMinutes) throw Error();
+      if (!checkScope.current() || saved.mode !== mode || saved.intervalMinutes !== change.intervalMinutes) throw Error();
       setPolicy(saved);
       setMinutes(saved.intervalMinutes);
     } catch (reason) {
@@ -100,7 +105,7 @@ export function NotesSyncSchedule({
     <h3 className="settings-section-title">{t("Periodic sync")}</h3>
     {pending ? <p role="status">{t(pending === "write" ? "Updating periodic sync. Wait before leaving or refreshing." : "Loading…")}</p> : error ? <>
       <p role="alert">{t(error)}</p>
-      <button type="button" className="ui-button ui-button--secondary" onClick={() => setAttempt(n => n + 1)}>{t("Retry")}</button>
+      <button type="button" className="ui-button ui-button--secondary" onClick={readSchedule}>{t("Retry")}</button>
     </> : <>
       <p role="status">{enabled ? t("Periodic sync is on.") : policy?.mode === "paused" ? t("Periodic sync is paused.") : t("Periodic sync is off.")}</p>
       <p className="ui-muted">{t("While this workspace is open, Studio periodically downloads and uploads saved notes. Sync manually once before enabling.")}</p>

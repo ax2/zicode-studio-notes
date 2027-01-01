@@ -93,9 +93,9 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   // a different workspace should reload the connection and clear its draft.
   const [, refreshScope] = useReducer((count: number) => count + 1, 0);
   const [refresh, reload] = useReducer((count: number) => count + 1, 0);
-  const [loaded, setStatus] = useState<{ workspaceId?: string; status: Status } | null>(null);
+  const [loaded, setStatus] = useState<{ workspaceId?: string; refresh: number; status: Status } | null>(null);
   const [unverified, setUnverified] = useState(false);
-  const baseline = loaded && loaded.workspaceId === workspaceId ? loaded.status : null;
+  const baseline = loaded && loaded.workspaceId === workspaceId && loaded.refresh === refresh ? loaded.status : null;
   const status = unverified ? null : baseline;
   const [connection, setConnection] = useState<Connection>({ endpoint: "", username: "", vaultId: "" });
   const [password, setPassword] = useState(""), [recovery, setRecovery] = useState("");
@@ -123,7 +123,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
     setError({ message: Object.hasOwn(errors, code) ? errors[code] : fallback, restore });
   }, []);
   const accept = useCallback((status: Status, saving = false) => {
-    setStatus({ workspaceId, status });
+    setStatus({ workspaceId, refresh, status });
     setConnection(status.connection);
     if (!saving || status.state === "configured") return resetSecrets();
     // A saved connection revision alone does not confirm either credential.
@@ -134,7 +134,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
       if (status.passwordConfigured) setPassword("");
       if (status.keyConfigured) setRecovery("");
     }
-  }, [workspaceId, resetSecrets]);
+  }, [workspaceId, refresh, resetSecrets]);
 
   const reportScheduleWrite = useCallback((writing: boolean) => {
     if (writing) confirmingDiscard.current = null;
@@ -168,7 +168,7 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
       }
     })();
     return () => { generation.current++; confirmingDiscard.current = null; };
-  }, [workspaceId, native, refresh, currentWorkspace, resetSecrets, fail, accept]);
+  }, [workspaceId, native, currentWorkspace, resetSecrets, fail, accept]);
 
   async function action(kind: "save" | "newRecoveryCode" | "restore", target?: RestoreTarget) {
     if (busy || review || !native || !status || status.credentialStorage === "disabled") return;
@@ -263,7 +263,10 @@ export function NotesSyncTab({ getWorkspaceId, getSceneId, invoke, leaveGuard, i
   useImperativeHandle(dirty || review || (busy && baseline) ? leaveGuard : null, () => () => confirmDiscard("leave"));
 
   const scene = getSceneId?.() || "programming";
+  const previousScene = useRef(scene);
   useLayoutEffect(() => {
+    if (scene === previousScene.current) return;
+    previousScene.current = scene;
     // Keep the workspace draft, but require a fresh reveal or confirmation.
     setShowRecovery(false);
     setReplacingCode(false);
