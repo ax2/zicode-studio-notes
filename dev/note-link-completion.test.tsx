@@ -8,7 +8,7 @@ import { createGateway } from "./gateway";
 afterEach(cleanup);
 
 const scope = ["programming", "link-completion"] as const;
-async function setup(extraTitle = "早班|会议", copies = 0) {
+async function setup(extraTitle = "早班|会议", copies = 0, checkpoint = (n: number) => "检查点 " + String(n).padStart(2, "0")) {
   const gateway = createGateway(false);
   const createBook = async (title: string, parentId?: string) =>
     (await gateway.createNotebook(...scope, { title, parentId })).notebook.id;
@@ -23,7 +23,7 @@ async function setup(extraTitle = "早班|会议", copies = 0) {
   await add(local, "早班", "南门出发");
   const same = await add(away, "安排", "明天");
   const many: Note[] = [];
-  for (let n = 1; n <= copies; n++) many.push(await add(local, "夜巡记录", "检查点 " + String(n).padStart(2, "0")));
+  for (let n = 1; n <= copies; n++) many.push(await add(local, "夜巡记录", checkpoint(n)));
   const source = await add(local, "安排", "今天");
   const store = createNotesStore({
     gateway, isolated: true, getTarget: () => ({ sceneId: scope[0], workspaceId: scope[1] }),
@@ -135,6 +135,69 @@ it.each(["Enter", "Tab", "click"])("reaches a later page of same-title links wit
     expect(editor.value).toBe("见[夜巡记录](zicode-note://" + selected.notebookId + "/" + selected.id + ")，带灯。");
     await waitFor(() => expect(editor.selectionStart).toBe(editor.value.length - 4));
     await follow(selected);
+  } finally {
+    store.getState().destroy();
+  }
+});
+
+it.each(["Enter", "Tab", "click"])("shows code in same-title previews before choosing by %s", async action => {
+  const tick = "\x60";
+  const fence = tick.repeat(3);
+  const examples = [
+    fence + "text\ngate_west_02\n" + fence + "\n凭票进站",
+    "换乘 " + tick + "line_a_01" + tick + " 进站",
+    "换乘 " + tick + "linea01" + tick + " 进站",
+    "换乘 line_b_03 进站",
+    "~~~js\n**raw** + _raw_\n~~~",
+    "- **请到** [站台](https://example.invalid/line) 等候",
+    "<img src=x onerror=alert(1)>",
+    "🚉".repeat(23) + "👋🏾等候",
+  ];
+  const { store, choices, type, key, follow, many, editor } = await setup(undefined, examples.length, n => examples[n - 1]);
+  try {
+    type("去[[夜巡", "|入口]]。");
+    const rows = choices();
+    const labels = rows.map(row => row.querySelector("small")?.textContent);
+    for (const snippet of ["gate_west_02 凭票进站", "换乘 line_a_01 进站", "换乘 linea01 进站", "换乘 line_b_03 进站",
+        "**raw** + _raw_", "请到 站台 等候", "🚉".repeat(23) + "…"]) {
+      expect(labels.filter(label => label?.includes(snippet))).toHaveLength(1);
+    }
+    expect(labels.join(" ")).not.toMatch(/https:|�|👋/);
+    expect(rows.some(row => row.querySelector("img, a"))).toBe(false);
+    const index = labels.findIndex(label => label?.includes("gate_west_02"));
+    if (action === "click") fireEvent.click(rows[index]);
+    else {
+      for (let i = 0; i < index; i++) key("ArrowDown");
+      key(action);
+    }
+    expect(editor.value).toMatch(/^去\[入口\]\(zicode-note:.*\)。$/);
+    await follow(many[0], "入口");
+  } finally {
+    store.getState().destroy();
+  }
+});
+
+it("distinguishes matching descriptions split across pages using positions in the current results", async () => {
+  const text = "同一份行前提醒";
+  const { type, choices, store, key, editor, follow, many } = await setup(undefined, 11, n =>
+    n === 11 || n === 3 ? text : "路线 " + n);
+  try {
+    type("查阅[[夜巡");
+    const firstPage = choices();
+    expect(firstPage).toHaveLength(8);
+    expect(firstPage[0].textContent).toContain(text + " · #1");
+    key("PageDown");
+    const secondPage = choices();
+    expect(secondPage).toHaveLength(3);
+    expect(secondPage[0].textContent).toContain(text + " · #9");
+    expect(secondPage[0].getAttribute("aria-posinset")).toBe("9");
+    expect(editor.getAttribute("aria-activedescendant")).toBe(secondPage[0].id);
+    expect(document.activeElement).toBe(editor);
+    key("PageUp");
+    expect(choices()[0].textContent).toBe(firstPage[0].textContent);
+    key("PageDown");
+    key("Tab");
+    await follow(many[2]);
   } finally {
     store.getState().destroy();
   }

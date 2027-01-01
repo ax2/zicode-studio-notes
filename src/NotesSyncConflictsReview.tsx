@@ -50,11 +50,32 @@ function ConflictWarnings({ pages, selected, change }: {
 }
 
 export const conflictChoiceLabels: Record<ConflictChoice, string> = { local: "Keep local", remote: "Keep cloud", both: "Keep both" };
-export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = true, expectedTotal, current, invoke, libraryId, onApplied, onClose }: {
+export type ReviewProgress = "pending" | "applying" | null;
+export interface ConflictReviewGuard {
+  report: (progress: ReviewProgress) => void;
+  confirmClose: () => Promise<boolean>;
+  failed: boolean;
+}
+
+export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = true, expectedTotal, current, invoke, libraryId, onApplied, onClose, guard }: {
+  guard?: ConflictReviewGuard;
   scope: ConflictScope; enabled: boolean; statusAvailable?: boolean; expectedTotal?: number; current: () => boolean; invoke: ConflictInvoke; libraryId: string;
   onApplied: (result: ConflictApplied) => void; onClose: () => void;
 }) {
   const review = useNotesSyncConflicts(scope, enabled && statusAvailable, current, invoke, onApplied, expectedTotal);
+  const report = guard?.report;
+  // Replacing one choice also invalidates consent, even if the count is unchanged.
+  useLayoutEffect(() => {
+    if (!report || !review.selected.size || review.applied) return;
+    report(review.applying ? "applying" : "pending");
+    return () => report(null);
+  }, [report, review.selected, review.applying, review.applied]);
+
+  async function close() {
+    if (review.applying) return;
+    if (!guard || !review.selected.size || review.applied || await guard.confirmClose()) onClose();
+  }
+
   const pickers = useRef<(HTMLSelectElement | null)[]>([]);
   const focusRow = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -118,6 +139,7 @@ export function NotesSyncConflictsReview({ scope, enabled, statusAvailable = tru
         </div>
       </section>}
     </>}
-    <button type="button" className="ui-button ui-button--secondary" disabled={review.applying} onClick={onClose}>{t("Close conflict review")}</button>
+    {guard?.failed && <p role="alert">{t("Could not confirm. Your conflict choices are kept.")}</p>}
+    <button type="button" className="ui-button ui-button--secondary" disabled={review.applying} onClick={() => void close()}>{t("Close conflict review")}</button>
   </section>;
 }

@@ -7,13 +7,16 @@ import {
   commonmark, wrapInHeadingCommand, toggleStrongCommand, toggleEmphasisCommand,
   wrapInBulletListCommand, createCodeBlockCommand,
 } from "@milkdown/kit/preset/commonmark";
-import { gfm, insertTableCommand } from "@milkdown/kit/preset/gfm";
+import { gfm, insertTableCommand, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
 import { $remark } from "@milkdown/kit/utils";
 import { history } from "@milkdown/kit/plugin/history";
 import { Slice } from "@milkdown/kit/prose/model";
 import type { RootContent } from "mdast";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { VisualEditor, VisualOptions } from "../src/visualTypes";
+import { setupTaskCheckboxes } from "./task-checkboxes";
+import { createTaskSource } from "./task-source";
+import { wikiLinks } from "./wiki-links";
 
 // CommonMark leaves the opening tag, text and closing tag as separate siblings.
 // Map only bare, matched formatting tags to editable Milkdown marks. Attributes,
@@ -34,31 +37,7 @@ function inlineFormatting(nodes: RootContent[]) {
   }
 }
 
-// Treat existing wiki links as literal inline atoms, not Markdown link
-// labels. CommonMark otherwise escapes their brackets on an unrelated edit.
-// Check the source so escaped examples never become active destinations.
-function preserveWiki(nodes: RootContent[], source: string) {
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    const node = nodes[i];
-    if ("children" in node && node.type !== "link") preserveWiki(node.children, source);
-    if (node.type !== "text" || !node.value.includes("[[")) continue;
-    const start = node.position?.start.offset, end = node.position?.end.offset;
-    if (start === undefined || end === undefined || source.slice(start, end) !== node.value) continue;
-    let cursor = 0;
-    const parts: RootContent[] = [];
-    for (const match of node.value.matchAll(/\[\[(?:[^[\]\r\n]|\[(?!\[))+\]\]/g)) {
-      if (match.index > cursor) parts.push({ type: "text", value: node.value.slice(cursor, match.index) });
-      parts.push({ type: "html", value: match[0] });
-      cursor = match.index + match[0].length;
-    }
-    if (!cursor) continue;
-    if (cursor < node.value.length) parts.push({ type: "text", value: node.value.slice(cursor) });
-    nodes.splice(i, 1, ...parts);
-  }
-}
-
-const formatting = $remark("notesFormatting", () => () => (tree, file) => {
-  preserveWiki(tree.children, String(file.value));
+const formatting = $remark("notesFormatting", () => () => tree => {
   inlineFormatting(tree.children);
 });
 
@@ -72,13 +51,19 @@ function placeholder(raw: string) {
 
 export async function mount(root: HTMLElement, markdown: string, options: VisualOptions): Promise<VisualEditor> {
   let locked = false;
+  let lastMarkdown = markdown;
+  let tasks: ReturnType<typeof setupTaskCheckboxes> | undefined;
+  let lastTaskLabel: string | undefined;
+  const attributes = { role: "textbox", "aria-label": options.label, "aria-multiline": "true", spellcheck: "false" };
+  const taskSource = createTaskSource();
   const editor = Editor.make().config(ctx => {
     ctx.set(rootCtx, root);
     ctx.set(defaultValueCtx, markdown);
     ctx.set(preserveSourceCtx, true);
     ctx.set(editorViewOptionsCtx, {
-      attributes: { role: "textbox", "aria-label": options.label, "aria-multiline": "true", spellcheck: "false" },
+      attributes,
       editable: () => !locked,
+      decorations: state => taskSource.decorations(ctx, state),
       nodeViews: {
         image: node => placeholder("▧ " + (node.attrs.alt || node.attrs.src || options.unavailable)),
         html: node => placeholder(node.attrs.value),
@@ -111,30 +96,39 @@ export async function mount(root: HTMLElement, markdown: string, options: Visual
       // debounced listener would race with all three and with switching posts.
       dispatchTransaction(this: EditorView, tr) {
         if (locked && tr.docChanged) return;
-        const next = this.state.apply(tr);
-        if (!next.doc.eq(this.state.doc)) {
-          try {
+        try {
+          taskSource.preserve(ctx, this.state, tr);
+          const next = this.state.apply(tr);
+          const changed = !next.doc.eq(this.state.doc);
+          if (changed) {
             const value = ctx.get(documentSerializerCtx)(next.doc, markdownSourceKey.getState(next));
-            options.changed(value);
-          } catch {
-            options.failed();
-            return;
+            if (value !== lastMarkdown) {
+              options.changed(value);
+              lastMarkdown = value;
+            }
           }
+          this.updateState(next);
+          if (changed) tasks?.refresh();
+        } catch {
+          options.failed();
         }
-        this.updateState(next);
       },
     });
-  }).use(formatting).use(commonmark).use(gfm).use(history);
+  }).use(wikiLinks).use(formatting).use(commonmark).use(gfm)
+    .use(taskCheckboxPlugin).use(history);
   try { await editor.create(); }
   catch (error) { await editor.destroy(); throw error; }
   const view = editor.ctx.get(editorViewCtx);
   const commands = editor.ctx.get(commandsCtx);
+  tasks = setupTaskCheckboxes(view, editor.ctx);
   return {
-    update(disabled, label) {
-      view.dom.setAttribute("aria-label", label);
-      if (locked !== disabled) {
+    update(disabled, label, untitledTask) {
+      const renamed = view.dom.getAttribute("aria-label") !== label;
+      if (locked !== disabled || renamed || untitledTask !== lastTaskLabel) {
+        lastTaskLabel = untitledTask;
         locked = disabled;
-        view.setProps({ editable: () => !locked });
+        view.setProps({ editable: () => !locked, attributes: { ...attributes, "aria-label": label } });
+        tasks?.refresh(untitledTask);
       }
     },
     focus() { view.focus(); },
@@ -165,6 +159,6 @@ export async function mount(root: HTMLElement, markdown: string, options: Visual
       }
       view.focus();
     },
-    async destroy() { locked = true; await editor.destroy(); },
+    async destroy() { locked = true; tasks?.destroy(); await editor.destroy(); },
   };
 }

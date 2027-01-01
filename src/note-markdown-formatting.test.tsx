@@ -47,9 +47,9 @@ function fixture(pickFile?: typeof defaultChooseFile) {
     uploadAttachment, save,
   } as unknown as NotesGatewayLike;
   return {
-    async open() {
+    async open(isolated = false) {
       const store = createNotesStore({
-        gateway, chooseFile: pickFile ?? chooseFile, fileToBase64: async () => "bG9jYWw=",
+        isolated, gateway, chooseFile: pickFile ?? chooseFile, fileToBase64: async () => "bG9jYWw=",
         getTarget: () => ({ sceneId: "programming", workspaceId: "format-fixture" }),
         draftRepository: { list: async () => ({ drafts: [], unreadable: 0 }), put: async () => {}, remove: async () => {} },
         shortcutRepository: { read: async () => emptyShortcuts(), change: async () => emptyShortcuts() },
@@ -138,6 +138,39 @@ it("converts clipboard HTML safely, preserving text, formats, images and code on
   expect(article.querySelector("img")?.getAttribute("onerror")).toBeNull();
   expect(article.querySelectorAll("a")).toHaveLength(1);
   expect(article.textContent).toContain("blocked link本地图像");
+});
+
+it("keeps desktop image handling out of isolated source editing", async () => {
+  setLocale("en");
+  const f = fixture();
+  const { view, editor } = await f.open(true);
+  const button = view.getByRole("button", { name: "Insert image" });
+  expect(button.matches(":disabled")).toBe(true);
+  expect(button.title).toContain("Requires Studio Desktop");
+  const files = vi.fn(() => [new File(["sample"], "demo.png", { type: "image/png" })]);
+  const clipboardData = { getData: () => "", get files() { return files(); } };
+  fireEvent.click(button);
+  expect(fireEvent.paste(editor(), { clipboardData })).toBe(true);
+  expect(files).not.toHaveBeenCalled();
+  expect(f.chooseFile).not.toHaveBeenCalled();
+  expect(f.uploadAttachment).not.toHaveBeenCalled();
+  expect(editor().value).toBe(oldContent);
+});
+
+it.each([
+  ["~~~txt\n- ", "\n~~~"],
+  ["\x60\x60\x60\n4. 模板", "\n\x60\x60\x60"],
+  ["    - 示例", ""],
+  ["123456789012345. 单号", ""],
+])("leaves native Enter unconsumed at a literal prefix %j", async (prefix, suffix) => {
+  const { editor } = await fixture().open();
+  const textarea = editor();
+  textarea.focus();
+  fireEvent.change(textarea, { target: { value: prefix + suffix } });
+  textarea.setSelectionRange(prefix.length, prefix.length);
+  expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(true);
+  expect(textarea.value).toBe(prefix + suffix);
+  expect(textarea.selectionStart).toBe(prefix.length);
 });
 
 it("inserts a selected color and a local image while preserving notes and existing attachment storage", async () => {

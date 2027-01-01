@@ -9,7 +9,7 @@ export interface VisualOptions {
 }
 
 export interface VisualEditor {
-  update(disabled: boolean, label: string): void;
+  update(disabled: boolean, label: string, untitledTask?: string): void;
   focus(): void;
   selected(): string;
   format(action: Action, url?: string, text?: string): void;

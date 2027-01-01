@@ -3,7 +3,7 @@ import { readStudioMarkdown } from "../studio-markdown";
 import { importMessage } from "./messages";
 import { folderLinks, markdown } from "./folder-links";
 import {
-  invalidLibrary, maxItems, noNotes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceBook,
+  hasControl, invalidLibrary, maxItems, noNotes, snapshotBytes, tooLarge, validTitle, warning, type Library, type SourceBook,
 } from "./model";
 
 function pathsFor(files: File[]) {
@@ -16,7 +16,7 @@ function pathsFor(files: File[]) {
     const path = file.webkitRelativePath;
     const parts = path.split("/");
     if (parts.length < 2 || parts.length > 33 || parts.at(-1) !== file.name ||
-        parts.some(part => !part || part === "." || part === ".." || /[\\:\u0000-\u001f]/.test(part)))
+        parts.some(part => !part || part === "." || part === ".." || /[\\:]/.test(part) || hasControl(part)))
       invalidLibrary();
     root ||= parts[0];
     if (parts[0] !== root) invalidLibrary();
@@ -62,8 +62,9 @@ export async function readFolder(files: File[]): Promise<Library> {
     }
   }
   const notebooks = [...books.values()];
-  const { ambiguous, relink } = folderLinks(root, notebooks);
+  const { ambiguous, missingSections, relink } = folderLinks(root, notebooks);
   const warnings = ignored ? [warning(importMessage("{count} non-Markdown file(s) will be skipped. Use Studio Desktop for attachments."), ignored)] : [];
   if (ambiguous) warnings.push(warning(importMessage("Wiki links with multiple matches ({count}) will stay as written. Include a path or extension to choose the target."), ambiguous));
+  if (missingSections) warnings.push(warning(importMessage("{count} unresolved link(s) will remain as written."), missingSections));
   return { books: notebooks, warnings, relink };
 }

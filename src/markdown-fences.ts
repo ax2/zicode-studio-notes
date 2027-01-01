@@ -39,7 +39,7 @@ function opening(line: string) {
 }
 
 // Call once per line. Keep the original CRLF bytes in the caller's text.
-export function createFenceTracker() {
+export function createFenceTracker({ markDelimiters = false } = {}) {
   let block: ReturnType<typeof opening>;
   return (raw: string) => {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
@@ -48,13 +48,17 @@ export function createFenceTracker() {
       if (body !== null) {
         const { marker, quoted } = block;
         const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(body);
-        if (close?.[1].startsWith(marker)) block = undefined;
+        if (close?.[1].startsWith(marker)) {
+          block = undefined;
+          if (markDelimiters) return "delimiter";
+        }
         return quoted ? "quote" : "code";
       }
       // The containing quote or item ended without an explicit closer.
       // This line can begin another block or contain a live reference.
     }
     block = opening(line);
+    if (block && markDelimiters) return "delimiter";
     if (block) return block.quoted ? "quote" : "code";
   };
 }

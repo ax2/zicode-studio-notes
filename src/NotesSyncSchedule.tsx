@@ -6,6 +6,8 @@ type Policy = { generation: string; mode: Mode; intervalMinutes: number; revisio
 type Props = {
   workspaceId: string; sceneId: string; revision: string; ready: boolean; current: () => boolean;
   onScopeChange: () => void;
+  settingsBusy: boolean;
+  onWritingChange: (writing: boolean) => void;
   invoke: (command: string, args: { request: Record<string, unknown> }) => Promise<unknown>;
 };
 
@@ -22,20 +24,29 @@ function readPolicy(value: unknown, scene: string, revision: string): Policy {
   return saved as Policy;
 }
 
-export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, current, onScopeChange, invoke }: Props) {
+export function NotesSyncSchedule({
+  workspaceId, sceneId, revision, ready, current, onScopeChange, invoke, settingsBusy, onWritingChange,
+}: Props) {
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [minutes, setMinutes] = useState(30);
-  const [busy, setBusy] = useState(true);
+  const [pending, setPending] = useState<"read" | "write" | null>("read");
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const generation = useRef(0);
   const [attempt, setAttempt] = useState(0);
+  // A read may be abandoned. Only a write holds the settings leave guard,
+  // and only for the lifetime of this workspace, scene and revision.
+  useLayoutEffect(() => {
+    if (pending !== "write") return;
+    onWritingChange(true);
+    return () => onWritingChange(false);
+  }, [pending, onWritingChange]);
   useLayoutEffect(() => {
     if (!current()) onScopeChange();
   });
   useEffect(() => {
     const request = ++generation.current;
-    setBusy(true);
+    setPending("read");
     setError("");
     setConfirm(false);
     setPolicy(null);
@@ -51,7 +62,7 @@ export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, curre
       } catch {
         if (request === generation.current) setError("Periodic sync status is unavailable.");
       } finally {
-        if (request === generation.current) setBusy(false);
+        if (request === generation.current) setPending(null);
       }
     })();
     return () => { generation.current++; };
@@ -59,10 +70,10 @@ export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, curre
   useEffect(() => { if (!ready) setConfirm(false); }, [ready]);
 
   async function change(mode: Mode) {
-    if (busy || error || (mode === "enabled" && (!confirm || !ready))) return;
+    if (pending || settingsBusy || error || (mode === "enabled" && (!confirm || !ready))) return;
     if (!current()) { onScopeChange(); return; }
     const request = ++generation.current;
-    setBusy(true);
+    setPending("write");
     setConfirm(false);
     try {
       const change = { mode, revision, expectedGeneration: policy?.generation ?? null,
@@ -81,13 +92,13 @@ export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, curre
         ? "Sync once successfully with this library before enabling periodic sync."
         : "Periodic sync status is unavailable.");
     } finally {
-      if (request === generation.current) setBusy(false);
+      if (request === generation.current) setPending(null);
     }
   }
   const enabled = policy?.mode === "enabled";
   return <section className="settings-section" aria-label={t("Periodic sync")}>
     <h3 className="settings-section-title">{t("Periodic sync")}</h3>
-    {busy ? <p role="status">{t("Loading…")}</p> : error ? <>
+    {pending ? <p role="status">{t(pending === "write" ? "Updating periodic sync. Wait before leaving or refreshing." : "Loading…")}</p> : error ? <>
       <p role="alert">{t(error)}</p>
       <button type="button" className="ui-button ui-button--secondary" onClick={() => setAttempt(n => n + 1)}>{t("Retry")}</button>
     </> : <>
@@ -104,8 +115,8 @@ export function NotesSyncSchedule({ workspaceId, sceneId, revision, ready, curre
           onClick={() => confirm ? void change("enabled") : setConfirm(true)}>
           {t(confirm ? "Confirm periodic downloads and uploads" : "Enable periodic sync")}</button>}
         {confirm && <button type="button" className="ui-button ui-button--ghost" onClick={() => setConfirm(false)}>{t("Cancel")}</button>}
-        {enabled && <button type="button" className="ui-button ui-button--secondary" onClick={() => void change("paused")}>{t("Pause periodic sync")}</button>}
-        {policy && policy.mode !== "off" && <button type="button" className="ui-button ui-button--ghost" onClick={() => void change("off")}>{t("Turn off periodic sync")}</button>}
+        {enabled && <button type="button" className="ui-button ui-button--secondary" disabled={settingsBusy} onClick={() => void change("paused")}>{t("Pause periodic sync")}</button>}
+        {policy && policy.mode !== "off" && <button type="button" className="ui-button ui-button--ghost" disabled={settingsBusy} onClick={() => void change("off")}>{t("Turn off periodic sync")}</button>}
       </div>
     </>}
   </section>;

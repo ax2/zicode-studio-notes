@@ -86,6 +86,42 @@ it.each(["zh-CN", "en"] as const)("previews, migrates and reimports Joplin tasks
   expect(await read("带伞", done.notebookId)).toEqual(done);
 });
 
+it.each(["zh-CN", "en"] as const)("shows code and the stop after a long URL before importing a task in %s", async language => {
+  setLocale(language);
+  const { load, list, read } = setup();
+  const before = await list();
+  const url = "https://example.invalid/" + "route/".repeat(184) + "(end)";
+  const body = "核对 \x60route_a_01\x60，查看[线路图](" + url + ' "行车路线")，在东门上车。';
+  const other = body.replace("东门", "西门");
+  const code = "\x60\x60\x60text\nstand_no_12\n\x60\x60\x60\n\n从[候车室][waiting]出发。\n\n[waiting]: :/" + id(5) + ' "班次"';
+  const prepare = (source: string) => archive(
+    item(2, 1, "北站出发\n\n" + source, task + "todo_due: 1798761600000\n"),
+    item(3, 1, "南站出发\n\n" + other, task + "todo_due: 1798761600000\n"),
+    item(4, 1, "核对接驳站\n\n" + code, task + "todo_completed: 1798790400123\n"),
+    item(5, 1, "候车室\n\n" + body, parent),
+  );
+  const file = prepare(body);
+  const review = await load(file);
+  const snippets = review.preview[0].entries?.map(n => n.snippet);
+  expect(snippets).toEqual([
+    expect.stringMatching(/2027-01-01 00:00:00 UTC · 核对 route_a_01，查看线路图，在东门上车。$/),
+    expect.stringMatching(/2027-01-01 00:00:00 UTC · 核对 route_a_01，查看线路图，在西门上车。$/),
+    expect.stringMatching(/2027-01-01 08:00:00\.123 UTC · stand_no_12 从候车室出发。$/),
+    body.slice(0, 120) + "…",
+  ]);
+  const changed = prepare(body.replace("(end)", "(new)"));
+  expect((await load(changed)).preview).toEqual(review.preview);
+  await expect(load(changed, review.digest)).rejects.toThrow(/预览|preview/i);
+  expect(await list()).toEqual(before);
+  await load(file, review.digest);
+  expect((await read("北站出发")).content.endsWith(body)).toBe(true);
+  expect((await read("南站出发")).content.endsWith(other)).toBe(true);
+  const target = await read("候车室");
+  expect(target.content).toBe(body);
+  expect((await read("核对接驳站")).content).toContain("stand_no_12\n\x60\x60\x60\n\n从[候车室](zicode-note://" +
+    target.notebookId + "/" + target.id + ' "班次")出发。');
+});
+
 it("counts empty HTML notes only after converting tasks and keeps their fallback dates", async () => {
   setLocale("en");
   const { load, read } = setup();

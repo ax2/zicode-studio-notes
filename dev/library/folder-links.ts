@@ -1,4 +1,5 @@
 import { mapLinks } from "./links";
+import { sectionLinks } from "./section-links";
 import type { Library, SourceBook } from "./model";
 
 export const markdown = /\.(?:md|markdown)$/i;
@@ -25,7 +26,10 @@ export function folderLinks(root: string, books: SourceBook[]) {
     index(stems, key.replace(markdown, ""), key);
   }
 
-  function resolve(from: string, raw: string, wiki: boolean) {
+  const section = sectionLinks(books);
+  function resolve(from: string, target: string, wiki: boolean) {
+    if (target.startsWith("#")) return from;
+    const raw = target.split("#", 1)[0];
     if (!raw || /[\\?#:]/.test(raw)) return;
     let path: string;
     try { path = decodeURIComponent(raw); } catch { return; }
@@ -51,17 +55,20 @@ export function folderLinks(root: string, books: SourceBook[]) {
   }
 
   let ambiguous = 0;
-  if (collisions) {
-    for (const note of notes) {
-      mapLinks(note.content, (target, wiki) => {
-        if (wiki && resolve(note.key, target, true) === null) ambiguous++;
-        return undefined;
-      });
-    }
+  let missingSections = 0;
+  for (const note of notes) {
+    if (!collisions && !note.content.includes("#")) continue;
+    mapLinks(note.content, (target, wiki) => {
+      if (!(wiki && collisions) && !target.includes("#")) return;
+      const key = resolve(note.key, target, wiki);
+      if (wiki && key === null) ambiguous++;
+      if (key && target.includes("#") && !section(key, target, value => value)) missingSections++;
+      return undefined;
+    });
   }
   const relink: Library["relink"] = (note, destination) => mapLinks(note.content, (target, wiki) => {
     const key = resolve(note.key, target, wiki);
-    return key ? destination(key) : undefined;
+    return key ? section(key, target, destination) : undefined;
   });
-  return { ambiguous, relink };
+  return { ambiguous, missingSections, relink };
 }

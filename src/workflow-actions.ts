@@ -3,6 +3,7 @@ import type { EditorTransitionGuard } from "./editor-transition";
 import type { Note } from "./notesLogic";
 import type { NotesGatewayLike, NotesState, NotesStoreOptions } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
+import { standaloneBuild } from "./standalone-build";
 
 export type NoteWorkflow = "build" | "rebuild" | "chat";
 
@@ -60,12 +61,11 @@ export function createNoteWorkflowActions({
             `${t("Note index rebuilt")}: ${report.validNotes} ${t("valid notes")}, ${report.invalidFiles.length} ${t("invalid files")}, ${report.orphanAttachmentDirectories?.length ?? 0} ${t("unlinked attachment folders")}`,
           );
       }),
-    publishAstro: () =>
-      run("build", async () => {
-        if (!invoke) {
-          set({ error: new Error(t("Astro publishing is available in the desktop application.")) });
-          return;
-        }
+    publishAstro: standaloneBuild || !invoke
+      ? () => run("build", async () => {
+        set({ error: new Error(t("Astro publishing is available in the desktop application.")) });
+      })
+      : () => run("build", async () => {
         const ticket = await guard.prepare();
         if (!ticket?.unchanged()) return;
         const notebook = ticket.state.snapshot.notebooks.find(

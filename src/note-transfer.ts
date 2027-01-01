@@ -1,7 +1,9 @@
 import { getLocale, t } from "@zicode/studio-sdk";
 import { editorFingerprint } from "./editor-save";
+import { importFailure } from "./import-tools-error";
 import { noteFrontmatter, safeFileName, type Note, type Notebook } from "./notesLogic";
 import { revealNotebook } from "./notebook-tree";
+import { standaloneBuild } from "./standalone-build";
 import type { ImportStrategy, NotesGatewayLike, NotesState } from "./notesStore";
 import type { NotesOperationScope } from "./operation-scope";
 
@@ -80,6 +82,12 @@ export function createNoteTransfers({
       );
     }
     return true;
+  }
+
+  // The standalone gateway has no backup endpoints. Keep the desktop file
+  // picker, JSON validation and restore flow out of its startup script.
+  async function backupUnavailable() {
+    notify(t("Full backup and restore require Studio Desktop. You can still export Markdown."));
   }
 
   async function importBackup(expectAll: boolean, scope: NotesOperationScope) {
@@ -279,10 +287,10 @@ export function createNoteTransfers({
     cancelExternalImport: () => {
       if (!get().transferBusy && get().externalImport) set({ externalImport: null, error: null });
     },
-    importBackup: () => run((scope) => importBackup(false, scope), "restore"),
-    importAllBackup: () => run((scope) => importBackup(true, scope), "restore"),
-    exportBackup: () => run((scope) => exportBackup(false, scope)),
-    exportAllBackup: () => run((scope) => exportBackup(true, scope)),
+    importBackup: standaloneBuild ? backupUnavailable : () => run((scope) => importBackup(false, scope), "restore"),
+    importAllBackup: standaloneBuild ? backupUnavailable : () => run((scope) => importBackup(true, scope), "restore"),
+    exportBackup: standaloneBuild ? backupUnavailable : () => run((scope) => exportBackup(false, scope)),
+    exportAllBackup: standaloneBuild ? backupUnavailable : () => run((scope) => exportBackup(true, scope)),
     importMarkdown: () =>
       run(async (scope) => {
         const notebookId = get().selectedNotebookId;
@@ -292,9 +300,7 @@ export function createNoteTransfers({
         }
         const file = await chooseFile(".md,.markdown");
         if (!file || !scope.isCurrent()) return;
-        const { readMarkdownFile } = await import("./read-markdown-file").catch(() => {
-          throw new Error(t("Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes."));
-        });
+        const { readMarkdownFile } = await import("./read-markdown-file").catch(importFailure);
         if (!scope.isCurrent()) return;
         const content = await readMarkdownFile(file);
         if (!(await saved(scope))) return;

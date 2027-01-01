@@ -91,6 +91,7 @@
 
 .notes-batch-move {
   display: grid;
+  min-inline-size: 0;
   gap: var(--space-0-5);
   margin: 0 var(--space-2) var(--space-2);
   padding: var(--space-2);
@@ -1934,6 +1935,11 @@
   padding-left: 1.5em;
 }
 
+.notes-preview ol:has(> li[value]) { padding-inline-start: 4.5ch; }
+:is(.notes-preview, .notes-writing-body) ol:has(> li.notes-wide-step) {
+  padding-inline-start: 11ch;
+}
+
 .notes-preview li {
   margin: 0.25em 0;
 }
@@ -2462,14 +2468,36 @@ body.notes-dragging .notes-result-item {
   border-radius: var(--radius-md);
   color: var(--text-primary);
   background: var(--bg-solid);
-  white-space: pre-wrap;
   white-space: break-spaces;
   overflow-wrap: anywhere;
   line-height: 1.75;
   outline: none;
 }
+@supports not (white-space: break-spaces) {
+  .notes-writing-body .ProseMirror { white-space: pre-wrap; }
+}
 .notes-writing-body .ProseMirror:focus { border-color: var(--accent); }
 .notes-writing-body .ProseMirror > :first-child { margin-top: 0; }
+.notes-writing-body li[data-item-type="task"] { position: relative; }
+.notes-writing-body ul > li[data-item-type="task"] { list-style: none; }
+.notes-writing-body .milkdown-task-checkbox {
+  position: absolute;
+  inset-block-start: calc((1lh - var(--space-5)) / 2);
+  inset-inline-end: calc(100% + var(--space-2));
+  inline-size: var(--space-5);
+  block-size: var(--space-5);
+  margin: 0;
+  padding: 0;
+  line-height: inherit;
+  accent-color: var(--accent);
+}
+.notes-writing-body ol > li[data-item-type="task"] { padding-inline-start: calc(var(--space-5) + var(--space-2)); }
+.notes-writing-body ol > li > .milkdown-task-checkbox { inset-inline: 0 auto; }
+.notes-writing-body .milkdown-task-checkbox:enabled { cursor: pointer; }
+.notes-writing-body .milkdown-task-checkbox:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--space-0-5);
+}
 .notes-writing-body :is(pre,code,.notes-visual-token) { background: var(--bg-glass); font-family: monospace; }
 .notes-writing-body pre { white-space: pre-wrap; padding: var(--space-3); }
 .notes-writing-body blockquote { border-inline-start: 3px solid var(--accent); margin-inline: 0; padding-inline: var(--space-3); }

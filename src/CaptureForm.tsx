@@ -13,6 +13,7 @@ export function CaptureForm({
   store: NotesStore;
   TagEditor: ComponentType<{ store: NotesStore; tags: string[]; onChange(tags: string[]): void }>;
 }) {
+  const models = store(state=>state.models);
   const summaryModel = store((state) => state.summaryModel);
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -232,13 +233,14 @@ export function CaptureForm({
               </section>
             ) : (
               <>
-                <ModelToolPicker
+                {models ? <button type="button" className="ui-button ui-button--secondary ui-button--sm" disabled={summarizing}
+                  onClick={()=>models.openSettings()}>{document.documentElement.lang.startsWith("zh")?"模型设置":"Model settings"}</button> : <ModelToolPicker
                   sceneId={store.getState().getSceneId()}
                   value={summaryModel}
                   onChange={store.getState().setSummaryModel}
                   load={store.getState().loadSummaryModels}
                   disabled={summarizing}
-                />
+                />}
                 <button
                   type="button"
                   className="ui-button ui-button--secondary ui-button--sm notes-capture-summarize"

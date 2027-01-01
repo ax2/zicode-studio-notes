@@ -14,7 +14,9 @@ import { standaloneBuild } from "./standalone-build";
 import { CaptureForm } from "./CaptureForm";
 import { NoteDraftRecovery } from "./NoteDraftRecovery";
 import { NotePreview } from "./NotePreview";
+import { importToolsUnavailable } from "./import-tools-error";
 import { readNoteSelection } from "./note-selection";
+import { noteLinkInput } from "./note-link-input";
 import { handleLinkSuggestionKey, NoteLinkSuggestions, useNoteLinkSuggestions } from "./NoteLinkSuggestions";
 import { useNoteLinkTargets } from "./note-link-targets";
 import { PendingNoteEditor } from "./PendingNoteEditor";
@@ -78,7 +80,7 @@ export function NotesNav({ store }: { store: NotesStore }) {
   const snapshot = store((state) => state.snapshot);
   const [batchOpen, setBatchOpen] = useState(false);
   const batchTrigger = useRef<HTMLButtonElement>(null);
-  const batchPicker = useRef<HTMLDivElement>(null);
+  const batchPicker = useRef<HTMLFieldSetElement>(null);
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
     if (batchOpen) batchPicker.current?.querySelector("button")?.focus();
@@ -197,7 +199,7 @@ export function NotesNav({ store }: { store: NotesStore }) {
       </div>
       {selectMode && selectedNoteIds.length > 0 ? (
         batchOpen ? (
-          <div className="notes-batch-move" ref={batchPicker} role="group" aria-label={t("Move to notebook")}
+          <fieldset className="notes-batch-move" ref={batchPicker} aria-label={t("Move to notebook")}
             onKeyDown={event => {
               if (event.key !== "Escape" || isImeComposing(event.nativeEvent)) return;
               event.preventDefault();
@@ -219,7 +221,7 @@ export function NotesNav({ store }: { store: NotesStore }) {
             >
               {t("Cancel")}
             </button>
-          </div>
+          </fieldset>
         ) : (
           <div className="notes-batch-bar" role="toolbar" aria-label={t("Move notes")}>
             <span className="notes-batch-count">
@@ -682,7 +684,7 @@ function deferredPanel(load: () => Promise<(props: { store: NotesStore }) => Rea
 
 const ImportReview = deferredPanel(
   () => import("./NotesImportPreview").then(module => module.NotesImportPreview),
-  "Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes.",
+  importToolsUnavailable,
 );
 const TrashView = deferredPanel(() => import("./TrashView").then(module => module.TrashView), "Could not load the trash view.");
 
@@ -983,6 +985,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   const isolated = store(state => state.isolated);
   const workflowBusy = store((state) => state.workflowBusy);
   const attachmentBusy = store((state) => state.attachmentTarget !== null);
+  const canAttachImages = !standaloneBuild && !isolated;
   const editorLocked = store((state) => state.editorLocked);
   const note = store((state) => state.selectedNote) as Note;
   const openSource = store((state) => state.openSource);
@@ -1053,7 +1056,6 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     ? draftContent.includes("[[") || draftContent.includes("zicode-note://")
     : linkOpen);
   const linkAnchor = useRef<(NoteLinkAnchor & { noteKey: string }) | null>(null);
-  const [activeLinkIndex, setActiveLinkIndex] = useState(0);
   const composingRef = useRef(false);
   const [pasteNotice, setPasteNotice] = useState<{ noteKey: string; message: string } | null>(null);
   const readingMinutes = estimateReadingMinutes(draftContent);
@@ -1111,13 +1113,13 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   }, [preview, writing]);
 
   const linkListId = useId();
-  const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery, activeLinkIndex);
+  const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery);
 
   const dismissLink = () => {
     linkAnchor.current = null;
     setLinkQuery("");
     setLinkOpen(false);
-    setActiveLinkIndex(0);
+    linkSuggestions.reset();
   };
 
   const linkAtCaret = (textarea: HTMLTextAreaElement) => {
@@ -1133,14 +1135,14 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
 
   const detectLink = (textarea: HTMLTextAreaElement) => {
     const { value, selectionStart, selectionEnd } = textarea;
-    const match = selectionStart === selectionEnd && value.slice(0, selectionStart).match(/\[\[([^\]\n]*)$/);
+    const match = selectionStart === selectionEnd && noteLinkInput(value, selectionStart);
     if (!match) { dismissLink(); return; }
     linkAnchor.current = {
-      noteKey: referenceKey(note), value, start: selectionStart - match[0].length, cursor: selectionStart,
+      noteKey: referenceKey(note), value, start: match.start, cursor: selectionStart,
     };
-    setLinkQuery(match[1]);
+    setLinkQuery(match.query);
     setLinkOpen(true);
-    setActiveLinkIndex(0);
+    linkSuggestions.reset();
   };
 
   const applyMarkdownEdit = (edit: MarkdownEdit) => {
@@ -1348,10 +1350,10 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             <button
               type="button"
               className="notes-format-btn"
-              title={isolated ? `${t("Insert image")} (${t("Requires Studio Desktop")})` : t("Insert image")}
+              title={canAttachImages ? t("Insert image") : `${t("Insert image")} (${t("Requires Studio Desktop")})`}
               aria-label={t("Insert image")}
-              disabled={isolated || attachmentBusy}
-              onClick={async event => {
+              disabled={!canAttachImages || attachmentBusy}
+              onClick={!canAttachImages ? undefined : async event => {
                 if (composingRef.current) return;
                 const button = event.currentTarget;
                 const editor = contentRef.current;
@@ -1486,7 +1488,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
           className="notes-content-input"
           aria-autocomplete="list"
           aria-controls={linkSuggestions.total ? linkListId : undefined}
-          aria-activedescendant={linkSuggestions.total ? linkListId + "-" + linkSuggestions.active : undefined}
+          aria-activedescendant={linkSuggestions.total && linkSuggestions.active >= 0 ? linkListId + "-" + linkSuggestions.active : undefined}
           aria-invalid={invalidSize || undefined}
           aria-describedby={invalidSize ? sizeHintId : undefined}
           value={draftContent}
@@ -1507,14 +1509,14 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             const { clipboardData, currentTarget: textarea } = event;
             const html = clipboardData.getData("text/html");
             const pasted = html ? noteHtmlToMarkdown(html) : null;
-            const image = Array.from(clipboardData.files ?? []).find((file) => /^image\/(png|jpeg|gif|webp)$/.test(file.type));
+            const image = canAttachImages && Array.from(clipboardData.files ?? []).find((file) => /^image\/(png|jpeg|gif|webp)$/.test(file.type));
             if (pasted?.markdown) {
               event.preventDefault();
               const { value, selectionStart: start, selectionEnd: end } = textarea;
               applyMarkdownEdit(pasted.markdown.includes("\n")
                 ? insertMarkdownBlock(value, start, end, { next: pasted.markdown, cursor: pasted.markdown.length })
                 : replaceSelection(value, start, end, pasted.markdown));
-            } else if (!isolated && image && !clipboardData.getData("text/plain").trim()) {
+            } else if (image && !clipboardData.getData("text/plain").trim()) {
               event.preventDefault();
               if (!attachmentBusy) void store.getState().attachFile(image);
               else setPasteNotice({ noteKey, message: t("Wait for the current attachment before pasting an image.") });
@@ -1560,7 +1562,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
               } else {
                 (event.target as HTMLTextAreaElement).blur();
               }
-            } else if (suggestionAtCaret && handleLinkSuggestionKey(event, linkSuggestions, setActiveLinkIndex, insertLink)) {
+            } else if (suggestionAtCaret && handleLinkSuggestionKey(event, linkSuggestions, insertLink)) {
               event.preventDefault();
             } else if (event.key === "Enter" && !event.shiftKey && !(event.ctrlKey || event.metaKey)) {
               const edit = continueNoteList(event.currentTarget);
@@ -1574,8 +1576,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             }
           }}
         ></textarea>
-        <NoteLinkSuggestions id={linkListId} suggestions={linkSuggestions}
-          highlight={setActiveLinkIndex} choose={insertLink} />
+        <NoteLinkSuggestions id={linkListId} suggestions={linkSuggestions} choose={insertLink} />
         </>
       )}
       {(editorConflict || (editorCopyPaused && !editorLocked)) && dirty ? (

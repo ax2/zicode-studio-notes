@@ -8,15 +8,10 @@ import { tagListError } from "../src/note-tags";
 import { notebookSubtreeIds } from "../src/notebook-tree";
 import type { NotesGatewayLike } from "../src/notesStore";
 import type { TrashExpectation } from "../src/trash-actions";
-import { readStudioMarkdown } from "./studio-markdown";
+import { importFailure } from "../src/import-tools-error";
 
-async function loadImportTools() {
-  try {
-    return await import("./library/import-tools");
-  } catch {
-    // Reloading automatically would discard the standalone in-memory library.
-    throw new Error(t("Could not load the import tools. Select the file or folder again. Before reloading, save your changes and export any in-memory notes."));
-  }
+function loadImportTools() {
+  return import("./library/import-tools").catch(importFailure);
 }
 
 type State = {
@@ -259,7 +254,10 @@ export function createGateway(native: boolean, send: typeof fetch = fetch): Note
       pruneDeletedBooks(state);
       return { emptied: count - state.trash.length };
     }),
-    importMarkdown: (scene, ws, b, file, content) => create(scene, ws, b, readStudioMarkdown(file, content)),
+    importMarkdown: async (scene, ws, b, file, content) => {
+      const { readStudioMarkdown } = await import("./studio-markdown").catch(importFailure);
+      return create(scene, ws, b, readStudioMarkdown(file, content));
+    },
     importExternal: async (_, __, file, digest, target, strategy) => {
       const { hasImports, importLibrary, readExternal } = await loadImportTools();
       const library = await readExternal(file);
