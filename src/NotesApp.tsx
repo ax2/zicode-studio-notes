@@ -1053,7 +1053,6 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     ? draftContent.includes("[[") || draftContent.includes("zicode-note://")
     : linkOpen);
   const linkAnchor = useRef<(NoteLinkAnchor & { noteKey: string }) | null>(null);
-  const [activeLinkIndex, setActiveLinkIndex] = useState(0);
   const composingRef = useRef(false);
   const [pasteNotice, setPasteNotice] = useState<{ noteKey: string; message: string } | null>(null);
   const readingMinutes = estimateReadingMinutes(draftContent);
@@ -1111,13 +1110,13 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
   }, [preview, writing]);
 
   const linkListId = useId();
-  const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery, activeLinkIndex);
+  const linkSuggestions = useNoteLinkSuggestions(store, linkOpen ? linkTargets : null, noteKey, linkQuery);
 
   const dismissLink = () => {
     linkAnchor.current = null;
     setLinkQuery("");
     setLinkOpen(false);
-    setActiveLinkIndex(0);
+    linkSuggestions.reset();
   };
 
   const linkAtCaret = (textarea: HTMLTextAreaElement) => {
@@ -1140,7 +1139,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
     };
     setLinkQuery(match[1]);
     setLinkOpen(true);
-    setActiveLinkIndex(0);
+    linkSuggestions.reset();
   };
 
   const applyMarkdownEdit = (edit: MarkdownEdit) => {
@@ -1486,7 +1485,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
           className="notes-content-input"
           aria-autocomplete="list"
           aria-controls={linkSuggestions.total ? linkListId : undefined}
-          aria-activedescendant={linkSuggestions.total ? linkListId + "-" + linkSuggestions.active : undefined}
+          aria-activedescendant={linkSuggestions.total && linkSuggestions.active >= 0 ? linkListId + "-" + linkSuggestions.active : undefined}
           aria-invalid={invalidSize || undefined}
           aria-describedby={invalidSize ? sizeHintId : undefined}
           value={draftContent}
@@ -1560,7 +1559,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
               } else {
                 (event.target as HTMLTextAreaElement).blur();
               }
-            } else if (suggestionAtCaret && handleLinkSuggestionKey(event, linkSuggestions, setActiveLinkIndex, insertLink)) {
+            } else if (suggestionAtCaret && handleLinkSuggestionKey(event, linkSuggestions, insertLink)) {
               event.preventDefault();
             } else if (event.key === "Enter" && !event.shiftKey && !(event.ctrlKey || event.metaKey)) {
               const edit = continueNoteList(event.currentTarget);
@@ -1574,8 +1573,7 @@ function NoteEditor({ store, hidden }: { store: NotesStore; hidden: boolean }) {
             }
           }}
         ></textarea>
-        <NoteLinkSuggestions id={linkListId} suggestions={linkSuggestions}
-          highlight={setActiveLinkIndex} choose={insertLink} />
+        <NoteLinkSuggestions id={linkListId} suggestions={linkSuggestions} choose={insertLink} />
         </>
       )}
       {(editorConflict || (editorCopyPaused && !editorLocked)) && dirty ? (

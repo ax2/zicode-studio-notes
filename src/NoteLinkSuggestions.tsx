@@ -1,5 +1,5 @@
 import { t } from "@zicode/studio-sdk";
-import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useMemo, useRef } from "react";
+import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { linkTitleKey, type NoteLinkChoice } from "./note-links";
 import { textPrefix } from "./note-text";
 import { notebookPath } from "./notebook-tree";
@@ -14,7 +14,6 @@ export function useNoteLinkSuggestions(
   targets: NoteSummary[] | null,
   current: string,
   query: string,
-  index: number,
 ) {
   const books = store(state => state.snapshot.notebooks);
   const ownTitle = store(state => state.draftTitle);
@@ -34,8 +33,16 @@ export function useNoteLinkSuggestions(
     return { matches, counts, byId: new Map(books.map(book => [book.id, book])) };
   }, [targets, current, ownTitle, query, books]);
 
-  const total = results?.matches.length ?? 0;
-  const active = index >= 0 && index < total ? index : 0;
+  // A refresh may reorder even the first page before the user presses Enter.
+  const [selected, setSelected] = useState<NoteSummary>();
+  const matches = results?.matches;
+  const first = matches?.[0];
+  useLayoutEffect(() => {
+    if (!selected && first) setSelected(first);
+  }, [selected, first]);
+  const total = matches?.length ?? 0;
+  const active = !selected ? 0 : matches?.findIndex(note =>
+    note.id === selected.id && note.notebookId === selected.notebookId) ?? -1;
   const start = active - active % pageSize;
   const choices = useMemo(() => {
     if (!results) return [];
@@ -47,7 +54,10 @@ export function useNoteLinkSuggestions(
       return { note, detail, duplicate };
     });
   }, [results, start]);
-  return { choices, start, active, total };
+  return { choices, start, active, total,
+    highlight: (index: number) => setSelected(matches?.[index]),
+    reset: () => setSelected(undefined),
+  };
 }
 
 type Suggestions = ReturnType<typeof useNoteLinkSuggestions>;
@@ -58,14 +68,14 @@ function keepEditorFocus(event: MouseEvent) {
 
 export function handleLinkSuggestionKey(
   event: KeyboardEvent<HTMLTextAreaElement>,
-  { choices, start, active, total }: Suggestions,
-  highlight: (index: number) => void,
+  { choices, start, active, total, highlight }: Suggestions,
   choose: (choice: NoteLinkChoice) => void,
 ) {
-  if (!total) return false;
   const { key } = event;
+  if (active < 0 && (key === "Enter" || key === "Tab")) return true;
+  if (!total) return false;
   if (key === "ArrowDown" || key === "ArrowUp") {
-    highlight((active + (key === "ArrowDown" ? 1 : -1) + total) % total);
+    highlight(key === "ArrowDown" ? (active + 1) % total : active > 0 ? active - 1 : total - 1);
   } else if (key === "Enter" || key === "Tab") {
     choose(choices[active - start]);
   } else if (total > pageSize && (key === "PageDown" || key === "PageUp")) {
@@ -75,13 +85,12 @@ export function handleLinkSuggestionKey(
   return true;
 }
 
-export function NoteLinkSuggestions({ id, suggestions, highlight, choose }: {
+export function NoteLinkSuggestions({ id, suggestions, choose }: {
   id: string;
   suggestions: Suggestions;
-  highlight(index: number): void;
   choose(choice: NoteLinkChoice): void;
 }) {
-  const { choices, start, active, total } = suggestions;
+  const { choices, start, active, total, highlight } = suggestions;
   const panel = useRef<HTMLDivElement>(null);
   const paged = total > pageSize;
   useLayoutEffect(() => {
@@ -97,9 +106,11 @@ export function NoteLinkSuggestions({ id, suggestions, highlight, choose }: {
     const selected = panel.current?.querySelectorAll('[role="option"]')[offset];
     selected?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active, choices, start]);
-  if (!total) return null;
+  const lost = active < 0 && <small role="status">{t("Can’t confirm the selected note. Choose again or press Esc.")}</small>;
+  if (!total) return lost || null;
   return (
     <div ref={panel} className="notes-link-suggestions">
+      {lost}
       {paged && <div className="notes-link-pages">
         <button type="button" className="ui-button ui-button--ghost" tabIndex={-1}
           onMouseDown={keepEditorFocus} disabled={!start} onClick={() => highlight(start - pageSize)}>{t("Previous page")}</button>

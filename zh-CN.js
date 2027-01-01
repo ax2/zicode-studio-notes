@@ -297,6 +297,7 @@ export default {
   "No notes found": "未找到笔记",
   Backlinks: "反向链接",
   "Link to note": "链接到笔记",
+  "Can’t confirm the selected note. Choose again or press Esc.": "无法确认原选笔记。请重新选择或按 Esc 取消。",
   "This note does not exist yet": "这篇笔记尚不存在",
   "Cannot check this title right now. Use a note ID link to open the target.":
     "暂时无法核对这个标题，请使用笔记 ID 链接打开目标笔记。",
